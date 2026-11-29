@@ -143,7 +143,8 @@ too:
   call failed yet.
 - **`kora`:** `uptime()` (seconds since boot), `volumes()` (a `(device,
   label, boot, read_only)` tuple each) and `assigns()` (a `(name, target)`
-  tuple each). Running commands comes with OS mode.
+  tuple each). Running commands comes with OS mode; memory and machine code
+  (`peek`, `poke`, `call`, `kora.machine`) are under Machine access.
 - The heap grows as a program needs it and shrinks again. A script's exit
   code is 0, 1 for an exception, 130 for an uncaught `KeyboardInterrupt`, or
   what `sys.exit()` gave.
@@ -671,7 +672,7 @@ beepbeepbeep
 
 ## Machine access
 
-*Planned (phase 4, steps 4b to 4e). Works (step 4a): the kernel's part.*
+*Works in Python (steps 4a and 4b); planned in BASIC and for GPIO (steps 4c to 4e).*
 
 KoraOS has no memory protection, on purpose: as on a home computer, a
 program may read and write any memory and the hardware's registers, and run
@@ -695,8 +696,8 @@ What is decided:
   machine, and a program can catch its faults, which the steps after build
   on (`fault_handler`, `docs/syscalls.md`).
 - **The memory map** comes from the kernel (`machine_info`): the board, its
-  RAM and where the hardware's registers are. *Works (4a);* `kora.machine`
-  comes with 4b.
+  RAM and where the hardware's registers are. *Works (4a and 4b):*
+  `kora.machine` in Python.
 - **Machine code** runs with its arguments in the first eight registers (x0
   to x7) and gives back x0; BBC BASIC passes A% to H% there, as ARM BBC
   BASIC V passes them in R0 to R7. *Works (4a), in C:* the kernel lets a
@@ -706,6 +707,59 @@ What is decided:
   on a BBC. The pins are the header's, 0 to 27; pins the system uses (14
   and 15, the serial line) are refused as in use, though `POKE` still
   reaches them. BBC BASIC's inline assembler is not planned for phase 4.
+
+### In Python
+
+*Works (step 4b).* At KoraCLI's prompt `peek`, `poke` and `call` are there
+already; in a script they are `kora.peek` and so on.
+
+| Function | What it does |
+|---|---|
+| `peek(a)`, `peek16(a)`, `peek32(a)`, `peek64(a)` | The byte at `a`, or the 16, 32 or 64-bit number there (little-endian), unsigned |
+| `poke(a, v)`, `poke16`, `poke32`, `poke64` | Writes `v`, which must fit: from -128 to 255 for a byte (`poke(a, -1)` writes `0xff`) |
+| `call(code, ...)` | Runs machine code with up to eight arguments in x0 to x7, and gives back x0 as a signed number |
+| `kora.address(buf)` | Where a `bytearray`'s (or any buffer's) bytes are |
+| `kora.machine` | The board and its memory map |
+
+```
+>>> kora.machine
+Raspberry Pi 3 Model B (revision a02082), 1024 MB of RAM
+  00000000-003fffff  code
+  00400000-3effffff  RAM
+  3f000000-4003ffff  devices
+>>> buf = bytearray(8)
+>>> poke32(kora.address(buf), 0x52800540)      # mov w0, #42
+>>> poke32(kora.address(buf) + 4, 0xd65f03c0)  # ret
+>>> call(buf)
+42
+>>> peek(0x200000000)
+ValueError: 0x200000000 is not RAM or a device
+>>> call(bytearray(4))
+Fault: undefined instruction, pc 0x41a2c010
+```
+
+- **Addresses:** `peek` reads RAM, the devices and the code; `poke` writes
+  RAM and the devices, and refuses the code, which is read-only. Anything
+  else is a `ValueError` before it is tried.
+- **A fault is `kora.Fault`,** worded as the kernel's report: "alignment
+  fault reading 0x3f000001" (a device read unaligned), or for machine code
+  where it was ("data abort reading 0x200000000, pc 0x..."). Your program,
+  and KoraCLI, go on. What machine code wrote before it faulted stays
+  written: there is no memory protection to undo it.
+- **Machine code** runs from RAM (or the code), never from a device. `code`
+  is an address or a buffer; an argument is a number (up to 64 bits, signed
+  or not) or a buffer, which passes its address. `kora.machine.region(a)`
+  gives the `(base, size, kind)` holding `a`; `.board`, `.revision` (a Pi's
+  revision code, 0 on virt), `.ram`, `.peripherals` (the Pi's peripheral
+  base) and `.regions` are the rest.
+- **The caches** are synced for you: a `poke` to RAM at once, and the whole
+  buffer when `call` is given one. Code you write into a buffer some other
+  way (`buf[0:4] = ...`) runs reliably on a Pi if you call the buffer, not
+  its address.
+- **Differences:** a buffer's bytes stay where they are while it lives and
+  keeps its size. Machine code that never returns stops only at a second
+  Ctrl+C, as a long calculation inside one call does (Python mode, above),
+  and that ends the Python it runs in.
 
 ## Keys
 

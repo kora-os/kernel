@@ -462,7 +462,7 @@ as in use, while POKE still reaches anything; BBC's inline assembler is not
 in this phase. 4a touches the kernel and 4e needs a Pi: both stop for a
 test on hardware; 4b to 4d merge on green CI.
 
-- [ ] **4a. Kernel: faults, caches and the memory map.** (#136) A fault in a
+- [x] **4a. Kernel: faults, caches and the memory map.** (#136) A fault in a
   program (an unmapped address, a write to code, UDF, BRK, a jump to
   nothing) ends that program with `EXIT_FAULT` (-11), reported on the
   serial line, instead of stopping the machine. `fault_handler` (syscall
@@ -478,12 +478,21 @@ test on hardware; 4b to 4d merge on green CI.
   wrote (rewritten, with arguments), checks the map against its stack and
   heap, and has children end by uncaught faults (plain, disarmed, in the
   handler, in a second thread), the machine going on.
-- [ ] **4b. Python: `peek`, `poke`, `call`.** In `_kora` (C) and `kora`:
+- [ ] **4b. Python: `peek`, `poke`, `call`.** (#137) In `_kora` (C) and `kora`:
   `peek`/`poke` and their 16, 32 and 64-bit forms, refusing addresses
   outside RAM and the devices; `call(addr, *args)` (x0 to x7, x0 back,
   caches synced); `kora.address(buf)`; `kora.machine` (the board and the
   map). A fault inside them is a Python exception, the interpreter going
   on. In KoraCLI's namespace.
+  Built: peek also reads the code, which poke refuses (read-only), and call
+  runs RAM or code, not a device; a fault raises `kora.Fault`, worded as
+  the kernel's report. A poke to RAM is synced for running at once, and
+  `call(buf)` syncs the buffer it runs, so code poked in or built in a
+  bytearray runs; a buffer argument passes its address. call's x0 comes back
+  signed. `kora.machine` is a `Machine` (`.board`, `.revision`, `.ram`,
+  `.peripherals`, `.regions`, `.region(addr)`), printed as the map.
+  Tests: `kora_machine.py` (unix port); `memprobe.py` (smoke) and a peek
+  and a fault at KoraCLI's prompt.
 - [ ] **4c. Classic BASIC.** `PEEK`, `POKE`, `SYS addr[, args]` (machine
   code), `USR(addr[, args])` (x0 back), `WAIT addr, mask[, xor]`.
 - [ ] **4d. BBC BASIC.** The indirection operators `?`, `!`, `$` and `|`,

@@ -158,6 +158,7 @@ tests/run-micropython-tests.sh
 | Test | Covers |
 |------|--------|
 | `basics.py` | The interpreter runs a script: integers past 64 bits, floats, generators, dicts, formatting, exceptions, Unicode string lengths |
+| `kora_machine.py` | `kora.Machine` (`user/python/kora.py`, step 4b): the board, revision, RAM and peripheral base a Pi 3 and virt report, the region holding an address (edges included, nothing past the map), the map printed; `kora.machine` is None on the host |
 | `koracli_bang.py` | KoraCLI's `!` (`user/koracli/bang.py`) and kora's command helpers (`user/python/kora.py`, loaded without `_kora`): words, quotes, `{expr}` with `{{ }}`, errors, redirection glued or not, `&` and `@N` only as bare trailing words; `!` lines translated at a statement's start and not inside brackets or comparisons, capture by assignment; the arguments at run time (a list alone expanded, a value joined into a word, a list inside a word refused); wrappers registered, found, never for a path, run and captured, shown at the prompt, listed and taken away; the captured `str` |
 | `koracli_basic.py` | KoraCLI's Classic BASIC (`user/koracli/classic.py`, `basic.py`): the program store (keywords in capitals, `?` as PRINT, a number alone deleting its line, line numbers to 63999); numbers as PRINT and STR$ give them; `VAL` and INPUT's numbers; type-in listings whose output (`.exp`) is what a C64 would print: loops, zones, TAB and SPC, operator precedence, names containing keywords, case, GOSUB, ON, IF with ELSE, arrays, DATA with READ and RESTORE, DEF FN, the string and number functions, WHILE and WEND, integers and SWAP, a sieve and a bubble sort; the errors by line; lines typed without a number (GOTO, RUN 30, STOP and CONT, LIST ranges); ESC as a break and CONT, which an edit stops; INPUT with `??`, REDO FROM START and EXTRA IGNORED; GET |
 | `koracli_bbc.py` | KoraCLI's BBC BASIC (`user/koracli/bbc.py`): the program store (abbreviations written in full, not in strings or REM; small letters are names), numbers in `@%`'s formats (integers whole, nine digits, exponents from 1E9 and below 0.1, F and E, STR$), type-in listings with what BBC BASIC V prints (PRINT's fields, `;`, `'`, `~`, TAB and SPC; DIV, MOD, wrapping `+`, `*` becoming real, hex and binary, shifts, the bitwise operators, NOT's precedence, `+=` and `-=`; the functions with and without brackets; GOTO, GOSUB, ON with ELSE, FOR, IF with and without THEN, a computed GOTO; DATA to the line's end; arrays and SWAP), No such variable and A% to Z% kept by CLEAR, case-sensitive names, BBC's errors with ERR and ERL, STOP and Escape with CONT, INPUT's prompts and INPUT LINE, INKEY, INKEY$ and GET$, Python's variables read and written by exact name, LIST's columns and ranges; the constructs over several lines (IF THEN with ELSE and ENDIF, CASE with WHEN, OTHERWISE and ENDCASE, REPEAT UNTIL, WHILE ENDWHILE: nested, on one line, a statement after REPEAT without a colon) and each one's mistakes; PROC and FN (parameters, LOCAL, RETURN parameters, recursion, one-line and string FNs, loops left in a call, END inside one), the calls' mistakes, Python's functions standing in for undefined ones, ON ERROR with ERR, ERL and REPORT, ERROR, ON ERROR LOCAL with LOCAL ERROR, and ESC caught once but not twice within a second; star commands and OSCLI (BBC names mapped, a stand-in host), SAVE, LOAD and CHAIN (A% to Z% kept, LOAD in a program ending it, a Classic file raising OtherDialect, a bad file), RENUMBER (joined keywords, ON's lists, a computed GOTO left alone, Failed at), AUTO and LISTO |
@@ -178,6 +179,15 @@ Ctrl+C in a loop and in a sleep and ends with 130 on one it does not catch;
 `os` over volumes and assigns, `kora`, `time`, a 3 MB allocation on the
 growing heap and the stack check, writes, reads, renames and removes files
 where the boot volume is writable, and ends with `sys.exit(3)`.
+`memprobe.py` checks memory and machine code from Python (KoraCLI step
+4b): `kora.machine` (a buffer's address in RAM), peek and poke in 8, 16, 32
+and 64 bits on a bytearray (values that do not fit refused), addresses
+outside RAM and the devices refused, code read but not written, an
+unaligned access to a device raised as `kora.Fault` (reading and writing),
+and machine code from a buffer, with up to eight arguments, poked in and
+rewritten, and faulting (an unmapped load, UDF, BRK, a jump to nothing),
+the script going on. In KoraCLI, the smoke test peeks a bytes object and
+sees a fault at the prompt as an exception.
 
 ## User program tests (`user/tests/`)
 

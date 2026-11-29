@@ -1091,6 +1091,23 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
             raise Failure("the kernel did not report the uncaught fault")
     yield "faults: caught by a handler, or ending only their program; machine code; the map", faults
 
+    def memory():
+        # memprobe.py: peek, poke and call from Python (step 4b), refused
+        # outside the map, their faults raised as kora.Fault.
+        q.send("micropython sys:tests/memprobe.py\r")
+        for case in (rb"machine [^\r\n]+",
+                     rb"memory peeked and poked in 8, 16, 32 and 64 bits",
+                     rb"refused outside RAM and the devices, code read-only",
+                     rb"faults raised as kora.Fault",
+                     rb"machine code run, with arguments, rewritten and faulting",
+                     rb"all passed"):
+            m = q.expect(rb"^memprobe: (?:(" + case + rb")|FAILED ([^\r\n]*))\r?\n", timeout=60)
+            if m.group(2) is not None:
+                raise Failure("memprobe: %s" % m.group(2).decode(errors="replace"))
+        q.expect(rb"\] exited with 0")
+        q.expect(PROMPT)
+    yield "memory: peek, poke and machine code from Python, faults as exceptions", memory
+
     def screen_manager_claims():
         # inputprobe: what a screen manager takes from the kernel. A signal at
         # any process's end, the input queue and the screen, each claimed,
@@ -1681,6 +1698,12 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
                     raise
         q.send("x = 1 / 0\r")  # ("1 / 0" would be a program line: it starts with a digit)
         q.expect(rb"^ZeroDivisionError: ")
+        # Memory and machine code at the prompt (step 4b): a fault is an
+        # exception, and KoraCLI goes on.
+        q.send('peek(kora.address(b"KoraCLI"))\r')
+        q.expect(rb"^75\r?$")
+        q.send("call(bytearray(4))\r")  # udf #0
+        q.expect(rb"^Fault: undefined instruction, pc 0x[0-9a-f]+\r?$")
         # OS commands from Python (step 1c): run live, captured, with {expr},
         # redirected, in the background, a wrapper, Ctrl+C passed on.
         q.send("!echo hello there\r")
