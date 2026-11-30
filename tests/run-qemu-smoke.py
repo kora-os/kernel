@@ -1098,7 +1098,10 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         for case in (rb"machine [^\r\n]+",
                      rb"memory peeked and poked in 8, 16, 32 and 64 bits",
                      rb"refused outside RAM and the devices, code read-only",
-                     rb"faults raised as kora.Fault",
+                     # An older QEMU does not fault an unaligned device read
+                     # (memprobe.py); machine code's faults are raised either way.
+                     rb"faults (?:raised as kora.Fault|not raised for unaligned device reads"
+                     rb" here \(an older QEMU\))",
                      rb"machine code run, with arguments, rewritten and faulting",
                      rb"all passed"):
             m = q.expect(rb"^memprobe: (?:(" + case + rb")|FAILED ([^\r\n]*))\r?\n", timeout=60)

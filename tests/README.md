@@ -183,7 +183,9 @@ where the boot volume is writable, and ends with `sys.exit(3)`.
 4b): `kora.machine` (a buffer's address in RAM), peek and poke in 8, 16, 32
 and 64 bits on a bytearray (values that do not fit refused), addresses
 outside RAM and the devices refused, code read but not written, an
-unaligned access to a device raised as `kora.Fault` (reading and writing),
+unaligned access to a device raised as `kora.Fault` (reading and writing;
+an older QEMU, such as CI's 8.2, lets the read through and the probe says
+so),
 and machine code from a buffer, with up to eight arguments, poked in and
 rewritten, and faulting (an unmapped load, UDF, BRK, a jump to nothing),
 the script going on. In KoraCLI, the smoke test peeks a bytes object and
