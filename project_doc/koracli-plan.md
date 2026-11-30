@@ -523,7 +523,7 @@ test on hardware; 4b to 4d merge on green CI.
   Tests: `koracli_memory.py` (unix port, BBC part); the smoke step writes
   machine code with `!` into DIM's bytes, runs it with USR, reads a string
   back and sees a fault and a refused address.
-- [ ] **4e. GPIO.** One layer in Python over `peek32`/`poke32`, the Pi 3's
+- [ ] **4e. GPIO.** (#140) One layer in Python over `peek32`/`poke32`, the Pi 3's
   and Pi 4's pull registers apart: `pin(17, OUT)`, `pin(17, 1)`,
   `pin(4)`, `pin(4, IN, UP)`; in both BASICs `PIN 17 OUT`, `PIN 17 = 1`,
   `PIN(4)`. "No GPIO" on virt. QEMU raspi3b reads an output back; an LED
