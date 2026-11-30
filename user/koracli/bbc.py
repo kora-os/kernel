@@ -20,6 +20,10 @@
 # A% to H% in x0 to x7; SYS "name", args. Addresses are 32-bit integers
 # taken as unsigned (a negative one counts from 2^32), as on an ARM BBC.
 #
+# Step 4e, GPIO: PIN n = level, PIN n OUT, PIN n IN [UP | DOWN] and PIN(n),
+# through the runtime's `pin` (gpio.py). TRUE drives a pin high, as any
+# value but 0 does.
+#
 # A star command is an OS command, as `!` is: the host's `oscli(line)` runs
 # it (KoraCLI's OS mode), a few BBC names mapped to KoraOS's (STAR_NAMES).
 #
@@ -57,6 +61,7 @@
 import math
 
 import basic
+import gpio
 from basic import BasicError, finite, to_int
 
 try:
@@ -76,7 +81,7 @@ STATEMENTS = (
     "ENDWHILE", "FOR", "GOSUB", "GOTO", "IF", "INPUT", "LET", "LIST", "NEW", "NEXT", "ON",
     "OTHERWISE", "PRINT", "READ", "REM", "REPEAT", "RESTORE", "RETURN", "RUN", "STOP",
     "SWAP", "UNTIL", "WHEN", "WHILE", "DEF", "ENDPROC", "ERROR", "LOCAL", "REPORT",
-    "OSCLI", "SAVE", "LOAD", "CHAIN", "RENUMBER", "AUTO", "LISTO", "CALL", "SYS",
+    "OSCLI", "SAVE", "LOAD", "CHAIN", "RENUMBER", "AUTO", "LISTO", "CALL", "SYS", "PIN",
 )
 # Star commands' BBC names (any case) and KoraOS's command for each; `*.`
 # is *CAT, as on a BBC. Other names run as they are typed.
@@ -93,6 +98,7 @@ UNARY = {
     "SIN": ("n", "n"), "SQR": ("n", "n"), "TAN": ("n", "n"), "ASC": ("s", "n"),
     "LEN": ("s", "n"), "VAL": ("s", "n"), "CHR$": ("n", "s"), "STR$": ("n", "s"),
     "EVAL": ("s", "n"), "INKEY": ("n", "n"), "INKEY$": ("n", "s"), "USR": ("n", "n"),
+    "PIN": ("n", "n"),
 }
 # Functions with their arguments in brackets: name -> (kinds, how many are
 # needed, result kind).
@@ -155,7 +161,7 @@ FROM_RUNTIME = {
     "OUT OF DATA": "Out of DATA", "DIVISION BY ZERO": "Division by zero",
     "OVERFLOW": "Too big", "OUT OF MEMORY": "No room", "REDIM'D ARRAY": "Bad DIM",
     "BAD SUBSCRIPT": "Subscript", "CAN'T CONTINUE": "Can't continue",
-    "NO MEMORY ACCESS": "No memory access",
+    "NO MEMORY ACCESS": "No memory access", "NO GPIO": "No GPIO",
 }
 
 MISTAKE = "Mistake"
@@ -1022,6 +1028,8 @@ class Compiler:
         rt = self.rt
         if name == "EVAL":
             return (lambda: rt.eval(f())), "n"
+        if name == "PIN":
+            return (lambda: rt.pin(_int(f()))), "n"
         if name == "USR":  # x0 back, 32 bits as BBC BASIC's integers
             return (lambda: _int32(rt.machine("call", _address(f()), *_registers(rt)))), "n"
         return _unary(name, f, rt), result
@@ -1479,6 +1487,46 @@ class Compiler:
             args.append(self.expr()[0])
         rt = self.rt
         out.append(lambda: rt.sys(name(), [g() for g in args]))
+
+    def s_PIN(self, out, kinds, in_then):
+        # PIN n = level, PIN n OUT, PIN n IN [UP | DOWN]. The pin is read
+        # below the comparisons, so PIN 17 = 1's = is not one.
+        n, k = self.add()
+        n = _want(n, k, "n")
+        rt = self.rt
+        if self.is_op("="):
+            self.pos += 1
+            level = self.num()
+
+            def drive():
+                rt.pin(_int(n()), 1 if _int(level()) else 0)
+            out.append(drive)
+            return
+        mode = self.pin_word(("OUT", "IN"))
+        if mode is None:
+            raise BasicError(SYNTAX)
+        args = (gpio.OUT,)
+        if mode == "IN":
+            pull = self.pin_word(("UP", "DOWN"))
+            args = (gpio.IN, {None: None, "UP": gpio.UP, "DOWN": gpio.DOWN}[pull])
+
+        def setup():
+            rt.pin(_int(n()), *args)
+        out.append(setup)
+
+    def pin_word(self, words):
+        """One of `words` (PIN's OUT, IN, UP and DOWN, names elsewhere) as
+        the next word or its start (split off), or None."""
+        t = self.peek()
+        if t is None or t[0] != "W":
+            return None
+        for w in words:
+            if t[1].startswith(w):
+                if t[1] != w:
+                    self.split(w)
+                self.pos += 1
+                return w
+        return None
 
     def s_READ(self, out, kinds, in_then):
         targets = [self.variable()]
@@ -2085,6 +2133,7 @@ class Interpreter(basic.Runtime):
     DIALECT = "BBC"
     WHILE_END = "ENDWHILE"
     REFUSED = "Bad address"
+    BAD_PIN = "Bad pin"
 
     def __init__(self, write, readline=None, getkey=None, width=80, ns=None, command=None):
         super().__init__(write, readline, getkey, width, ns, command, normalize, ticks_ms())

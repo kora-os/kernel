@@ -108,6 +108,10 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   BASIC's `Bad address`), tested over a stand-in `_kora` in
   `tests/micropython/koracli_memory.py`; BBC BASIC's indirection
   operators, `DIM P% n`, CALL and USR are in `bbc.py` (`_indirect`).
+  GPIO is Python over `peek32`/`poke32` (`user/python/gpio.py`, the Pi 3's
+  and Pi 4's pulls apart; `kora.pin`), BASIC's `PIN` through
+  `basic.Runtime.pin`; tested by `tests/micropython/koracli_gpio.py` and
+  `tests/user/gpioprobe.py`.
 - Keyboards post key events, and mice (USB through Circle, VirtIO mouse and
   tablet, the debug console's `mouse`) mouse events, to the input event queue
   (`src/input`, `include/input/input.h`); only input that is bytes already

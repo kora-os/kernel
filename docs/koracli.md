@@ -144,7 +144,8 @@ too:
 - **`kora`:** `uptime()` (seconds since boot), `volumes()` (a `(device,
   label, boot, read_only)` tuple each) and `assigns()` (a `(name, target)`
   tuple each). Running commands comes with OS mode; memory and machine code
-  (`peek`, `poke`, `call`, `kora.machine`) are under Machine access.
+  (`peek`, `poke`, `call`, `kora.machine`) and GPIO (`pin`) are under
+  Machine access.
 - The heap grows as a program needs it and shrinks again. A script's exit
   code is 0, 1 for an exception, 130 for an uncaught `KeyboardInterrupt`, or
   what `sys.exit()` gave.
@@ -345,14 +346,14 @@ Statements:
 | Flow | `GOTO`, `GOSUB` and `RETURN`, `ON n GOTO` / `ON n GOSUB`, `IF ... THEN ... ELSE ...` (THEN or ELSE may be a line number), `FOR ... TO ... STEP` and `NEXT [i, j]`, `WHILE` and `WEND`, `END`, `STOP` |
 | Data | `DATA`, `READ`, `RESTORE [line]` |
 | Python | `SYS "name", args` (see Calling Python from BASIC) |
-| Memory | `POKE a, v`, `WAIT a, mask[, xor]`, `SYS a[, args]` (see Machine access) |
+| Memory and GPIO | `POKE a, v`, `WAIT a, mask[, xor]`, `SYS a[, args]`, `PIN n = v`, `PIN n OUT`, `PIN n IN [UP \| DOWN]` (see Machine access) |
 | Others | `REM` or `'`, `RANDOMIZE [n]` |
 
 Functions: `ABS`, `ATN`, `COS`, `EXP`, `INT`, `LOG`, `RND`, `SGN`, `SIN`,
 `SQR`, `TAN`; `ASC`, `CHR$`, `HEX$`, `INSTR([start,] s$, t$)`, `LEFT$`,
 `LEN`, `MID$`, `RIGHT$`, `SPACE$`, `STR$`, `STRING$(n, c)`, `VAL`; `FRE`,
-`POS`, `INKEY$`; `PEEK(a)` and `USR(a[, args])`; and the clock `TI` (sixtieths of a second) and `TI$`
-(`"HHMMSS"`, which can be set).
+`POS`, `INKEY$`; `PEEK(a)`, `USR(a[, args])` and `PIN(n)`; and the clock
+`TI` (sixtieths of a second) and `TI$` (`"HHMMSS"`, which can be set).
 
 Operators, from the tightest: `^`; unary `-`; `*` and `/`; `\` (integer
 division); `MOD`; `+` and `-` (`+` joins strings); `=`, `<>`, `<`, `>`,
@@ -385,8 +386,8 @@ when the line runs: `?SYNTAX ERROR IN 10`.
   the cursor keys (17 down, 145 up, 29 right, 157 left); other keys give
   their character.
 - `SYS "name"` calls Python, and `SYS` with an address runs machine code;
-  `PEEK`, `POKE`, `WAIT` and `USR` reach the machine's memory (see Machine
-  access for how they differ from the C64's). Not there: the C64's screen
+  `PEEK`, `POKE`, `WAIT` and `USR` reach the machine's memory, and `PIN`
+  its GPIO pins (see Machine access for how they differ from the C64's). Not there: the C64's screen
   codes in strings (colours, cursor moves), and `ST`.
 
 ### BBC BASIC
@@ -409,7 +410,7 @@ Statements:
 | Errors | `ON ERROR statements`, `ON ERROR LOCAL statements`, `ON ERROR OFF`; `LOCAL ERROR`, `RESTORE ERROR`; `ERROR number, "message"`; `REPORT` |
 | Data | `DATA` (to the line's end), `READ`, `RESTORE [line]` |
 | OS commands | `*command` as a line's first statement (`*CAT`), `OSCLI "command"` for one built as a string |
-| Memory and Python | `?a`, `!a`, `\|a` and `$a` read and assigned, `CALL a`, `SYS "name", args` (see Machine access and Calling Python from BASIC) |
+| Memory and Python | `?a`, `!a`, `\|a` and `$a` read and assigned, `CALL a`, `PIN n = v`, `PIN n OUT`, `PIN n IN [UP \| DOWN]`, `SYS "name", args` (see Machine access and Calling Python from BASIC) |
 | Others | `REM` |
 
 Commands: `SAVE "name"`, `LOAD "name"` and `CHAIN "name"` (load, then
@@ -426,8 +427,8 @@ Functions: `ABS`, `ACS`, `ASN`, `ATN`, `COS`, `DEG`, `EXP`, `INT`, `LN`,
 `STRING$(n, s$)`, `VAL`, `EVAL`; `TRUE`, `FALSE`; `GET`, `GET$` (they wait
 for a key), `INKEY(t)` and `INKEY$(t)` (wait up to `t` hundredths of a
 second; -1 or `""` when none came), `POS`, `COUNT`, `TIME` (hundredths of a
-second), `ERR`, `ERL`, `REPORT$`, `USR`. A function of one argument needs no
-brackets: `SIN X`, `LEN A$`.
+second), `ERR`, `ERL`, `REPORT$`, `USR`, `PIN`. A function of one argument
+needs no brackets: `SIN X`, `LEN A$`.
 
 Operators, from the tightest: unary `-`, `+`, `NOT`, the indirection
 operators (`?`, `!`, `|`, `$`; `P%?1` and `P%!4` after a variable) and the functions;
@@ -677,7 +678,7 @@ beepbeepbeep
 
 ## Machine access
 
-*Works in Python and both BASICs (steps 4a to 4d); planned for GPIO (step 4e).*
+*Works in Python and both BASICs (steps 4a to 4e); GPIO waits for its test on a Pi.*
 
 KoraOS has no memory protection, on purpose: as on a home computer, a
 program may read and write any memory and the hardware's registers, and run
@@ -690,7 +691,7 @@ machine code it wrote. Phase 4 brings that to both languages:
 | Run machine code | `call(a, ...)` | `SYS a, ...`, `USR(a, ...)` | `CALL a`, `USR a`, with `A%` to `H%` | 4b to 4d |
 | Wait for a bit | a loop of `peek` | `WAIT a, mask[, xor]` | a loop of `?a` | 4c |
 | Reserve bytes | a `bytearray` and `kora.address(buf)` | a Python `bytearray` | `DIM P% 100` | 4b to 4d |
-| GPIO pins | `pin(17, OUT)`, `pin(17, 1)`, `pin(4)` | `PIN 17 OUT`, `PIN 17 = 1`, `PIN(4)` | the same | 4e |
+| GPIO pins | `pin(17, OUT)`, `pin(17, 1)`, `pin(4)`, `pin(4, IN, UP)` | `PIN 17 OUT`, `PIN 17 = 1`, `PIN(4)`, `PIN 4 IN UP` | the same | 4e |
 
 What is decided:
 
@@ -818,7 +819,7 @@ READY.
   vector at 785 and one value; `SYS` passes the arguments in x0 to x7
   instead of the C64's A, X and Y at 780 to 782. `POKE` writes one byte:
   the Pi's device registers want 32-bit accesses, so for them use Python's
-  `poke32` (`%poke32(a, v)`), or GPIO's `PIN` (step 4e).
+  `poke32` (`%poke32(a, v)`), or GPIO's `PIN`.
 
 ### In BBC BASIC
 
@@ -873,6 +874,46 @@ Bad address
   function or an OS command), not RISC OS's SWI numbers, and has no `TO`;
   `$a = s$` writes one byte per character, so characters past 255 are
   `Too big`. There is no inline assembler.
+
+### GPIO
+
+*Works (step 4e) in QEMU; waiting for its test on a Pi 3 and a Pi 4.* The
+Pi's header pins, by their GPIO numbers (BCM numbering, not the header's
+pin positions): an LED on GPIO 17 (header pin 11) blinks with
+
+```
+>>> pin(17, OUT)
+>>> pin(17, 1)        # on
+>>> pin(17, 0)        # off
+>>> pin(4, IN, UP)    # a button from GPIO 4 to ground
+>>> pin(4)            # 1, or 0 while it is pressed
+```
+
+| | Python | Classic BASIC and BBC BASIC |
+|---|---|---|
+| Read a pin's level | `pin(n)`: 0 or 1 | `PIN(n)` (BBC BASIC also `PIN n`) |
+| Drive it | `pin(n, 1)`, `pin(n, 0)` | `PIN n = v`: any value but 0 is high (`TRUE` too) |
+| Make it an output | `pin(n, OUT)` | `PIN n OUT` |
+| Make it an input | `pin(n, IN)`, `pin(n, IN, UP)`, `pin(n, IN, DOWN)` | `PIN n IN`, `PIN n IN UP`, `PIN n IN DOWN` |
+
+- **Pins** are 0 to 27. 14 and 15 are the serial line's (the kernel's
+  debug console) and are refused, though `POKE` and `poke32` still reach
+  their registers. A pin refused is `ValueError` in Python, `?ILLEGAL
+  QUANTITY ERROR` in Classic BASIC and `Bad pin` in BBC BASIC.
+- **An input's pull resistor** is set each time: `IN` alone means none.
+  The Pi 3 and the Pi 4 set pulls differently; `pin` does either.
+- **A level set before `OUT`** is there from the first moment: `pin(17, 1)`
+  then `pin(17, OUT)` never shows a low.
+- **Without GPIO** (QEMU virt) `pin` raises `kora.NoGPIO` (an `OSError`):
+  `?NO GPIO ERROR` in Classic BASIC, `No GPIO` in BBC BASIC.
+- **In Python** `pin`, `IN`, `OUT`, `UP` and `DOWN` are at KoraCLI's prompt;
+  in a script they are `kora.pin` and so on. The `gpio` module (`sys:python`)
+  has the register offsets, for reading the registers yourself.
+- **In BASIC** `PIN` is a keyword, so it is no longer a variable's name
+  (`PINK` still is in Classic BASIC). `OUT`, `IN`, `UP` and `DOWN` are only
+  words after `PIN`.
+- **Not there:** the alternative functions (ALT0 to ALT5), edge detection
+  and events, and PWM.
 
 ## Keys
 

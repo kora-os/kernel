@@ -12,7 +12,9 @@
 # Memory and machine code (phase 4) go through `Runtime.machine`, over
 # _kora's peek, poke, call and address: a fault is BASIC's FAULT error, with
 # the kernel's words for it, and an address outside RAM and the devices the
-# dialect's REFUSED error.
+# dialect's REFUSED error. GPIO (step 4e) goes through `Runtime.pin`, over
+# kora.pins (gpio.py): a pin or level refused is the dialect's BAD_PIN
+# error, a board without GPIO NO GPIO.
 #
 # Errors are raised by their Classic BASIC names ("TYPE MISMATCH", "UNDEF'D
 # STATEMENT"): the code both dialects share raises those, and a dialect's
@@ -27,6 +29,9 @@ try:
     import _kora
 except ImportError:  # the host tests: they give the runtime a stand-in
     _kora = None
+
+import gpio
+import kora
 
 MAX_LINE = 63999
 
@@ -318,6 +323,7 @@ class Runtime:
     DIALECT = None
     WHILE_END = "WEND"  # the keyword that ends a WHILE's body
     REFUSED = QUANTITY  # an address outside RAM and the devices
+    BAD_PIN = QUANTITY  # a GPIO pin or level refused
 
     def __init__(self, write, readline=None, getkey=None, width=80, ns=None, command=None,
                  normalize=None, seed=1):
@@ -352,6 +358,7 @@ class Runtime:
         self.file = None  # the name last saved or loaded (F6 offers it)
         self.auto = None  # AUTO's [next line, step]: KoraCLI types the number
         self.memory = _kora  # peek, poke, call and Fault (phase 4)
+        self.pins = kora.pins  # GPIO (step 4e)
 
     def announce(self, what, name):
         pass
@@ -813,6 +820,22 @@ class Runtime:
             raise BasicError("FAULT", detail="Fault: %s" % e)
         except ValueError:
             raise BasicError(self.REFUSED)
+
+    def pin(self, n, *args):
+        """GPIO: `pins.pin(n, *args)` (gpio.py). A pin or a level refused is
+        the dialect's BAD_PIN error, a board without GPIO NO GPIO."""
+        p = self.pins
+        try:
+            return p.pin(n, *args)
+        except gpio.NoGPIO:
+            raise BasicError("NO GPIO")
+        except ValueError:
+            raise BasicError(self.BAD_PIN)
+        except Exception as e:
+            m = p.memory
+            if m is not None and isinstance(e, m.Fault):
+                raise BasicError("FAULT", detail="Fault: %s" % e)
+            raise
 
     def wait(self, addr, mask, xor):
         """WAIT: until the byte at `addr`, XOR `xor`, has a bit of `mask`

@@ -331,9 +331,10 @@ categories:
         prs: [128]
       - id: koracli-machine-access
         name: Machine access
-        status: in_progress
+        status: completed
+        completed: 2026-11-30
         description: PEEK, POKE, indirection operators, SYS and a GPIO layer, from BASIC and from Python.
-        prs: [136, 137, 138, 139]
+        prs: [136, 137, 138, 139, 140]
       - id: koracli-graphics
         name: Graphics and sound
         status: planned
