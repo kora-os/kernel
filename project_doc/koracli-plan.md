@@ -478,7 +478,7 @@ test on hardware; 4b to 4d merge on green CI.
   wrote (rewritten, with arguments), checks the map against its stack and
   heap, and has children end by uncaught faults (plain, disarmed, in the
   handler, in a second thread), the machine going on.
-- [ ] **4b. Python: `peek`, `poke`, `call`.** (#137) In `_kora` (C) and `kora`:
+- [x] **4b. Python: `peek`, `poke`, `call`.** (#137) In `_kora` (C) and `kora`:
   `peek`/`poke` and their 16, 32 and 64-bit forms, refusing addresses
   outside RAM and the devices; `call(addr, *args)` (x0 to x7, x0 back,
   caches synced); `kora.address(buf)`; `kora.machine` (the board and the
@@ -493,8 +493,18 @@ test on hardware; 4b to 4d merge on green CI.
   `.peripherals`, `.regions`, `.region(addr)`), printed as the map.
   Tests: `kora_machine.py` (unix port); `memprobe.py` (smoke) and a peek
   and a fault at KoraCLI's prompt.
-- [ ] **4c. Classic BASIC.** `PEEK`, `POKE`, `SYS addr[, args]` (machine
+- [ ] **4c. Classic BASIC.** (#138) `PEEK`, `POKE`, `SYS addr[, args]` (machine
   code), `USR(addr[, args])` (x0 back), `WAIT addr, mask[, xor]`.
+  Built: in the runtime both dialects share (`basic.Runtime.machine`, over
+  `_kora`): an address or a value refused is ILLEGAL QUANTITY, and a fault
+  prints the kernel's words (`Fault: ...`), then `?FAULT ERROR IN 20`, the
+  program kept. POKE writes a byte, 0 to 255; arguments are whole numbers
+  up to 64 bits, signed or not, eight at most. WAIT polls (ESC stops it).
+  Bytes for machine code come from a Python `bytearray`, its address a
+  shared variable.
+  Tests: `koracli_memory.py` (unix port, a stand-in for `_kora`); the smoke
+  step pokes machine code in from DATA, runs it with USR and sees a fault
+  and a refused address as BASIC errors.
 - [ ] **4d. BBC BASIC.** The indirection operators `?`, `!`, `$` and `|`,
   unary and binary (`?P%`, `P%!4`), read and assigned; `DIM P% n` reserves
   bytes; `CALL addr` and `USR(addr)` with A% to H% in x0 to x7 (as ARM BBC

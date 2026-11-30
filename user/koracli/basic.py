@@ -9,6 +9,10 @@
 # LOAD, RENUM, AUTO). The dialects are modules of their own, over it:
 # classic.py, and BBC BASIC in phase 3.
 #
+# Memory and machine code (phase 4) go through `Runtime.machine`, over
+# _kora's peek, poke and call: a fault is BASIC's FAULT error, an address
+# outside RAM and the devices ILLEGAL QUANTITY.
+#
 # Errors are raised by their Classic BASIC names ("TYPE MISMATCH", "UNDEF'D
 # STATEMENT"): the code both dialects share raises those, and a dialect's
 # `report` words them its own way.
@@ -17,6 +21,11 @@ try:
     import os
 except ImportError:
     os = None
+
+try:
+    import _kora
+except ImportError:  # the host tests: they give the runtime a stand-in
+    _kora = None
 
 MAX_LINE = 63999
 
@@ -150,6 +159,21 @@ def to_int(v):
     """A number as an integer, toward zero, for % variables and the logical
     operators: 32 bits, signed."""
     if v != v or v >= 2147483648.0 or v < -2147483648.0:
+        raise BasicError(QUANTITY)
+    return int(v)
+
+
+def to_address(v):
+    """A number as an address: whole, toward zero, 0 to 2^64 - 1."""
+    if v != v or v < 0 or v >= 18446744073709551616.0:
+        raise BasicError(QUANTITY)
+    return int(v)
+
+
+def to_word(v):
+    """A number as machine code's argument: whole, toward zero, 64 bits,
+    signed or not."""
+    if v != v or v < -9223372036854775808.0 or v >= 18446744073709551616.0:
         raise BasicError(QUANTITY)
     return int(v)
 
@@ -323,6 +347,7 @@ class Runtime:
         self.random = Random(seed)
         self.file = None  # the name last saved or loaded (F6 offers it)
         self.auto = None  # AUTO's [next line, step]: KoraCLI types the number
+        self.memory = _kora  # peek, poke, call and Fault (phase 4)
 
     def announce(self, what, name):
         pass
@@ -768,6 +793,30 @@ class Runtime:
         finally:
             self.unresolved.clear()  # it may have made names
             self.out.col = 0
+
+    # Memory and machine code (phase 4).
+
+    def machine(self, name, *args):
+        """`memory`'s function `name` (peek, poke or call) on these
+        arguments: an address refused is ILLEGAL QUANTITY, and a fault
+        prints its words (as Python's exception) and is a FAULT error."""
+        m = self.memory
+        if m is None:
+            raise BasicError("NO MEMORY ACCESS")
+        try:
+            return getattr(m, name)(*args)
+        except m.Fault as e:
+            self.out.newline_if_needed()
+            self.out.write("Fault: %s\n" % e)
+            raise BasicError("FAULT")
+        except ValueError:
+            raise BasicError(QUANTITY)
+
+    def wait(self, addr, mask, xor):
+        """WAIT: until the byte at `addr`, XOR `xor`, has a bit of `mask`
+        set (ESC stops it)."""
+        while not (self.machine("peek", addr) ^ xor) & mask:
+            pass
 
     # DATA.
 

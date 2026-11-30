@@ -60,5 +60,5 @@ ValueError: no luck
 > SYS "setter": PRINT MADE
  42 
 > SYS 49152
-?SYNTAX ERROR
+?NO MEMORY ACCESS ERROR
 koracli shared: all passed

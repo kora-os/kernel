@@ -345,12 +345,13 @@ Statements:
 | Flow | `GOTO`, `GOSUB` and `RETURN`, `ON n GOTO` / `ON n GOSUB`, `IF ... THEN ... ELSE ...` (THEN or ELSE may be a line number), `FOR ... TO ... STEP` and `NEXT [i, j]`, `WHILE` and `WEND`, `END`, `STOP` |
 | Data | `DATA`, `READ`, `RESTORE [line]` |
 | Python | `SYS "name", args` (see Calling Python from BASIC) |
+| Memory | `POKE a, v`, `WAIT a, mask[, xor]`, `SYS a[, args]` (see Machine access) |
 | Others | `REM` or `'`, `RANDOMIZE [n]` |
 
 Functions: `ABS`, `ATN`, `COS`, `EXP`, `INT`, `LOG`, `RND`, `SGN`, `SIN`,
 `SQR`, `TAN`; `ASC`, `CHR$`, `HEX$`, `INSTR([start,] s$, t$)`, `LEFT$`,
 `LEN`, `MID$`, `RIGHT$`, `SPACE$`, `STR$`, `STRING$(n, c)`, `VAL`; `FRE`,
-`POS`, `INKEY$`; and the clock `TI` (sixtieths of a second) and `TI$`
+`POS`, `INKEY$`; `PEEK(a)` and `USR(a[, args])`; and the clock `TI` (sixtieths of a second) and `TI$`
 (`"HHMMSS"`, which can be set).
 
 Operators, from the tightest: `^`; unary `-`; `*` and `/`; `\` (integer
@@ -383,9 +384,10 @@ when the line runs: `?SYNTAX ERROR IN 10`.
 - `GET` gives the C64's codes for Return (13), Delete (20), Home (19) and
   the cursor keys (17 down, 145 up, 29 right, 157 left); other keys give
   their character.
-- `SYS "name"` calls Python; `SYS` with an address, `PEEK`, `POKE` and
-  `WAIT` come in phase 4. Not there: the C64's screen codes in strings
-  (colours, cursor moves), and `ST`.
+- `SYS "name"` calls Python, and `SYS` with an address runs machine code;
+  `PEEK`, `POKE`, `WAIT` and `USR` reach the machine's memory (see Machine
+  access for how they differ from the C64's). Not there: the C64's screen
+  codes in strings (colours, cursor moves), and `ST`.
 
 ### BBC BASIC
 
@@ -651,7 +653,7 @@ such a function, `name` is an OS command or a wrapper (`kora.cmd`), run with
 the arguments as text, numbers as BASIC prints them: `SYS "echo", 5`. A name
 that is neither is `?UNDEF'D FUNCTION ERROR`; a Python exception in the
 function prints its type and message, then `?PYTHON ERROR IN 20`. `SYS` with
-an address (`SYS 49152`) comes with machine access in phase 4.
+a number (`SYS 49152`) runs machine code (see Machine access).
 
 In BBC BASIC, a `PROC` or `FN` the program does not define calls the
 Python function of that name, with the arguments' values: `PROCled_on(17)`
@@ -672,7 +674,7 @@ beepbeepbeep
 
 ## Machine access
 
-*Works in Python (steps 4a and 4b); planned in BASIC and for GPIO (steps 4c to 4e).*
+*Works in Python and Classic BASIC (steps 4a to 4c); planned in BBC BASIC and for GPIO (steps 4d and 4e).*
 
 KoraOS has no memory protection, on purpose: as on a home computer, a
 program may read and write any memory and the hardware's registers, and run
@@ -682,7 +684,8 @@ machine code it wrote. Phase 4 brings that to both languages:
 |---|---|---|---|---|
 | Read memory | `peek(a)`, `peek16`, `peek32`, `peek64` | `PEEK(a)` | `?a`, `!a`, `$a`, `\|a` | 4b to 4d |
 | Write memory | `poke(a, v)` and the same sizes | `POKE a, v` | `?a = v` and the rest | 4b to 4d |
-| Run machine code | `call(a, ...)` | `SYS a`, `USR(a)` | `CALL a`, `USR(a)` | 4b to 4d |
+| Run machine code | `call(a, ...)` | `SYS a, ...`, `USR(a, ...)` | `CALL a`, `USR(a)` | 4b to 4d |
+| Wait for a bit | a loop of `peek` | `WAIT a, mask[, xor]` | a loop of `?a` | 4c |
 | Reserve bytes | a `bytearray` and `kora.address(buf)` | | `DIM P% 100` | 4b, 4d |
 | GPIO pins | `pin(17, OUT)`, `pin(17, 1)`, `pin(4)` | `PIN 17 OUT`, `PIN 17 = 1`, `PIN(4)` | the same | 4e |
 
@@ -760,6 +763,59 @@ Fault: undefined instruction, pc 0x41a2c010
   keeps its size. Machine code that never returns stops only at a second
   Ctrl+C, as a long calculation inside one call does (Python mode, above),
   and that ends the Python it runs in.
+
+### In Classic BASIC
+
+*Works (step 4c).*
+
+| | What it does |
+|---|---|
+| `PEEK(a)` | The byte at `a` |
+| `POKE a, v` | Writes the byte `v`, 0 to 255 |
+| `WAIT a, mask[, xor]` | Waits until the byte at `a`, XOR `xor`, has a bit of `mask` set: `WAIT a, 1` for bit 0 to be set, `WAIT a, 1, 1` for it to be clear. ESC stops it |
+| `USR(a[, args])` | Runs the machine code at `a`, with up to eight arguments in x0 to x7, and gives back x0 (signed) |
+| `SYS a[, args]` | The same, x0 dropped |
+
+Classic BASIC has no way to reserve bytes of its own: a Python `bytearray`
+gives some, and its address is a variable BASIC shares (`%` runs a line of
+Python):
+
+```
+%buf = bytearray(8); A = kora.address(buf)
+READY.
+10 FOR I = 0 TO 7: READ B: POKE A + I, B: NEXT
+20 PRINT USR(A)
+30 DATA 64,5,128,82,192,3,95,214
+RUN
+ 42
+READY.
+FOR I = 0 TO 3: POKE A + I, 0: NEXT: SYS A
+Fault: undefined instruction, pc 0x41a2c010
+?FAULT ERROR
+READY.
+PRINT PEEK(-1)
+?ILLEGAL QUANTITY ERROR
+READY.
+```
+
+- **Addresses** are Python's rules (above): `PEEK` reads RAM, the devices
+  and the code, `POKE` writes RAM and the devices, and machine code runs
+  from RAM or the code. Any other address, a negative one, or a value
+  `POKE` cannot store is `?ILLEGAL QUANTITY ERROR`, before anything is
+  tried. Addresses can be written in hex: `PEEK(&H3F200034)`.
+- **A fault** prints the kernel's words for it, then `?FAULT ERROR IN 20`;
+  the program stays in memory, though `CONT` cannot go on.
+- **Arguments** are numbers, whole numbers toward zero, up to 64 bits,
+  signed or not; more than eight is `?SYNTAX ERROR`, and a string is
+  `?TYPE MISMATCH ERROR`. Numbers are doubles, so an address or a result
+  past 2^53 loses its last bits.
+- **Differences from the C64:** addresses are the machine's, not the C64's
+  (there is no screen memory at 1024 or VIC-II at 53248). `USR` takes the
+  address and the arguments itself, as `SYS` does, instead of the C64's
+  vector at 785 and one value; `SYS` passes the arguments in x0 to x7
+  instead of the C64's A, X and Y at 780 to 782. `POKE` writes one byte:
+  the Pi's device registers want 32-bit accesses, so for them use Python's
+  `poke32` (`%poke32(a, v)`), or GPIO's `PIN` (step 4e).
 
 ## Keys
 

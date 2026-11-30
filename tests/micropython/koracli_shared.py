@@ -148,6 +148,6 @@ program('10 SYS "boom", "luck"')
 direct("RUN")
 ns["setter"] = lambda: ns.__setitem__("made", 42)
 direct('SYS "setter": PRINT MADE')
-direct("SYS 49152")
+direct("SYS 49152")  # machine code: none on the host (koracli_memory.py)
 
 print("koracli shared: %s" % ("all passed" if failures == 0 else "%d FAILED" % failures))

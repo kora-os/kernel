@@ -49,7 +49,8 @@ HELP = """KoraCLI: Python at the prompt.
   F5 runs the program, F8 lists it; F6 and F7 type SAVE " and LOAD ".
   peek(a) and poke(a, v) read and write memory (peek16 to peek64 and
   poke16 to poke64 too), call(a, ...) runs machine code; kora.machine is
-  the board and its memory map."""
+  the board and its memory map. Classic BASIC has PEEK(a), POKE a, v,
+  WAIT a, mask, USR(a, ...) and SYS a, ..."""
 
 
 def write(s):
