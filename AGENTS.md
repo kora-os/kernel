@@ -102,7 +102,10 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   `SCTLR_EL1.UCI`/`UCT`). `faultprobe` tests them.
   Python's `peek`, `poke` and `call` (`_kora`, `user/micropython/modkora.c`)
   check addresses against that map and arm the handler around each access,
-  raising `kora.Fault`; `tests/user/memprobe.py` tests them.
+  raising `kora.Fault`; `tests/user/memprobe.py` tests them. BASIC reaches
+  them through `basic.Runtime.machine` (a fault is a FAULT error, a
+  refused address ILLEGAL QUANTITY), tested over a stand-in `_kora` in
+  `tests/micropython/koracli_memory.py`.
 - Keyboards post key events, and mice (USB through Circle, VirtIO mouse and
   tablet, the debug console's `mouse`) mouse events, to the input event queue
   (`src/input`, `include/input/input.h`); only input that is bytes already

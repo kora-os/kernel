@@ -4,6 +4,8 @@
 # Commodore 64 BASIC V2's statements, look and messages (READY., ?SYNTAX
 # ERROR IN 10, numbers to 9 digits), with the common GW-BASIC and MSX
 # additions (ELSE, WHILE/WEND, ' comments, INKEY$, &H, STRING$, SWAP, MOD).
+# PEEK, POKE, WAIT, USR and SYS with an address reach real memory and run
+# machine code (phase 4), through the runtime's `machine`.
 #
 # A line is stored as typed and parsed the first time it runs, into a list of
 # Python closures, one per statement, kept until the line changes. A
@@ -20,8 +22,8 @@
 # The host gives the interpreter `write(text)`, `readline()` (a line typed,
 # for INPUT), `getkey()` ("" when no key is waiting, for GET and INKEY$), the
 # screen's width, the Python namespace BASIC shares its variables with, and
-# `command(name, args)` for SYS (an OS command or wrapper; False if there is
-# none).
+# `command(name, args)` for SYS "name" (an OS command or wrapper; False if
+# there is none).
 #
 # Shared variables (spec §7): every write of BASIC's also goes into the
 # Python namespace, under the name's spelling first used (A, A%, A$ and A()
@@ -52,9 +54,9 @@ except ImportError:
 
 STATEMENTS = (
     "AUTO", "CLR", "CLS", "CONT", "DATA", "DEF", "DIM", "ELSE", "END", "FOR", "GET",
-    "GOSUB", "GOTO", "IF", "INPUT", "LET", "LIST", "LOAD", "NEW", "NEXT", "ON", "PRINT",
-    "RANDOMIZE", "READ", "REM", "RENUM", "RESTORE", "RETURN", "RUN", "SAVE", "STOP",
-    "SWAP", "SYS", "WEND", "WHILE",
+    "GOSUB", "GOTO", "IF", "INPUT", "LET", "LIST", "LOAD", "NEW", "NEXT", "ON", "POKE",
+    "PRINT", "RANDOMIZE", "READ", "REM", "RENUM", "RESTORE", "RETURN", "RUN", "SAVE",
+    "STOP", "SWAP", "SYS", "WAIT", "WEND", "WHILE",
 )
 OPERATORS = ("AND", "OR", "XOR", "MOD", "NOT")
 CLAUSES = ("THEN", "TO", "STEP", "GOTO", "GOSUB", "ELSE")
@@ -68,6 +70,7 @@ FUNCTIONS = {
     "CHR$": ("n", 1, "s"), "STR$": ("n", 1, "s"), "HEX$": ("n", 1, "s"),
     "SPACE$": ("n", 1, "s"), "LEFT$": ("sn", 2, "s"), "RIGHT$": ("sn", 2, "s"),
     "MID$": ("snn", 2, "s"), "INSTR": ("nss", 2, "n"), "STRING$": ("n*", 2, "s"),
+    "PEEK": ("n", 1, "n"), "USR": ("n" * 9, 1, "n"),  # USR: an address, 8 arguments
 }
 KEYWORDS = set(STATEMENTS + OPERATORS + CLAUSES + tuple(FUNCTIONS) +
                ("FN", "INKEY$", "TAB", "SPC"))
@@ -400,6 +403,8 @@ def split_items(raw):
 
 
 to_int = basic.to_int
+to_address = basic.to_address
+to_word = basic.to_word
 finite = basic.finite
 
 
@@ -1150,15 +1155,50 @@ class Compiler:
         out.append(swap)
 
     def s_SYS(self, out, kinds, in_then):
-        name, kind = self.expr()
-        if kind != "s":
-            raise BasicError(SYNTAX)  # SYS with an address comes in phase 4
+        target, kind = self.expr()
         args = []
         while self.is_op(","):
             self.pos += 1
-            args.append(self.expr()[0])
+            args.append(self.expr())
         rt = self.rt
-        out.append(lambda: rt.sys(name(), [f() for f in args]))
+        if kind == "s":  # SYS "name": Python, an OS command or a wrapper
+            fs = [f for f, _ in args]
+            out.append(lambda: rt.sys(target(), [f() for f in fs]))
+            return
+        # SYS addr: machine code, numbers in x0 to x7.
+        if len(args) > 8:
+            raise BasicError(SYNTAX)
+        if any(k != "n" for _, k in args):
+            raise BasicError(TYPE)
+        fs = [f for f, _ in args]
+
+        def sys_():
+            rt.machine("call", to_address(target()), *[to_word(f()) for f in fs])  # x0 dropped
+        out.append(sys_)
+
+    def s_POKE(self, out, kinds, in_then):
+        addr = self.num()
+        self.expect_op(",")
+        value = self.num()
+        rt = self.rt
+
+        def poke():
+            rt.machine("poke", to_address(addr()), _byte(value()))
+        out.append(poke)
+
+    def s_WAIT(self, out, kinds, in_then):
+        addr = self.num()
+        self.expect_op(",")
+        mask = self.num()
+        xor = None
+        if self.is_op(","):
+            self.pos += 1
+            xor = self.num()
+        rt = self.rt
+
+        def wait():
+            rt.wait(to_address(addr()), _byte(mask()), _byte(xor()) if xor is not None else 0)
+        out.append(wait)
 
     def s_CLR(self, out, kinds, in_then):
         rt = self.rt
@@ -1355,6 +1395,13 @@ def _element(rt, key, base, spelling, suffix, idx, conv):
     return get, set_
 
 
+def _byte(v):
+    """POKE's and WAIT's byte: 0 to 255, toward zero."""
+    if v != v or v < 0 or v >= 256:
+        raise BasicError(QUANTITY)
+    return int(v)
+
+
 def _builtin(name, fs, a, rt):
     f = fs[0]
     if name == "ABS":
@@ -1453,6 +1500,11 @@ def _builtin(name, fs, a, rt):
                 raise BasicError(QUANTITY)
             return float(s().find(t(), start - 1) + 1)
         return instr
+    if name == "PEEK":
+        return lambda: float(rt.machine("peek", to_address(f())))
+    if name == "USR":
+        rest = fs[1:]
+        return lambda: float(rt.machine("call", to_address(f()), *[to_word(g()) for g in rest]))
     if name == "STRING$":
         g, kind = a[1]
 

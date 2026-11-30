@@ -1808,6 +1808,23 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
             q.expect(rb"^READY\.\r?$")
         q.send("NEW\r")
         q.expect(rb"^READY\.\r?$")
+        # Step 4c: machine code poked into a Python bytearray from DATA and
+        # run with USR; a fault and a refused address are BASIC's errors.
+        q.send("%buf = bytearray(8); A = kora.address(buf)\r")
+        q.expect(rb"^READY\.\r?$")
+        q.send("10 FOR I = 0 TO 7: READ B: POKE A + I, B: NEXT\r")
+        q.send("20 PRINT USR(A); PEEK(A + 4)\r")
+        q.send("30 DATA 64,5,128,82,192,3,95,214\r")  # mov w0, #42; ret
+        q.send("RUN\r")
+        q.expect(rb"^ 42  192 \r?$")
+        q.expect(rb"^READY\.\r?$")
+        q.send("FOR I = 0 TO 3: POKE A + I, 0: NEXT: SYS A\r")  # udf #0
+        q.expect(rb"^Fault: undefined instruction, pc 0x[0-9a-f]+\r?$")
+        q.expect(rb"^\?FAULT ERROR\r?$")
+        q.send("PRINT PEEK(-1)\r")
+        q.expect(rb"^\?ILLEGAL QUANTITY ERROR\r?$")
+        q.send("NEW\r")
+        q.expect(rb"^READY\.\r?$")
         # Step 3b: F4 in BASIC mode switches to BBC BASIC while no program
         # is in memory. Its PRINT right-aligns numbers in fields of ten,
         # abbreviations are stored in full, and with a program in memory F4
