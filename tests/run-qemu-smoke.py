@@ -1866,6 +1866,18 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         time.sleep(0.3)
         q.send("Ada\r")
         q.expect(rb"^hi Ada\r?$")
+        # Step 4d: machine code written with the indirection operators into
+        # DIM's bytes and run by USR; a string at an address ends with CR; a
+        # fault and a refused address are errors. A typed line starting with
+        # ! is an OS command, so a space comes first.
+        q.send("DIM P% 7: P%!0 = &52800540: P%!4 = &D65F03C0: PRINT USR P%\r")
+        q.expect(rb"^        42\r?$")  # mov w0, #42; ret
+        q.send('$P% = "KoraOS": PRINT $P%; " "; P%?6\r')
+        q.expect(rb"^KoraOS 13\r?$")
+        q.send(" !P% = 0: CALL P%\r")  # udf #0
+        q.expect(rb"^Fault: undefined instruction, pc 0x[0-9a-f]+\r?$")
+        q.send("PRINT ?&F0000000\r")  # unmapped on every QEMU board; -1 is a Pi 4 device
+        q.expect(rb"^Bad address\r?$")
         q.send("RENUMBER 100, 100\r")
         q.send("LIST 700\r")
         q.expect(rb"^  700 PRINT FNsq\(12\)")

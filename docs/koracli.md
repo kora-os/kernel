@@ -402,13 +402,14 @@ Statements:
 | | |
 |---|---|
 | Output and input | `PRINT` with `;`, `,` (fields of `@%`'s width, 10), `'` (a new line), `~` (the next number in hex), `TAB(x)`, `TAB(x, y)` and `SPC(n)`; `INPUT ["prompt"[,]] a, b$`, `INPUT LINE a$`; `CLS` |
-| Variables | `LET` (optional), `+=` and `-=`, `DIM a(10, 5)`, `SWAP a, b`, `CLEAR`, `TIME = n` |
+| Variables | `LET` (optional), `+=` and `-=`, `DIM a(10, 5)`, `DIM P% n` (bytes), `SWAP a, b`, `CLEAR`, `TIME = n` |
 | Flow | `GOTO` and `GOSUB` (to a line number or an expression), `RETURN`, `ON n GOTO` / `ON n GOSUB` with `ELSE`, `IF ... [THEN] ... ELSE ...` on one line (THEN or ELSE may be a line number), `FOR ... TO ... STEP` and `NEXT [i, j]`, `END`, `STOP` |
 | Over several lines | `IF ... THEN` ending its line, then `ELSE` and `ENDIF`; `CASE ... OF` ending its line, then `WHEN a, b:`, `OTHERWISE` and `ENDCASE`; `REPEAT` ... `UNTIL`; `WHILE` ... `ENDWHILE` |
 | Procedures and functions | `DEF PROCname(a, b$)` ... `ENDPROC`, called as `PROCname(1, "x")`; `DEF FNname(x)` ... `= value`, or `DEF FNname(x) = expression` on one line; `LOCAL a, b$`; `RETURN` before a parameter (`DEF PROCswap(RETURN a, RETURN b)`) |
 | Errors | `ON ERROR statements`, `ON ERROR LOCAL statements`, `ON ERROR OFF`; `LOCAL ERROR`, `RESTORE ERROR`; `ERROR number, "message"`; `REPORT` |
 | Data | `DATA` (to the line's end), `READ`, `RESTORE [line]` |
 | OS commands | `*command` as a line's first statement (`*CAT`), `OSCLI "command"` for one built as a string |
+| Memory and Python | `?a`, `!a`, `\|a` and `$a` read and assigned, `CALL a`, `SYS "name", args` (see Machine access and Calling Python from BASIC) |
 | Others | `REM` |
 
 Commands: `SAVE "name"`, `LOAD "name"` and `CHAIN "name"` (load, then
@@ -425,10 +426,11 @@ Functions: `ABS`, `ACS`, `ASN`, `ATN`, `COS`, `DEG`, `EXP`, `INT`, `LN`,
 `STRING$(n, s$)`, `VAL`, `EVAL`; `TRUE`, `FALSE`; `GET`, `GET$` (they wait
 for a key), `INKEY(t)` and `INKEY$(t)` (wait up to `t` hundredths of a
 second; -1 or `""` when none came), `POS`, `COUNT`, `TIME` (hundredths of a
-second), `ERR`, `ERL`, `REPORT$`. A function of one argument needs no
+second), `ERR`, `ERL`, `REPORT$`, `USR`. A function of one argument needs no
 brackets: `SIN X`, `LEN A$`.
 
-Operators, from the tightest: unary `-`, `+`, `NOT` and the functions;
+Operators, from the tightest: unary `-`, `+`, `NOT`, the indirection
+operators (`?`, `!`, `|`, `$`; `P%?1` and `P%!4` after a variable) and the functions;
 `^`; `*`, `/`, `DIV`, `MOD`; `+` and `-` (`+` joins strings); `=`, `<>`,
 `<`, `>`, `<=`, `>=`, `<<`, `>>`, `>>>`; `AND`; `OR`, `EOR`. So `NOT A = B`
 is `(NOT A) = B` and `-2^2` is 4, as on a BBC. A comparison is -1 when
@@ -525,8 +527,8 @@ line 20`), with its numbers; ESC stops a program with `Escape at line 20`,
   `File not found` (`ERR` 214).
 - `LISTO` has KoraCLI's two options; BASIC V's others (splitting at
   colons and the like) are not there.
-- Not there yet: the indirection operators and `SYS` (phase 4), and `MODE`,
-  `PLOT`, `VDU` and the rest of the graphics and sound (phase 5).
+- Not there yet: `MODE`, `PLOT`, `VDU` and the rest of the graphics and
+  sound (phase 5), and the inline assembler.
 
 ### Files
 
@@ -648,7 +650,8 @@ The rules, and where they surprise:
 ### Calling Python from BASIC
 
 `SYS "name", args` calls the Python function `name` with the arguments
-(numbers as floats, strings as strings); its result is dropped. Without
+(numbers as floats, or BBC BASIC's integers as ints; strings as strings);
+its result is dropped. Without
 such a function, `name` is an OS command or a wrapper (`kora.cmd`), run with
 the arguments as text, numbers as BASIC prints them: `SYS "echo", 5`. A name
 that is neither is `?UNDEF'D FUNCTION ERROR`; a Python exception in the
@@ -674,7 +677,7 @@ beepbeepbeep
 
 ## Machine access
 
-*Works in Python and Classic BASIC (steps 4a to 4c); planned in BBC BASIC and for GPIO (steps 4d and 4e).*
+*Works in Python and both BASICs (steps 4a to 4d); planned for GPIO (step 4e).*
 
 KoraOS has no memory protection, on purpose: as on a home computer, a
 program may read and write any memory and the hardware's registers, and run
@@ -684,9 +687,9 @@ machine code it wrote. Phase 4 brings that to both languages:
 |---|---|---|---|---|
 | Read memory | `peek(a)`, `peek16`, `peek32`, `peek64` | `PEEK(a)` | `?a`, `!a`, `$a`, `\|a` | 4b to 4d |
 | Write memory | `poke(a, v)` and the same sizes | `POKE a, v` | `?a = v` and the rest | 4b to 4d |
-| Run machine code | `call(a, ...)` | `SYS a, ...`, `USR(a, ...)` | `CALL a`, `USR(a)` | 4b to 4d |
+| Run machine code | `call(a, ...)` | `SYS a, ...`, `USR(a, ...)` | `CALL a`, `USR a`, with `A%` to `H%` | 4b to 4d |
 | Wait for a bit | a loop of `peek` | `WAIT a, mask[, xor]` | a loop of `?a` | 4c |
-| Reserve bytes | a `bytearray` and `kora.address(buf)` | | `DIM P% 100` | 4b, 4d |
+| Reserve bytes | a `bytearray` and `kora.address(buf)` | a Python `bytearray` | `DIM P% 100` | 4b to 4d |
 | GPIO pins | `pin(17, OUT)`, `pin(17, 1)`, `pin(4)` | `PIN 17 OUT`, `PIN 17 = 1`, `PIN(4)` | the same | 4e |
 
 What is decided:
@@ -816,6 +819,60 @@ READY.
   instead of the C64's A, X and Y at 780 to 782. `POKE` writes one byte:
   the Pi's device registers want 32-bit accesses, so for them use Python's
   `poke32` (`%poke32(a, v)`), or GPIO's `PIN` (step 4e).
+
+### In BBC BASIC
+
+*Works (step 4d).*
+
+| | What it does |
+|---|---|
+| `?a` | The byte at `a` |
+| `!a` | The 32-bit integer at `a` (little-endian) |
+| `\|a` | The 8-byte real (a double) at `a` |
+| `$a` | The string at `a`, to a carriage return (13), 255 characters at most |
+| `b?n`, `b!n` | The byte or the integer at `b + n`, `b` a variable: `P%!4` |
+| `?a = v` and the rest | Writes there: `?` the low byte of `v`, `!` 32 bits, `\|` a double, `$` the string's bytes then a CR |
+| `DIM P% n` | Reserves `n + 1` bytes and sets `P%` to their address |
+| `USR a` | Runs the machine code at `a` with `A%` to `H%` in x0 to x7, and gives back x0 as an integer |
+| `CALL a` | The same, x0 dropped |
+
+```
+>DIM P% 7
+>P%!0 = &52800540: P%!4 = &D65F03C0
+>A% = 0: PRINT USR P%
+        42
+>$P% = "KoraOS": PRINT $P%; " "; P%?6
+KoraOS 13
+> !P% = 0: CALL P%
+Fault: undefined instruction, pc 0x41a2c010
+>PRINT ?&F0000000
+Bad address
+```
+
+- **Addresses** are Python's rules (above). An address the map refuses is
+  `Bad address`. The map is the board's: `&F0000000` is outside it on a
+  Pi 3, in QEMU and on a 2 GB Pi 4, while `?-1` reads a Pi 4 device. A
+  fault is an error worded as the kernel's report, which `ON ERROR`
+  catches like any other (`REPORT$` holds it, `ERR` is 0, as for a Python
+  exception).
+- **Addresses are 32-bit integers taken as unsigned,** as on an ARM BBC:
+  `&80000000` is an integer below 0, and still the address 2^31. KoraOS
+  maps 4 GB, so every address fits.
+- **`DIM P% n`'s bytes** are a Python `bytearray` the interpreter keeps
+  until `CLEAR` or `RUN`, which give them back (`P%` keeps its value, as on
+  a BBC, but the bytes are no longer yours). They start word-aligned, so
+  machine code can go there.
+- **Registers:** `A%` to `H%` go into x0 to x7 zero-extended, as writing w0
+  to w7 does, so machine code takes them as 32 bits (`add w0, w0, w1`).
+  `USR` gives back x0's low 32 bits, as BBC BASIC's integers are.
+- **A typed line starting with `!`** is an OS command in KoraCLI, so type
+  a space first (` !P% = 0`) or write `P%!0 = 0`; in a program line, `!`
+  works as it is.
+- **Differences from BBC BASIC V:** `|a` is a double (BASIC V's were 5
+  bytes); `CALL` takes no parameter list; `SYS` takes a name (a Python
+  function or an OS command), not RISC OS's SWI numbers, and has no `TO`;
+  `$a = s$` writes one byte per character, so characters past 255 are
+  `Too big`. There is no inline assembler.
 
 ## Keys
 

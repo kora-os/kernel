@@ -10,8 +10,9 @@
 # classic.py, and BBC BASIC in phase 3.
 #
 # Memory and machine code (phase 4) go through `Runtime.machine`, over
-# _kora's peek, poke and call: a fault is BASIC's FAULT error, an address
-# outside RAM and the devices ILLEGAL QUANTITY.
+# _kora's peek, poke, call and address: a fault is BASIC's FAULT error, with
+# the kernel's words for it, and an address outside RAM and the devices the
+# dialect's REFUSED error.
 #
 # Errors are raised by their Classic BASIC names ("TYPE MISMATCH", "UNDEF'D
 # STATEMENT"): the code both dialects share raises those, and a dialect's
@@ -33,12 +34,14 @@ MAX_LINE = 63999
 class BasicError(Exception):
     """A BASIC error, by the dialect's name for it ("SYNTAX", "TYPE
     MISMATCH"), with the line it belongs to when that is not the line
-    running (a READ reports the DATA line)."""
+    running (a READ reports the DATA line), and for a fault the words
+    that say what happened (`detail`, "Fault: ...")."""
 
-    def __init__(self, name, line=None):
+    def __init__(self, name, line=None, detail=None):
         super().__init__(name)
         self.name = name
         self.line = line
+        self.detail = detail
 
 
 class Program:
@@ -314,6 +317,7 @@ class Runtime:
 
     DIALECT = None
     WHILE_END = "WEND"  # the keyword that ends a WHILE's body
+    REFUSED = QUANTITY  # an address outside RAM and the devices
 
     def __init__(self, write, readline=None, getkey=None, width=80, ns=None, command=None,
                  normalize=None, seed=1):
@@ -797,20 +801,18 @@ class Runtime:
     # Memory and machine code (phase 4).
 
     def machine(self, name, *args):
-        """`memory`'s function `name` (peek, poke or call) on these
-        arguments: an address refused is ILLEGAL QUANTITY, and a fault
-        prints its words (as Python's exception) and is a FAULT error."""
+        """`memory`'s function `name` (peek, poke32, call, address...) on
+        these arguments: an address refused is the dialect's REFUSED error,
+        and a fault a FAULT error, its detail worded as Python's exception."""
         m = self.memory
         if m is None:
             raise BasicError("NO MEMORY ACCESS")
         try:
             return getattr(m, name)(*args)
         except m.Fault as e:
-            self.out.newline_if_needed()
-            self.out.write("Fault: %s\n" % e)
-            raise BasicError("FAULT")
+            raise BasicError("FAULT", detail="Fault: %s" % e)
         except ValueError:
-            raise BasicError(QUANTITY)
+            raise BasicError(self.REFUSED)
 
     def wait(self, addr, mask, xor):
         """WAIT: until the byte at `addr`, XOR `xor`, has a bit of `mask`

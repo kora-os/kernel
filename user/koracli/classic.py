@@ -1622,6 +1622,8 @@ class Interpreter(basic.Runtime):
         if e.line is not None:
             line = e.line
         self.out.newline_if_needed()
+        if e.detail is not None:
+            self.out.write(e.detail + "\n")  # a fault's words, then FAULT ERROR
         self.out.write("?%s ERROR%s\n" % (e.name, " IN %d" % line if line is not None else ""))
 
     def report_break(self, line, how):
