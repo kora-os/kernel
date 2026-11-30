@@ -13,6 +13,13 @@
 # ERROR, ERROR, REPORT; star commands (*CAT) and OSCLI; the commands RUN,
 # LIST, LISTO, NEW, CONT, SAVE, LOAD, CHAIN, RENUMBER and AUTO.
 #
+# Step 4d, machine access: the indirection operators ? (a byte), ! (32
+# bits), | (a double) and $ (a string ending with CR), unary (?A) and, for
+# ? and !, binary (A?1, P%!4), read and assigned; DIM P% n (bytes, from a
+# bytearray the interpreter keeps until CLEAR or RUN); CALL and USR, with
+# A% to H% in x0 to x7; SYS "name", args. Addresses are 32-bit integers
+# taken as unsigned (a negative one counts from 2^32), as on an ARM BBC.
+#
 # A star command is an OS command, as `!` is: the host's `oscli(line)` runs
 # it (KoraCLI's OS mode), a few BBC names mapped to KoraOS's (STAR_NAMES).
 #
@@ -69,7 +76,7 @@ STATEMENTS = (
     "ENDWHILE", "FOR", "GOSUB", "GOTO", "IF", "INPUT", "LET", "LIST", "NEW", "NEXT", "ON",
     "OTHERWISE", "PRINT", "READ", "REM", "REPEAT", "RESTORE", "RETURN", "RUN", "STOP",
     "SWAP", "UNTIL", "WHEN", "WHILE", "DEF", "ENDPROC", "ERROR", "LOCAL", "REPORT",
-    "OSCLI", "SAVE", "LOAD", "CHAIN", "RENUMBER", "AUTO", "LISTO",
+    "OSCLI", "SAVE", "LOAD", "CHAIN", "RENUMBER", "AUTO", "LISTO", "CALL", "SYS",
 )
 # Star commands' BBC names (any case) and KoraOS's command for each; `*.`
 # is *CAT, as on a BBC. Other names run as they are typed.
@@ -85,7 +92,7 @@ UNARY = {
     "LN": ("n", "n"), "LOG": ("n", "n"), "RAD": ("n", "n"), "SGN": ("n", "n"),
     "SIN": ("n", "n"), "SQR": ("n", "n"), "TAN": ("n", "n"), "ASC": ("s", "n"),
     "LEN": ("s", "n"), "VAL": ("s", "n"), "CHR$": ("n", "s"), "STR$": ("n", "s"),
-    "EVAL": ("s", "n"), "INKEY": ("n", "n"), "INKEY$": ("n", "s"),
+    "EVAL": ("s", "n"), "INKEY": ("n", "n"), "INKEY$": ("n", "s"), "USR": ("n", "n"),
 }
 # Functions with their arguments in brackets: name -> (kinds, how many are
 # needed, result kind).
@@ -107,7 +114,7 @@ AFTER_VALUE = ("AND", "OR", "EOR", "DIV", "MOD", "TO", "STEP", "THEN", "ELSE", "
 ABBREVIATIONS = {
     "CASE": "CAS", "ENDCASE": "ENDC", "ENDIF": "ENDI", "ENDWHILE": "ENDW",
     "OTHERWISE": "OT", "WHEN": "WHE", "WHILE": "WH",
-    "AND": "A", "AUTO": "AU", "CHAIN": "CH", "CHR$": "CHR", "CLEAR": "CL", "CLOSE": "CLO",
+    "AND": "A", "AUTO": "AU", "CALL": "CA", "CHAIN": "CH", "CHR$": "CHR", "CLEAR": "CL", "CLOSE": "CLO",
     "COLOUR": "C", "COUNT": "COU", "DATA": "D", "DELETE": "DEL", "DRAW": "DR",
     "ELSE": "EL", "ENDPROC": "E", "ENVELOPE": "ENV", "ERROR": "ERR", "EVAL": "EV",
     "FALSE": "FA", "FOR": "F", "GCOL": "GC", "GET$": "GE", "GOSUB": "GOS", "GOTO": "G",
@@ -118,7 +125,8 @@ ABBREVIATIONS = {
     "RENUMBER": "REN", "REPEAT": "REP", "REPORT": "REPO", "RESTORE": "RES",
     "RETURN": "R", "RIGHT$": "RI", "SAVE": "SA", "SOUND": "SO", "STEP": "S",
     "STOP": "STO", "STR$": "STR", "STRING$": "STRI", "TAN": "T", "THEN": "TH",
-    "TIME": "TI", "TRACE": "TR", "TRUE": "TRU", "UNTIL": "U", "VDU": "V", "VPOS": "VP",
+    "TIME": "TI", "TRACE": "TR", "TRUE": "TRU", "UNTIL": "U", "USR": "US", "VDU": "V",
+    "VPOS": "VP",
     "WIDTH": "W",
 }
 
@@ -133,7 +141,7 @@ ERRORS = {
     "ON range": 40, "No such line": 41, "Out of DATA": 42, "Not in a REPEAT loop": 43,
     "Not in a WHILE loop": 46, "Missing ENDCASE": 47, "Missing OF": 48, "Missing ENDIF": 49,
     "Not in a function": 7, "Not LOCAL": 12, "Not in a procedure": 13, "Arguments": 31,
-    "File not found": 214,
+    "String too long": 19, "File not found": 214,
 }
 # The runtime's errors (Classic BASIC's names) in BBC BASIC's words.
 FROM_RUNTIME = {
@@ -147,6 +155,7 @@ FROM_RUNTIME = {
     "OUT OF DATA": "Out of DATA", "DIVISION BY ZERO": "Division by zero",
     "OVERFLOW": "Too big", "OUT OF MEMORY": "No room", "REDIM'D ARRAY": "Bad DIM",
     "BAD SUBSCRIPT": "Subscript", "CAN'T CONTINUE": "Can't continue",
+    "NO MEMORY ACCESS": "No memory access",
 }
 
 MISTAKE = "Mistake"
@@ -583,6 +592,75 @@ def _shift(op, a, b):
     return shift
 
 
+# --- Memory (step 4d) ------------------------------------------------------------
+
+INDIRECT = ("?", "!", "|", "$")
+
+
+def _address(v):
+    """A number as an address: whole, toward zero; a negative 32-bit one
+    counts from 2^32, as an ARM BBC's addresses do."""
+    if v < 0 and v >= -2147483648:
+        v += 4294967296
+    return basic.to_address(v)
+
+
+def _registers(rt):
+    """A% to H% for x0 to x7, zero-extended as writing w0 to w7 does."""
+    return [rt.scalar_get(c + "%") & 0xFFFFFFFF for c in "ABCDEFGH"]
+
+
+def _indirect(rt, op, addr):
+    """The memory `op` reaches at the address `addr` gives: (getter,
+    setter, kind)."""
+    import struct
+
+    if op == "?":
+        def get():
+            return rt.machine("peek", _address(addr()))
+
+        def set_(v):
+            rt.machine("poke", _address(addr()), _int(v) & 0xFF)
+        return get, set_, "n"
+    if op == "!":
+        def get():
+            return _int32(rt.machine("peek32", _address(addr())))
+
+        def set_(v):
+            rt.machine("poke32", _address(addr()), _int(v) & 0xFFFFFFFF)
+        return get, set_, "n"
+    if op == "|":
+        def get():
+            bits = rt.machine("peek64", _address(addr()))
+            return finite(struct.unpack("<d", bits.to_bytes(8, "little"))[0])
+
+        def set_(v):
+            bits = int.from_bytes(struct.pack("<d", float(v)), "little")
+            rt.machine("poke64", _address(addr()), bits)
+        return get, set_, "n"
+
+    def get():  # $: a string ending with CR, 255 characters at most
+        a = _address(addr())
+        chars = []
+        while len(chars) < 255:
+            b = rt.machine("peek", a + len(chars))
+            if b == 13:
+                break
+            chars.append(chr(b))
+        return "".join(chars)
+
+    def set_(v):
+        if len(v) > 255:
+            raise BasicError("String too long")
+        codes = [ord(c) for c in v]
+        if any(c > 255 for c in codes):
+            raise BasicError(TOO_BIG)  # a byte each, as on a BBC
+        a = _address(addr())
+        for i, c in enumerate(codes + [13]):
+            rt.machine("poke", a + i, c)
+    return get, set_, "s"
+
+
 def _count(v):
     n = _int(v)
     return n if n > 0 else 0
@@ -826,7 +904,26 @@ class Compiler:
             f, k = self.unary()
             f = _want(f, k, "n")
             return (lambda a: lambda: ~_int(a()))(f), "n"
+        t = self.peek()
+        if t is not None and t[0] == "O" and t[1] in INDIRECT:  # ?A, !A, |A, $A
+            get, _, kind = self.indirection()
+            return get, kind
         return self.atom()
+
+    def indirection(self):
+        """?a, !a, |a or $a at the place: (getter, setter, kind)."""
+        op = self.next()[1]
+        f, k = self.unary()
+        return _indirect(self.rt, op, _want(f, k, "n"))
+
+    def offset(self, get, kind):
+        """After a variable: base?offset or base!offset, or the variable."""
+        t = self.peek()
+        if t is None or t[0] != "O" or t[1] not in ("?", "!"):
+            return None
+        self.pos += 1
+        g, k2 = self.unary()
+        return _indirect(self.rt, t[1], _add(_want(get, kind, "n"), _want(g, k2, "n")))
 
     def atom(self):
         t = self.next()
@@ -883,6 +980,9 @@ class Compiler:
             raise BasicError(SYNTAX)
         self.pos -= 1
         get, _, kind = self.variable()
+        ind = self.offset(get, kind)  # P%!4, A?I
+        if ind is not None:
+            return ind[0], ind[2]
         return get, kind
 
     def call_args(self):
@@ -922,6 +1022,8 @@ class Compiler:
         rt = self.rt
         if name == "EVAL":
             return (lambda: rt.eval(f())), "n"
+        if name == "USR":  # x0 back, 32 bits as BBC BASIC's integers
+            return (lambda: _int32(rt.machine("call", _address(f()), *_registers(rt)))), "n"
         return _unary(name, f, rt), result
 
     def bracketed(self, name):
@@ -1004,6 +1106,10 @@ class Compiler:
             out.append(lambda: rt.fn_return(f()))
             kinds.append("=")
             return "="
+        if t[0] == "O" and t[1] in INDIRECT:  # ?A = 1, $A = "text"
+            out.append(self.assignment())
+            kinds.append(None)
+            return None
         if t[0] != "W":
             raise BasicError(MISTAKE)
         word = t[1]
@@ -1054,7 +1160,13 @@ class Compiler:
             self.expect_op("=")
             f = self.num()
             return lambda: rt.set_time(f())
-        get, set_, kind = self.variable()
+        if self.is_op("?") or self.is_op("!") or self.is_op("|") or self.is_op("$"):
+            get, set_, kind = self.indirection()
+        else:
+            get, set_, kind = self.variable()
+            ind = self.offset(get, kind)  # P%!4 = 0
+            if ind is not None:
+                get, set_, kind = ind
         op = self.next()
         if op[0] != "O" or op[1] not in ("=", "+=", "-="):
             raise BasicError(MISTAKE)
@@ -1322,25 +1434,51 @@ class Compiler:
             if t[0] != "W" or t[1] in KEYWORDS or t[1] == "@%":
                 raise BasicError("Bad DIM")
             key = t[1]
-            self.expect_op("(")
-            dims = [self.num()]
-            while self.is_op(","):
+            if not self.is_op("("):
+                # DIM P% n: n + 1 bytes, P% their address (step 4d).
+                if key.endswith("$"):
+                    raise BasicError("Bad DIM")
+                decls.append((key, self.num(), self.rt.scalar(key, basic.base_name(key))[1]))
+            else:
                 self.pos += 1
-                dims.append(self.num())
-            self.expect_op(")")
-            decls.append((key, dims))
+                dims = [self.num()]
+                while self.is_op(","):
+                    self.pos += 1
+                    dims.append(self.num())
+                self.expect_op(")")
+                decls.append((key, dims, None))
             if not self.is_op(","):
                 break
             self.pos += 1
         rt = self.rt
 
         def dim():
-            for key, dims in decls:
+            for key, dims, set_ in decls:
+                if set_ is not None:
+                    set_(rt.reserve(_int(dims())))
+                    continue
                 sizes = [_int(d()) for d in dims]
                 if any(n < 0 for n in sizes):
                     raise BasicError("Bad DIM")
                 rt.dim(key, sizes, basic.base_name(key))
         out.append(dim)
+
+    def s_CALL(self, out, kinds, in_then):
+        f = self.num()
+        rt = self.rt
+
+        def call():
+            rt.machine("call", _address(f()), *_registers(rt))  # x0 dropped
+        out.append(call)
+
+    def s_SYS(self, out, kinds, in_then):
+        name = self.string()  # a name: RISC OS's SWI numbers are not KoraOS's
+        args = []
+        while self.is_op(","):
+            self.pos += 1
+            args.append(self.expr()[0])
+        rt = self.rt
+        out.append(lambda: rt.sys(name(), [g() for g in args]))
 
     def s_READ(self, out, kinds, in_then):
         targets = [self.variable()]
@@ -1946,6 +2084,7 @@ class Interpreter(basic.Runtime):
 
     DIALECT = "BBC"
     WHILE_END = "ENDWHILE"
+    REFUSED = "Bad address"
 
     def __init__(self, write, readline=None, getkey=None, width=80, ns=None, command=None):
         super().__init__(write, readline, getkey, width, ns, command, normalize, ticks_ms())
@@ -1962,6 +2101,7 @@ class Interpreter(basic.Runtime):
         self.escaped = None  # when a handler last caught ESC
         self.listo = 1  # LISTO: 1 a space after the number, 2 indented constructs
         self.oscli = None  # the host's: an OS command line, run
+        self.blocks = []  # DIM P% n's bytes
 
     # What the runtime asks of the dialect.
 
@@ -1983,7 +2123,7 @@ class Interpreter(basic.Runtime):
         """An error, for ERR, ERL and REPORT: its message."""
         if e.line is not None:
             line = e.line
-        message = FROM_RUNTIME.get(e.name, e.name)
+        message = e.detail or FROM_RUNTIME.get(e.name, e.name)  # a fault: its words
         number = getattr(e, "number", None)
         self.err = number if number is not None else ERRORS.get(message, 0)
         self.erl = line if line is not None else 0
@@ -2061,6 +2201,17 @@ class Interpreter(basic.Runtime):
         super().clear()
         for k, v in kept:
             self.vars[k] = v
+        self.blocks = []  # DIM P% n's bytes, given back (P% keeps its value)
+
+    def reserve(self, n):
+        """DIM P% n: n + 1 bytes kept until CLEAR or RUN, and their address,
+        a 32-bit integer (negative from 2^31, as _address takes it)."""
+        if n < 0:
+            raise BasicError("Bad DIM")
+        buf = bytearray(n + 1)
+        a = self.machine("address", buf)
+        self.blocks.append(buf)
+        return _int32(a) if a < 4294967296 else float(a)
 
     def get_at(self):
         return self.at

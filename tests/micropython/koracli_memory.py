@@ -2,11 +2,15 @@
 #
 # Machine access from KoraCLI's BASIC (project_doc/koracli-plan.md, phase 4)
 # on the unix port, over a stand-in for _kora (the runtime's `memory`):
-# Classic BASIC's PEEK, POKE, WAIT, USR and SYS with an address; addresses
-# and values refused as ILLEGAL QUANTITY, faults as FAULT errors with the
-# program kept, machine code's arguments and result, ESC in a WAIT.
+# Classic BASIC's PEEK, POKE, WAIT, USR and SYS with an address (step 4c);
+# addresses and values refused as ILLEGAL QUANTITY, faults as FAULT errors
+# with the program kept, machine code's arguments and result, ESC in a WAIT.
+# BBC BASIC's indirection operators, DIM P% n, CALL, USR and SYS (step 4d):
+# sizes, byte order, CR-ended strings, doubles, addresses from 2^31, A% to
+# H% in x0 to x7, faults caught by ON ERROR.
 # On KoraOS the same words reach real memory: memprobe.py and the smoke test.
 
+import bbc
 import classic
 
 failures = 0
@@ -40,13 +44,33 @@ class Memory:
         self.reads = 0
         self.calls = []
         self.interrupt_at = None  # peeks of RAM before ESC, in a WAIT
+        self.buffers = []  # (base, buffer): bytearrays given an address
+        self.next_base = 0x10000
+
+    def address(self, buf):
+        """A buffer's address: placed after the last, or at `next_base`."""
+        base = self.next_base
+        self.buffers.append((base, buf))
+        self.next_base = base + 0x10000
+        return base
 
     def where(self, a):
         if RAM <= a < RAM + len(self.ram):
             return "ram"
         if a in (COUNTER, ODD):
             return "device"
+        for base, buf in self.buffers:
+            if base <= a < base + len(buf):
+                return "ram"
         raise ValueError("0x%x is not RAM or a device" % a)
+
+    def bytes_at(self, a):
+        """(buffer, index) holding RAM's byte at `a`."""
+        if RAM <= a < RAM + len(self.ram):
+            return self.ram, a - RAM
+        for base, buf in self.buffers:
+            if base <= a < base + len(buf):
+                return buf, a - base
 
     def peek(self, a):
         if self.where(a) == "device":
@@ -59,12 +83,43 @@ class Memory:
             if self.interrupt_at < 0:
                 self.interrupt_at = None
                 raise KeyboardInterrupt
-        return self.ram[a - RAM]
+        buf, i = self.bytes_at(a)
+        return buf[i]
 
     def poke(self, a, v):
         if self.where(a) == "device":
             raise Fault("alignment fault writing 0x%x" % a)
-        self.ram[a - RAM] = v
+        buf, i = self.bytes_at(a)
+        buf[i] = v
+
+    def peek_n(self, a, n):
+        for i in range(n):
+            self.where(a + i)
+        if self.where(a) == "device":
+            raise Fault("alignment fault reading 0x%x" % a)
+        return int.from_bytes(bytes(self.bytes_at(a + i)[0][self.bytes_at(a + i)[1]]
+                                    for i in range(n)), "little")
+
+    def poke_n(self, a, v, n):
+        for i in range(n):
+            self.where(a + i)
+        if self.where(a) == "device":
+            raise Fault("alignment fault writing 0x%x" % a)
+        for i in range(n):
+            buf, j = self.bytes_at(a + i)
+            buf[j] = (v >> (8 * i)) & 0xFF
+
+    def peek32(self, a):
+        return self.peek_n(a, 4)
+
+    def peek64(self, a):
+        return self.peek_n(a, 8)
+
+    def poke32(self, a, v):
+        self.poke_n(a, v, 4)
+
+    def poke64(self, a, v):
+        self.poke_n(a, v, 8)
 
     def call(self, a, *args):
         if self.where(a) != "ram":
@@ -74,8 +129,7 @@ class Memory:
         if a == ROUTINE:
             self.calls.append(args)
             return sum(args)
-        i = a - RAM
-        word = int.from_bytes(self.ram[i:i + 4], "little")
+        word = self.peek_n(a, 4)
         if word & 0xFFE0001F == 0x52800000:  # mov w0, #n
             return (word >> 5) & 0xFFFF
         raise Fault("undefined instruction, pc 0x%x" % a)
@@ -164,5 +218,87 @@ print("== no memory access")
 b.memory = None
 direct("PRINT PEEK(4096)")
 b.memory = memory
+
+# --- BBC BASIC (step 4d) -------------------------------------------------------
+
+print("== BBC BASIC: DIM P% n and the indirection operators")
+memory.next_base = 0x10000
+bb = bbc.Interpreter(host.write, None, None, 40)
+bb.memory = memory
+
+
+def bbc_direct(line):
+    print(">" + line)
+    bb.execute(line)
+
+
+def bbc_program(*lines):
+    bb.execute("NEW")
+    for line in lines:
+        bb.enter(line)
+
+
+bbc_direct("DIM P% 15: PRINT ~P%")
+bbc_direct("?P% = 65: P%?1 = 66: P%!2 = &0D434241")
+bbc_direct("PRINT ?P%, P%?1, ~P%!2")
+bbc_direct("PRINT ~!P%, ~P%!1")  # little-endian, unaligned in RAM
+bbc_direct("PRINT $P%; LEN $P%")  # to the CR
+bbc_direct('$P% = "HELLO": PRINT $P%, P%?5')  # CR after it
+bbc_direct("?P% = 256 + 7: PRINT ?P%")  # the low byte
+bbc_direct("P%!4 = -1: PRINT P%!4, P%?7")
+bbc_direct("|(P%+8) = PI: PRINT |(P%+8)")
+bbc_direct("X = P%: X?2 = 1: PRINT X?2: X!0 += 2: PRINT X!0")
+bbc_direct("PRINT ?P%+1")  # ?P% binds first
+bbc_direct("PRINT ?(P%+1)")
+bbc_direct("LET ?P% = 9: PRINT ?P%")
+bbc_direct("$P% = STRING$(256, \"x\")")
+bbc_direct("$P% = CHR$(300)")
+bbc_direct("$P% = 1")
+bbc_direct("?P% = \"A\"")
+bbc_direct("DIM Q$ 3")
+bbc_direct("DIM Q% -1")
+bbc_direct("DIM A%(2), Q% 3: PRINT ~Q%")
+bbc_program("10 DIM C% 3", "20 PRINT ~C%")
+bbc_direct("RUN")
+bbc_direct("RUN")
+check(len(bb.blocks) == 1, "RUN gives DIM's bytes back: %d kept" % len(bb.blocks))
+
+print("== BBC BASIC: addresses")
+bbc_direct("PRINT ?0")
+bbc_direct("?&2001 = 1")  # a fault, its words the error
+bbc_direct("PRINT ?(P%+16)")  # one past the 16 bytes
+memory.buffers.append((0x80000000, bytearray(8)))  # from 2^31: negative as integers
+bbc_direct("H% = &80000000: ?H% = 5: PRINT ?H%; \" \"; H%; \" \"; ~H%")
+bbc_direct("PRINT ?-1")  # 2^32 - 1: not there
+
+print("== BBC BASIC: machine code")
+bbc_direct("DIM M% 7: !M% = &52800540: M%!4 = &D65F03C0: PRINT USR M%")  # mov w0, #42; ret
+bbc_direct("CALL M%")
+memory.calls = []
+bbc_direct("A% = 1: B% = -1: C% = &7FFFFFFF: H% = 0: PRINT USR &1080")
+bbc_direct("CALL &1080")
+check(memory.calls == [(1, 2**32 - 1, 2**31 - 1, 0, 0, 0, 0, 0)] * 2,
+      "A%% to H%% zero-extended: %r" % memory.calls)
+bbc_direct("A% = -2: B% = 0: C% = 0: PRINT USR(&1080)")  # x0 back as 32 bits
+bbc_direct("CALL &1080, 1")
+bbc_direct("CALL &2000")
+bbc_direct("PRINT USR(&1000 + 64)")
+bbc_direct("PRINT REPORT$, ERR")
+
+print("== BBC BASIC: a fault caught")
+bbc_program("10 ON ERROR PRINT \"caught: \"; REPORT$; \" at line \"; ERL: END",
+            "20 PRINT ?&2001",
+            "30 PRINT \"not here\"")
+bbc_direct("RUN")
+bbc_program("10 X% = ?&2001")
+bbc_direct("RUN")
+
+print("== BBC BASIC: SYS")
+ns_calls = []
+bb.ns["note"] = lambda *args: ns_calls.append(args)
+bbc_direct('SYS "note", 1, 2.5, "three"')
+check(ns_calls == [(1, 2.5, "three")], "SYS calls Python: %r" % ns_calls)
+bbc_direct('SYS &1080')
+bbc_direct('SYS "nothing"')
 
 print("koracli memory: %s" % ("all passed" if failures == 0 else "%d FAILED" % failures))

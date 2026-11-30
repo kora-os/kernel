@@ -493,7 +493,7 @@ test on hardware; 4b to 4d merge on green CI.
   `.peripherals`, `.regions`, `.region(addr)`), printed as the map.
   Tests: `kora_machine.py` (unix port); `memprobe.py` (smoke) and a peek
   and a fault at KoraCLI's prompt.
-- [ ] **4c. Classic BASIC.** (#138) `PEEK`, `POKE`, `SYS addr[, args]` (machine
+- [x] **4c. Classic BASIC.** (#138) `PEEK`, `POKE`, `SYS addr[, args]` (machine
   code), `USR(addr[, args])` (x0 back), `WAIT addr, mask[, xor]`.
   Built: in the runtime both dialects share (`basic.Runtime.machine`, over
   `_kora`): an address or a value refused is ILLEGAL QUANTITY, and a fault
@@ -510,6 +510,19 @@ test on hardware; 4b to 4d merge on green CI.
   bytes; `CALL addr` and `USR(addr)` with A% to H% in x0 to x7 (as ARM BBC
   BASIC V passes them in R0 to R7); `SYS "name", args` (a Python function
   or an OS command).
+  Built: `?` a byte, `!` 32 bits, `|` a double (`struct`), `$` a string to
+  CR (255 characters at most, a byte each); the binary forms after a
+  variable. Addresses are 32-bit integers taken as unsigned, as on an ARM
+  BBC. `DIM P% n` is a bytearray the interpreter keeps until CLEAR or RUN.
+  A% to H% go in zero-extended, and USR gives x0's low 32 bits. A refused
+  address is `Bad address`; a fault is an error worded as the kernel's
+  report (`Fault: ...`, ERR 0), which ON ERROR catches: the runtime's
+  errors carry a fault's words (`detail`), which Classic BASIC prints
+  before `?FAULT ERROR`. CALL takes no parameter list; SYS takes a name. A
+  typed line starting with `!` stays an OS command (a space first).
+  Tests: `koracli_memory.py` (unix port, BBC part); the smoke step writes
+  machine code with `!` into DIM's bytes, runs it with USR, reads a string
+  back and sees a fault and a refused address.
 - [ ] **4e. GPIO.** One layer in Python over `peek32`/`poke32`, the Pi 3's
   and Pi 4's pull registers apart: `pin(17, OUT)`, `pin(17, 1)`,
   `pin(4)`, `pin(4, IN, UP)`; in both BASICs `PIN 17 OUT`, `PIN 17 = 1`,
