@@ -493,7 +493,7 @@ test on hardware; 4b to 4d merge on green CI.
   `.peripherals`, `.regions`, `.region(addr)`), printed as the map.
   Tests: `kora_machine.py` (unix port); `memprobe.py` (smoke) and a peek
   and a fault at KoraCLI's prompt.
-- [ ] **4c. Classic BASIC.** `PEEK`, `POKE`, `SYS addr[, args]` (machine
+- [ ] **4c. Classic BASIC.** (#138) `PEEK`, `POKE`, `SYS addr[, args]` (machine
   code), `USR(addr[, args])` (x0 back), `WAIT addr, mask[, xor]`.
   Built: in the runtime both dialects share (`basic.Runtime.machine`, over
   `_kora`): an address or a value refused is ILLEGAL QUANTITY, and a fault
