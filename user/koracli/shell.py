@@ -23,7 +23,7 @@ import keys
 PROMPTS = {"PY": (">>> ", "... "), "BAS": ("", ""), "BBC": (">", ">"), "OS": ("$ ", "$ ")}
 DIALECTS = {"Classic": "classic", "BBC": "bbc"}  # the dialect's module
 MACHINE_NAMES = ("peek", "peek16", "peek32", "peek64", "poke", "poke16", "poke32", "poke64",
-                 "call")
+                 "call", "pin", "IN", "OUT", "UP", "DOWN")
 
 HELP = """KoraCLI: Python at the prompt.
   Enter runs a line; a block (def, for, if...) runs at the second blank line,
@@ -51,7 +51,10 @@ HELP = """KoraCLI: Python at the prompt.
   poke16 to poke64 too), call(a, ...) runs machine code; kora.machine is
   the board and its memory map. Classic BASIC has PEEK(a), POKE a, v,
   WAIT a, mask, USR(a, ...) and SYS a, ...; BBC BASIC ?a, !a, |a, $a,
-  DIM P% n, CALL a and USR a (type a space before a line starting with !)."""
+  DIM P% n, CALL a and USR a (type a space before a line starting with !).
+  pin(n) reads a GPIO pin, pin(n, 1) drives it, pin(n, OUT) and
+  pin(n, IN, UP) set it up; in BASIC, PIN(n), PIN n = 1, PIN n OUT and
+  PIN n IN UP."""
 
 
 def write(s):
@@ -344,7 +347,7 @@ def main():
     size = kora.size()
     width = size[0] if size else 80
     ns = {"__name__": "__main__", "kora": kora}
-    # Memory and machine code at the prompt without `kora.` (step 4b).
+    # Memory, machine code (step 4b) and GPIO (4e) at the prompt without `kora.`.
     for name in MACHINE_NAMES:
         if hasattr(kora, name):
             ns[name] = getattr(kora, name)

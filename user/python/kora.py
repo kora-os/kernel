@@ -12,6 +12,9 @@
 #   cmd                       wrappers: @kora.cmd.register makes a Python
 #                             function the command of its name
 #   machine                   the board and its memory map (a Machine)
+#   pin(n, ...)               GPIO (the gpio module): pin(n) reads a pin,
+#                             pin(n, 1) drives it, pin(n, OUT) and
+#                             pin(n, IN, UP) set it up
 #
 # From _kora, memory and machine code (step 4b): peek(a), peek16, peek32 and
 # peek64; poke(a, v) and the same sizes; call(code, *args); address(buf);
@@ -60,6 +63,13 @@ class Machine:
 
 
 machine = Machine(_kora.machine()) if _kora is not None else None
+
+# GPIO (step 4e, the gpio module): pin(n), pin(n, 1), pin(n, OUT),
+# pin(n, IN, UP); NoGPIO on a board without it.
+from gpio import IN, OUT, UP, DOWN, NoGPIO, Pins
+
+pins = Pins(_kora, machine)
+pin = pins.pin
 
 
 class Captured(str):

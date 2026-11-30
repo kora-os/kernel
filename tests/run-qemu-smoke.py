@@ -42,6 +42,7 @@ class Qemu:
     def __init__(self, qemu, kernel, outdir, machine="raspi3b", ram="256M", extra=(), el2=False,
                  smp=1, gic=2, accel="tcg"):
         self.outdir = outdir
+        self.machine = machine
         self.log = open(os.path.join(outdir, "serial.log"), "wb")
         self.pending = b""  # output not yet consumed by expect()
         # The monitor socket path is relative to QEMU's working directory:
@@ -1111,6 +1112,29 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(PROMPT)
     yield "memory: peek, poke and machine code from Python, faults as exceptions", memory
 
+    def gpio():
+        # gpioprobe.py: GPIO from Python (step 4e). On raspi3b and raspi4b
+        # an output is read back, the pins beside it kept, an input's pull
+        # set (read back on a Pi 4), the serial line's pins refused; virt
+        # has no GPIO.
+        q.send("micropython sys:tests/gpioprobe.py\r")
+        if q.machine.startswith("raspi"):
+            cases = (rb"board [^\r\n]+",
+                     rb"output on pin 17, driven high and low, read back",
+                     rb"input on pin 4, pulled down, none and up" +
+                     (rb", read back" if q.machine == "raspi4b" else b""),
+                     rb"pins 14, 15 and 28 refused",
+                     rb"all passed")
+        else:
+            cases = (rb"board QEMU virt", rb"no GPIO on QEMU virt", rb"all passed")
+        for case in cases:
+            m = q.expect(rb"^gpioprobe: (?:(" + case + rb")|FAILED ([^\r\n]*))\r?\n", timeout=60)
+            if m.group(2) is not None:
+                raise Failure("gpioprobe: %s" % m.group(2).decode(errors="replace"))
+        q.expect(rb"\] exited with 0")
+        q.expect(PROMPT)
+    yield "gpio: pins from Python, read back on a Pi, none on virt", gpio
+
     def screen_manager_claims():
         # inputprobe: what a screen manager takes from the kernel. A signal at
         # any process's end, the input queue and the screen, each claimed,
@@ -1823,6 +1847,14 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(rb"^\?FAULT ERROR\r?$")
         q.send("PRINT PEEK(-1)\r")
         q.expect(rb"^\?ILLEGAL QUANTITY ERROR\r?$")
+        # Step 4e: PIN drives a GPIO pin and reads it back; virt has none.
+        q.send("PIN 17 OUT: PIN 17 = 1: PRINT PIN(17);: PIN 17 = 0: PRINT PIN(17): PIN 17 IN\r")
+        if q.machine.startswith("raspi"):
+            q.expect(rb"^ 1  0 \r?$")
+        else:
+            q.expect(rb"^\?NO GPIO ERROR\r?$")
+        q.send("PIN 14 OUT\r")
+        q.expect(rb"^\?(?:ILLEGAL QUANTITY|NO GPIO) ERROR\r?$")
         q.send("NEW\r")
         q.expect(rb"^READY\.\r?$")
         # Step 3b: F4 in BASIC mode switches to BBC BASIC while no program
@@ -1878,6 +1910,8 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(rb"^Fault: undefined instruction, pc 0x[0-9a-f]+\r?$")
         q.send("PRINT ?&F0000000\r")  # unmapped on every QEMU board; -1 is a Pi 4 device
         q.expect(rb"^Bad address\r?$")
+        q.send("PIN 17 OUT: PIN 17 = TRUE: PRINT PIN(17): PIN 17 = FALSE: PIN 17 IN\r")
+        q.expect(rb"^         1\r?$" if q.machine.startswith("raspi") else rb"^No GPIO\r?$")
         q.send("RENUMBER 100, 100\r")
         q.send("LIST 700\r")
         q.expect(rb"^  700 PRINT FNsq\(12\)")

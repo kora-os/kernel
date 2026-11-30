@@ -5,7 +5,8 @@
 # ERROR IN 10, numbers to 9 digits), with the common GW-BASIC and MSX
 # additions (ELSE, WHILE/WEND, ' comments, INKEY$, &H, STRING$, SWAP, MOD).
 # PEEK, POKE, WAIT, USR and SYS with an address reach real memory and run
-# machine code (phase 4), through the runtime's `machine`.
+# machine code (phase 4), through the runtime's `machine`; PIN reaches the
+# GPIO (step 4e), through the runtime's `pin`.
 #
 # A line is stored as typed and parsed the first time it runs, into a list of
 # Python closures, one per statement, kept until the line changes. A
@@ -36,6 +37,7 @@
 import math
 
 import basic
+import gpio
 from basic import BasicError
 
 try:
@@ -54,7 +56,7 @@ except ImportError:
 
 STATEMENTS = (
     "AUTO", "CLR", "CLS", "CONT", "DATA", "DEF", "DIM", "ELSE", "END", "FOR", "GET",
-    "GOSUB", "GOTO", "IF", "INPUT", "LET", "LIST", "LOAD", "NEW", "NEXT", "ON", "POKE",
+    "GOSUB", "GOTO", "IF", "INPUT", "LET", "LIST", "LOAD", "NEW", "NEXT", "ON", "PIN", "POKE",
     "PRINT", "RANDOMIZE", "READ", "REM", "RENUM", "RESTORE", "RETURN", "RUN", "SAVE",
     "STOP", "SWAP", "SYS", "WAIT", "WEND", "WHILE",
 )
@@ -71,6 +73,7 @@ FUNCTIONS = {
     "SPACE$": ("n", 1, "s"), "LEFT$": ("sn", 2, "s"), "RIGHT$": ("sn", 2, "s"),
     "MID$": ("snn", 2, "s"), "INSTR": ("nss", 2, "n"), "STRING$": ("n*", 2, "s"),
     "PEEK": ("n", 1, "n"), "USR": ("n" * 9, 1, "n"),  # USR: an address, 8 arguments
+    "PIN": ("n", 1, "n"),
 }
 KEYWORDS = set(STATEMENTS + OPERATORS + CLAUSES + tuple(FUNCTIONS) +
                ("FN", "INKEY$", "TAB", "SPC"))
@@ -1200,6 +1203,48 @@ class Compiler:
             rt.wait(to_address(addr()), _byte(mask()), _byte(xor()) if xor is not None else 0)
         out.append(wait)
 
+    def s_PIN(self, out, kinds, in_then):
+        # PIN n = level, PIN n OUT, PIN n IN [UP | DOWN]. The pin is read
+        # below the comparisons, so PIN 17 = 1's = is not one.
+        n, k = self.add()
+        if k != "n":
+            raise BasicError(TYPE)
+        rt = self.rt
+        if self.is_op("="):
+            self.pos += 1
+            level = self.num()
+
+            def drive():
+                rt.pin(_pin(n()), 1 if level() else 0)
+            out.append(drive)
+            return
+        mode = self.pin_word(("OUT", "IN"))
+        if mode is None:
+            raise BasicError(SYNTAX)
+        args = (gpio.OUT,)
+        if mode == "IN":
+            pull = self.pin_word(("UP", "DOWN"))
+            args = (gpio.IN, {None: None, "UP": gpio.UP, "DOWN": gpio.DOWN}[pull])
+
+        def setup():
+            rt.pin(_pin(n()), *args)
+        out.append(setup)
+
+    def pin_word(self, words):
+        """One of `words` (PIN's OUT, IN, UP and DOWN, names elsewhere) as
+        the next word or its start (split off), or None."""
+        t = self.peek()
+        if t is None or t[0] != "W":
+            return None
+        up = t[1].upper()
+        for w in words:
+            if up.startswith(w):
+                if up != w:
+                    self.split(w)
+                self.pos += 1
+                return w
+        return None
+
     def s_CLR(self, out, kinds, in_then):
         rt = self.rt
         out.append(rt.clear)
@@ -1395,6 +1440,13 @@ def _element(rt, key, base, spelling, suffix, idx, conv):
     return get, set_
 
 
+def _pin(v):
+    """PIN's pin: a whole number, toward zero (the GPIO layer checks it)."""
+    if v != v or not -2**31 < v < 2**31:
+        raise BasicError(QUANTITY)
+    return int(v)
+
+
 def _byte(v):
     """POKE's and WAIT's byte: 0 to 255, toward zero."""
     if v != v or v < 0 or v >= 256:
@@ -1502,6 +1554,8 @@ def _builtin(name, fs, a, rt):
         return instr
     if name == "PEEK":
         return lambda: float(rt.machine("peek", to_address(f())))
+    if name == "PIN":
+        return lambda: float(rt.pin(_pin(f())))
     if name == "USR":
         rest = fs[1:]
         return lambda: float(rt.machine("call", to_address(f()), *[to_word(g()) for g in rest]))

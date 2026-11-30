@@ -505,7 +505,7 @@ test on hardware; 4b to 4d merge on green CI.
   Tests: `koracli_memory.py` (unix port, a stand-in for `_kora`); the smoke
   step pokes machine code in from DATA, runs it with USR and sees a fault
   and a refused address as BASIC errors.
-- [ ] **4d. BBC BASIC.** (#139) The indirection operators `?`, `!`, `$` and `|`,
+- [x] **4d. BBC BASIC.** (#139) The indirection operators `?`, `!`, `$` and `|`,
   unary and binary (`?P%`, `P%!4`), read and assigned; `DIM P% n` reserves
   bytes; `CALL addr` and `USR(addr)` with A% to H% in x0 to x7 (as ARM BBC
   BASIC V passes them in R0 to R7); `SYS "name", args` (a Python function
@@ -528,6 +528,19 @@ test on hardware; 4b to 4d merge on green CI.
   `pin(4)`, `pin(4, IN, UP)`; in both BASICs `PIN 17 OUT`, `PIN 17 = 1`,
   `PIN(4)`. "No GPIO" on virt. QEMU raspi3b reads an output back; an LED
   on a Pi is the hardware test.
+  Built: `user/python/gpio.py` (`Pins` over a memory and a `kora.Machine`;
+  the Pi 4 told by its peripheral base, 0xFE000000), `kora.pin` and
+  `kora.NoGPIO` (an `OSError`); the runtime's `pin` for both BASICs
+  (`BAD_PIN`: ILLEGAL QUANTITY, `Bad pin`; NO GPIO, `No GPIO`). `IN`
+  without a pull means none; a level set before `OUT` holds from the
+  start; BASIC drives high on any value but 0. `PIN` is a keyword, its
+  pin read below the comparisons (`PIN 17 = 1`). Not there: alternative
+  functions, edge events, PWM. PHASE 4 DONE once the Pi test passes.
+  Tests: `koracli_gpio.py` (unix port: the registers written on a Pi 3
+  and a Pi 4, refused pins, no GPIO, both BASICs); `gpioprobe.py` (smoke,
+  on raspi3b and raspi4b an output read back, the pins beside it kept,
+  pulls, refused pins; NoGPIO on virt) and `PIN` at KoraCLI's prompt in
+  both BASICs; on a Pi, an LED and a button.
 
 Later phases, in a line each, to be split into PRs when they come up:
 

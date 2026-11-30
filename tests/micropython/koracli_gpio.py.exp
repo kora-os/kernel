@@ -1,0 +1,105 @@
+== Python, a Pi 3
+None 0x224000 04=224000
+None 1 1c=20000
+None 0 28=20000
+None 1 None 0 1c=20000 28=20000
+None 0o7777707777 94=2 98=10 94=0 98=0 00=3fff8fff
+None 94=1 98=10 94=0 98=0 00=3fff8fff
+None 94=0 98=10 94=0 98=0 00=3fff8fff
+None 94=0 98=10 94=0 98=0 00=3fff8fff
+None 0x200000 None 0o7777707771
+== refused
+(14,) ValueError: pin 14 is the serial line's
+(15, 'out') ValueError: pin 15 is the serial line's
+(28,) ValueError: pin 28: the header's pins are 0 to 27
+(-1, 1) ValueError: pin -1: the header's pins are 0 to 27
+(17, 2) ValueError: a level is 0 or 1
+(17, -1) ValueError: a level is 0 or 1
+(17, 'sideways') ValueError: a pin is IN or OUT
+(4, 'in', 'left') ValueError: a pull is UP, DOWN or None
+(4, 'out', 'up') TypeError: pin(n, OUT)
+(17, 1, 1) TypeError: pin(n, level)
+(4, 'in', 'up', 1) TypeError: pin(n, IN[, pull])
+(17.0,) TypeError: a pin is an int, not float
+('17',) TypeError: a pin is an int, not str
+== Python, a Pi 4
+None 0x55555655 e4=55555655 00=0
+None 0x55555455 e4=55555455 00=0
+None 0x100 e8=100 08=0
+None 0x800100 e8=800100 08=0
+None None 1 08=8 1c=200000
+== no GPIO
+NoGPIO: no GPIO on QEMU virt NoGPIO: no GPIO on QEMU virt
+NoGPIO: no GPIO on this system
+True out in up down
+== Classic BASIC
+> PIN 17 OUT: PIN 17 = 1: PRINT PIN(17)
+ 1 
+> PIN 17 = 0: PRINT PIN(17)
+ 0 
+> PIN 17 = 5 > 3: PRINT PIN(17)
+ 1 
+> PIN 17 = .5: PRINT PIN(17)
+ 1 
+04=224000 1c=20000 28=20000 1c=20000 1c=20000
+> PIN 4 IN UP
+> pin 4 in down
+> PIN4INUP
+> PIN 4 IN
+94=2 98=10 94=0 98=0 00=3fff8ff9 94=1 98=10 94=0 98=0 00=3fff8ff9 94=2 98=10 94=0 98=0 00=3fff8ff9 94=0 98=10 94=0 98=0 00=3fff8ff9
+> N = 17: PIN N + 1 - 1 OUT: PIN N = N > 0: PRINT PIN(N)
+ 1 
+> PIN 17.9 = 0: PRINT PIN(17)
+ 0 
+> PIN 14 OUT
+?ILLEGAL QUANTITY ERROR
+> PIN 28 = 1
+?ILLEGAL QUANTITY ERROR
+> PRINT PIN(-1)
+?ILLEGAL QUANTITY ERROR
+> PIN 4 IN SIDEWAYS
+?SYNTAX ERROR
+> PIN 17 SIDEWAYS
+?SYNTAX ERROR
+> PIN 17
+?SYNTAX ERROR
+> PIN "A" OUT
+?TYPE MISMATCH ERROR
+> PIN 17 = "A"
+?TYPE MISMATCH ERROR
+> PIN 1E10 OUT
+?ILLEGAL QUANTITY ERROR
+> PINK = 3: PRINT PINK
+ 3 
+> RUN
+ 0  1  0  1 
+> PIN 17 OUT
+?NO GPIO ERROR
+> RUN
+?NO GPIO ERROR IN 10
+== BBC BASIC
+>PIN 17 OUT: PIN 17 = TRUE: PRINT PIN(17)
+         1
+>PIN 17 = FALSE: PRINT PIN 17
+         0
+>PIN 4 IN UP: PIN 4 IN DOWN: PIN 4 IN
+04=224000 1c=20000 28=20000 94=2 98=10 94=0 98=0 00=3fff8ff9 94=1 98=10 94=0 98=0 00=3fff8ff9 94=0 98=10 94=0 98=0 00=3fff8ff9
+>PIN 15 OUT
+Bad pin
+>PRINT PIN(28)
+Bad pin
+>PIN 17 = &80000000: PRINT PIN(17)
+         1
+>pin 17 out
+Mistake
+>PIN 17 out
+Syntax error
+>PIN 17 = "A"
+Type mismatch
+>PIN% = 3: PRINT PIN%
+         3
+>RUN
+No GPIO 0
+>RUN
+not here
+koracli gpio: all passed
