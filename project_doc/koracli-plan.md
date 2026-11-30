@@ -505,7 +505,7 @@ test on hardware; 4b to 4d merge on green CI.
   Tests: `koracli_memory.py` (unix port, a stand-in for `_kora`); the smoke
   step pokes machine code in from DATA, runs it with USR and sees a fault
   and a refused address as BASIC errors.
-- [ ] **4d. BBC BASIC.** The indirection operators `?`, `!`, `$` and `|`,
+- [ ] **4d. BBC BASIC.** (#139) The indirection operators `?`, `!`, `$` and `|`,
   unary and binary (`?P%`, `P%!4`), read and assigned; `DIM P% n` reserves
   bytes; `CALL addr` and `USR(addr)` with A% to H% in x0 to x7 (as ARM BBC
   BASIC V passes them in R0 to R7); `SYS "name", args` (a Python function
