@@ -20,15 +20,23 @@
 //   reap()                           background jobs that ended
 //   kill(pid)                        end a program
 //   assign(name[, target])           set an assign, or (no target) remove it
+//   peek(a), peek16, peek32, peek64  memory: a byte, or a 16, 32 or 64-bit
+//   poke(a, v), poke16, ...          number (little-endian), read or written
+//   call(code, *args)                machine code run, x0 to x7 in, x0 back
+//   address(buf)                     where a buffer's bytes are
+//   machine()                        the board and the memory map
+//   Fault                            the exception a fault in them raises
 //
 // The console parts are KoraCLI's (step 1b, on step 1a's console); running
-// programs is step 1c.
+// programs is step 1c; memory and machine code are step 4b.
+#include <setjmp.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 #include "libk/koraos.h"
 #include "py/mperrno.h"
+#include "py/objexcept.h"
 #include "py/mphal.h"
 #include "py/runtime.h"
 #include "shared/runtime/pyexec.h"
@@ -448,6 +456,275 @@ static mp_obj_t kora_assign(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(kora_assign_obj, 1, 2, kora_assign);
 
+// Machine access (KoraCLI step 4b; the kernel's part is 4a, docs/syscalls.md).
+//
+// peek and poke take an address in the memory map (machine_info): RAM and the
+// devices' registers, and for peek the code too, which is read-only. Anything
+// else is refused with ValueError before it is tried. A fault all the same
+// (an alignment fault on a device, machine code that goes wrong) is caught by
+// the thread's fault handler, armed around the access, and raised as Fault:
+// the interpreter goes on. With no memory protection, what machine code
+// writes before it faults stays written.
+
+MP_DEFINE_EXCEPTION(Fault, Exception)
+
+static struct machine_info machine;
+static bool machine_known;
+
+static const struct machine_info *the_machine(void) {
+    if (!machine_known) {
+        if (machine_info(&machine) != 0) {
+            mp_raise_OSError(MP_EIO);
+        }
+        machine_known = true;
+    }
+    return &machine;
+}
+
+// The kind of the region holding `addr` (MEM_), or 0.
+static unsigned region_kind(uint64_t addr) {
+    const struct machine_info *m = the_machine();
+    for (unsigned i = 0; i < m->region_count && i < MACHINE_REGIONS_MAX; i++) {
+        const struct machine_region *r = &m->regions[i];
+        if (addr >= r->base && addr - r->base < r->size) {
+            return r->kind;
+        }
+    }
+    return 0;
+}
+
+enum { USE_READ, USE_WRITE, USE_RUN };
+
+// `addr_in` as an address `width` bytes may be used at: refused (ValueError)
+// unless all of them are in RAM or a device (also code to read it, and RAM or
+// code to run it).
+static uintptr_t checked_address(mp_obj_t addr_in, unsigned width, int use) {
+    mp_int_t a = mp_obj_get_int(addr_in);
+    if (a < 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("negative address"));
+    }
+    uint64_t addr = (uint64_t)a;
+    unsigned first = region_kind(addr), last = region_kind(addr + width - 1);
+    unsigned kind = first == last ? first : 0;
+    bool ok = kind == MEM_RAM || (kind == MEM_DEVICE && use != USE_RUN) ||
+              (kind == MEM_CODE && use != USE_WRITE);
+    if (!ok) {
+        if (first == MEM_CODE || last == MEM_CODE) {
+            mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("0x%lx is code, which is read-only"),
+                              (unsigned long)addr);
+        }
+        if (use == USE_RUN && first == MEM_DEVICE) {
+            mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("0x%lx is a device, not code"),
+                              (unsigned long)addr);
+        }
+        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("0x%lx is not RAM or a device"),
+                          (unsigned long)addr);
+    }
+    return (uintptr_t)addr;
+}
+
+// An int as 64 bits: from -2**63 to 2**64 - 1 (OverflowError beyond).
+static uint64_t int_bits(mp_obj_t v) {
+    if (mp_obj_is_small_int(v)) {
+        return (uint64_t)MP_OBJ_SMALL_INT_VALUE(v);
+    }
+    if (!mp_obj_is_int(v)) {
+        return (uint64_t)mp_obj_get_int(v);  // raises the TypeError
+    }
+    if (mp_obj_is_true(mp_binary_op(MP_BINARY_OP_LESS, v, MP_OBJ_NEW_SMALL_INT(0)))) {
+        return (uint64_t)mp_obj_int_get_checked(v);
+    }
+    return mp_obj_int_get_uint_checked(v);
+}
+
+// The fault caught while the handler was armed, kept for the exception.
+static jmp_buf fault_jump;
+static volatile unsigned fault_kind_seen;
+static volatile uintptr_t fault_addr_seen, fault_pc_seen;
+
+static void on_fault(unsigned kind, uintptr_t addr, uintptr_t pc, uint64_t esr) {
+    (void)esr;
+    fault_kind_seen = kind;
+    fault_addr_seen = addr;
+    fault_pc_seen = pc;
+    longjmp(fault_jump, 1);
+}
+
+static const char *fault_text(unsigned kind) {
+    switch (FAULT_KIND(kind)) {
+    case FAULT_DATA: return "data abort";
+    case FAULT_EXEC: return "instruction abort";
+    case FAULT_ALIGN: return "alignment fault";
+    case FAULT_UNDEF: return "undefined instruction";
+    case FAULT_BREAK: return "breakpoint";
+    default: return "fault";
+    }
+}
+
+// Fault, worded as the kernel's report is: "data abort reading 0x...", and
+// for machine code where it was (", pc 0x...").
+static MP_NORETURN void raise_fault(bool with_pc) {
+    unsigned kind = fault_kind_seen;
+    const char *what = fault_text(kind);
+    unsigned k = FAULT_KIND(kind);
+    if (k == FAULT_DATA || k == FAULT_ALIGN) {
+        const char *how = kind & FAULT_WRITE ? "writing" : "reading";
+        if (with_pc) {
+            mp_raise_msg_varg(&mp_type_Fault, MP_ERROR_TEXT("%s %s 0x%lx, pc 0x%lx"), what, how,
+                              (unsigned long)fault_addr_seen, (unsigned long)fault_pc_seen);
+        }
+        mp_raise_msg_varg(&mp_type_Fault, MP_ERROR_TEXT("%s %s 0x%lx"), what, how,
+                          (unsigned long)fault_addr_seen);
+    }
+    if (k == FAULT_EXEC) {
+        mp_raise_msg_varg(&mp_type_Fault, MP_ERROR_TEXT("%s at 0x%lx"), what,
+                          (unsigned long)fault_addr_seen);
+    }
+    mp_raise_msg_varg(&mp_type_Fault, MP_ERROR_TEXT("%s, pc 0x%lx"), what, (unsigned long)fault_pc_seen);
+}
+
+static uint64_t read_width(uintptr_t a, unsigned width) {
+    switch (width) {
+    case 1: return *(volatile uint8_t *)a;
+    case 2: return *(volatile uint16_t *)a;
+    case 4: return *(volatile uint32_t *)a;
+    default: return *(volatile uint64_t *)a;
+    }
+}
+
+static void write_width(uintptr_t a, unsigned width, uint64_t v) {
+    switch (width) {
+    case 1: *(volatile uint8_t *)a = (uint8_t)v; break;
+    case 2: *(volatile uint16_t *)a = (uint16_t)v; break;
+    case 4: *(volatile uint32_t *)a = (uint32_t)v; break;
+    default: *(volatile uint64_t *)a = v; break;
+    }
+}
+
+static mp_obj_t peek_width(mp_obj_t addr_in, unsigned width) {
+    uintptr_t a = checked_address(addr_in, width, USE_READ);
+    volatile uint64_t v = 0;
+    if (setjmp(fault_jump) != 0) {
+        raise_fault(false);  // the handler was disarmed as it ran
+    }
+    fault_handler(on_fault);
+    v = read_width(a, width);
+    fault_handler(NULL);
+    return mp_obj_new_int_from_uint(v);
+}
+
+// poke: the value fits the width, signed or not (poke(a, -1) writes 0xff).
+// What is written to RAM is synced for machine code at once, so code poked
+// in runs with call().
+static mp_obj_t poke_width(mp_obj_t addr_in, mp_obj_t value_in, unsigned width) {
+    uintptr_t a = checked_address(addr_in, width, USE_WRITE);
+    uint64_t v;
+    if (width < 8) {
+        mp_int_t s = mp_obj_get_int(value_in);
+        mp_int_t top = (mp_int_t)1 << (8 * width);
+        if (s < -top / 2 || s >= top) {
+            mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT("value does not fit in %d bits"),
+                              (int)(8 * width));
+        }
+        v = (uint64_t)s;
+    } else {
+        v = int_bits(value_in);
+    }
+    if (setjmp(fault_jump) != 0) {
+        raise_fault(false);
+    }
+    fault_handler(on_fault);
+    write_width(a, width, v);
+    fault_handler(NULL);
+    if (region_kind(a) == MEM_RAM) {
+        code_sync((const void *)a, width);
+    }
+    return mp_const_none;
+}
+
+#define PEEK_POKE(name, width) \
+    static mp_obj_t kora_peek##name(mp_obj_t a) { return peek_width(a, width); } \
+    static MP_DEFINE_CONST_FUN_OBJ_1(kora_peek##name##_obj, kora_peek##name); \
+    static mp_obj_t kora_poke##name(mp_obj_t a, mp_obj_t v) { return poke_width(a, v, width); } \
+    static MP_DEFINE_CONST_FUN_OBJ_2(kora_poke##name##_obj, kora_poke##name);
+PEEK_POKE(, 1)
+PEEK_POKE(16, 2)
+PEEK_POKE(32, 4)
+PEEK_POKE(64, 8)
+
+// address(buf): where a bytearray's (or any buffer's) bytes are, for peek,
+// poke and machine code. They stay there while the buffer lives and keeps
+// its size.
+static mp_obj_t kora_address(mp_obj_t buf_in) {
+    mp_buffer_info_t buf;
+    mp_get_buffer_raise(buf_in, &buf, MP_BUFFER_READ);
+    return mp_obj_new_int_from_uint((uintptr_t)buf.buf);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(kora_address_obj, kora_address);
+
+typedef uint64_t (*machine_code_t)(uint64_t, uint64_t, uint64_t, uint64_t,
+                                   uint64_t, uint64_t, uint64_t, uint64_t);
+
+// call(code, *args): machine code run, as a C function of up to eight
+// 64-bit arguments (x0 to x7), its x0 back as a signed number. `code` is an
+// address in RAM (or the code), or a buffer holding the code, which is synced
+// for running first; an argument is an int or a buffer (its address).
+static mp_obj_t kora_call(size_t n_args, const mp_obj_t *args) {
+    if (n_args > 9) {
+        mp_raise_TypeError(MP_ERROR_TEXT("at most 8 arguments"));
+    }
+    uint64_t x[8] = { 0 };
+    for (size_t i = 1; i < n_args; i++) {
+        mp_buffer_info_t buf;
+        if (!mp_obj_is_int(args[i]) && mp_get_buffer(args[i], &buf, MP_BUFFER_READ)) {
+            x[i - 1] = (uintptr_t)buf.buf;
+        } else {
+            x[i - 1] = int_bits(args[i]);
+        }
+    }
+    uintptr_t a;
+    mp_buffer_info_t code;
+    if (!mp_obj_is_int(args[0]) && mp_get_buffer(args[0], &code, MP_BUFFER_READ)) {
+        a = (uintptr_t)code.buf;
+        code_sync(code.buf, code.len);
+    } else {
+        a = checked_address(args[0], 4, USE_RUN);
+    }
+    volatile uint64_t result = 0;
+    if (setjmp(fault_jump) != 0) {
+        raise_fault(true);
+    }
+    fault_handler(on_fault);
+    result = ((machine_code_t)a)(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]);
+    fault_handler(NULL);
+    return mp_obj_new_int((mp_int_t)result);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR(kora_call_obj, 1, kora_call);
+
+// machine(): (board, revision, ram, peripherals, regions), each region a
+// (base, size, kind) tuple, kind "ram", "code" or "device". kora.py makes
+// kora.machine of it.
+static mp_obj_t kora_machine(void) {
+    const struct machine_info *m = the_machine();
+    static const char *const kinds[] = { "", "ram", "code", "device" };
+    mp_obj_t regions = mp_obj_new_list(0, NULL);
+    for (unsigned i = 0; i < m->region_count && i < MACHINE_REGIONS_MAX; i++) {
+        const struct machine_region *r = &m->regions[i];
+        const char *kind = r->kind < 4 ? kinds[r->kind] : "";
+        mp_obj_t t[3] = {
+            mp_obj_new_int_from_uint(r->base), mp_obj_new_int_from_uint(r->size),
+            mp_obj_new_str(kind, strlen(kind)),
+        };
+        mp_obj_list_append(regions, mp_obj_new_tuple(3, t));
+    }
+    mp_obj_t info[5] = {
+        field_str(m->board, sizeof(m->board)), mp_obj_new_int_from_uint(m->revision),
+        mp_obj_new_int_from_uint(m->ram_bytes), mp_obj_new_int_from_uint(m->periph_base), regions,
+    };
+    return mp_obj_new_tuple(5, info);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(kora_machine_obj, kora_machine);
+
 static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__kora) },
     { MP_ROM_QSTR(MP_QSTR_execute), MP_ROM_PTR(&kora_execute_obj) },
@@ -463,6 +740,18 @@ static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_esc_break), MP_ROM_PTR(&kora_esc_break_obj) },
     { MP_ROM_QSTR(MP_QSTR_size), MP_ROM_PTR(&kora_size_obj) },
     { MP_ROM_QSTR(MP_QSTR_repl), MP_ROM_PTR(&kora_repl_obj) },
+    { MP_ROM_QSTR(MP_QSTR_peek), MP_ROM_PTR(&kora_peek_obj) },
+    { MP_ROM_QSTR(MP_QSTR_peek16), MP_ROM_PTR(&kora_peek16_obj) },
+    { MP_ROM_QSTR(MP_QSTR_peek32), MP_ROM_PTR(&kora_peek32_obj) },
+    { MP_ROM_QSTR(MP_QSTR_peek64), MP_ROM_PTR(&kora_peek64_obj) },
+    { MP_ROM_QSTR(MP_QSTR_poke), MP_ROM_PTR(&kora_poke_obj) },
+    { MP_ROM_QSTR(MP_QSTR_poke16), MP_ROM_PTR(&kora_poke16_obj) },
+    { MP_ROM_QSTR(MP_QSTR_poke32), MP_ROM_PTR(&kora_poke32_obj) },
+    { MP_ROM_QSTR(MP_QSTR_poke64), MP_ROM_PTR(&kora_poke64_obj) },
+    { MP_ROM_QSTR(MP_QSTR_call), MP_ROM_PTR(&kora_call_obj) },
+    { MP_ROM_QSTR(MP_QSTR_address), MP_ROM_PTR(&kora_address_obj) },
+    { MP_ROM_QSTR(MP_QSTR_machine), MP_ROM_PTR(&kora_machine_obj) },
+    { MP_ROM_QSTR(MP_QSTR_Fault), MP_ROM_PTR(&mp_type_Fault) },
     { MP_ROM_QSTR(MP_QSTR_COOKED), MP_ROM_INT(CON_COOKED) },
     { MP_ROM_QSTR(MP_QSTR_RAW), MP_ROM_INT(CON_RAW) },
     { MP_ROM_QSTR(MP_QSTR_EVENTS), MP_ROM_INT(CON_EVENTS) },

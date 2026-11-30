@@ -22,6 +22,8 @@ import keys
 # typed has none. BBC BASIC's is >, before the line.
 PROMPTS = {"PY": (">>> ", "... "), "BAS": ("", ""), "BBC": (">", ">"), "OS": ("$ ", "$ ")}
 DIALECTS = {"Classic": "classic", "BBC": "bbc"}  # the dialect's module
+MACHINE_NAMES = ("peek", "peek16", "peek32", "peek64", "poke", "poke16", "poke32", "poke64",
+                 "call")
 
 HELP = """KoraCLI: Python at the prompt.
   Enter runs a line; a block (def, for, if...) runs at the second blank line,
@@ -44,7 +46,10 @@ HELP = """KoraCLI: Python at the prompt.
   Python's msg, and SYS "name", args calls a Python function.
   SAVE "name" and LOAD "name" keep programs in name.BAS; RENUM renumbers,
   AUTO types the line numbers (Enter on a number alone or Ctrl+C ends it).
-  F5 runs the program, F8 lists it; F6 and F7 type SAVE " and LOAD "."""
+  F5 runs the program, F8 lists it; F6 and F7 type SAVE " and LOAD ".
+  peek(a) and poke(a, v) read and write memory (peek16 to peek64 and
+  poke16 to poke64 too), call(a, ...) runs machine code; kora.machine is
+  the board and its memory map."""
 
 
 def write(s):
@@ -337,6 +342,10 @@ def main():
     size = kora.size()
     width = size[0] if size else 80
     ns = {"__name__": "__main__", "kora": kora}
+    # Memory and machine code at the prompt without `kora.` (step 4b).
+    for name in MACHINE_NAMES:
+        if hasattr(kora, name):
+            ns[name] = getattr(kora, name)
     ed = editor.Editor(write, width)
     commands.register()
     try:

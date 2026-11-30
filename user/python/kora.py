@@ -11,6 +11,11 @@
 #   status                    the last exit status
 #   cmd                       wrappers: @kora.cmd.register makes a Python
 #                             function the command of its name
+#   machine                   the board and its memory map (a Machine)
+#
+# From _kora, memory and machine code (step 4b): peek(a), peek16, peek32 and
+# peek64; poke(a, v) and the same sizes; call(code, *args); address(buf);
+# and Fault, the exception a fault in them raises.
 #
 # Both take background=True (start it and return its pid; its end is
 # reported later), core=N (the core it runs on), stdin="file",
@@ -24,6 +29,37 @@ except ImportError:  # on the host (tests/micropython): no system to run on
     _kora = None
 
 status = 0
+
+
+class Machine:
+    """kora.machine: the board (.board, .revision: a Pi's revision code, 0
+    on virt), its RAM in bytes (.ram), the Pi's peripheral base
+    (.peripherals) and the memory map (.regions, a (base, size, kind) tuple
+    each, kind "ram", "code" or "device"). Printed, the map."""
+
+    def __init__(self, info):
+        self.board, self.revision, self.ram, self.peripherals, regions = info
+        self.regions = [tuple(r) for r in regions]
+
+    def region(self, addr):
+        """The (base, size, kind) holding `addr`, or None."""
+        for r in self.regions:
+            if r[0] <= addr < r[0] + r[1]:
+                return r
+        return None
+
+    def __repr__(self):
+        head = self.board
+        if self.revision:
+            head += " (revision %x)" % self.revision
+        lines = ["%s, %d MB of RAM" % (head, self.ram >> 20)]
+        names = {"ram": "RAM", "code": "code", "device": "devices"}
+        for base, size, kind in self.regions:
+            lines.append("  %08x-%08x  %s" % (base, base + size - 1, names.get(kind, kind)))
+        return "\n".join(lines)
+
+
+machine = Machine(_kora.machine()) if _kora is not None else None
 
 
 class Captured(str):
