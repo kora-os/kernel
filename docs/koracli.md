@@ -845,14 +845,16 @@ READY.
 KoraOS 13
 > !P% = 0: CALL P%
 Fault: undefined instruction, pc 0x41a2c010
->PRINT ?-1
+>PRINT ?&F0000000
 Bad address
 ```
 
 - **Addresses** are Python's rules (above). An address the map refuses is
-  `Bad address`; a fault is an error worded as the kernel's report, which
-  `ON ERROR` catches like any other (`REPORT$` holds it, `ERR` is 0, as for
-  a Python exception).
+  `Bad address`. The map is the board's: `&F0000000` is outside it on a
+  Pi 3, in QEMU and on a 2 GB Pi 4, while `?-1` reads a Pi 4 device. A
+  fault is an error worded as the kernel's report, which `ON ERROR`
+  catches like any other (`REPORT$` holds it, `ERR` is 0, as for a Python
+  exception).
 - **Addresses are 32-bit integers taken as unsigned,** as on an ARM BBC:
   `&80000000` is an integer below 0, and still the address 2^31. KoraOS
   maps 4 GB, so every address fits.

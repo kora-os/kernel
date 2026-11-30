@@ -1876,7 +1876,7 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(rb"^KoraOS 13\r?$")
         q.send(" !P% = 0: CALL P%\r")  # udf #0
         q.expect(rb"^Fault: undefined instruction, pc 0x[0-9a-f]+\r?$")
-        q.send("PRINT ?-1\r")
+        q.send("PRINT ?&F0000000\r")  # unmapped on every QEMU board; -1 is a Pi 4 device
         q.expect(rb"^Bad address\r?$")
         q.send("RENUMBER 100, 100\r")
         q.send("LIST 700\r")
