@@ -10,8 +10,12 @@ extern char _end[];
 
 // Size of the reserved physical pool that starts just past the kernel image.
 // Everything the frame allocator hands out lives inside this window, so we
-// never touch RAM we have not confirmed exists.
-#define POOL_BYTES (16 * 1024 * 1024)
+// never touch RAM we have not confirmed exists. It holds every program's
+// memory, the screens' pixels among them (a 1920x1080 screen is 8 MB), and
+// the kernel heap. On virt it takes at most half the RAM past the kernel,
+// so the ramdisk, which goes after it, still has room; every Pi has far more
+// than this past the kernel (a 512 MB Pi 3 A+ about 430 MB).
+#define POOL_BYTES (128 * 1024 * 1024)
 #define MAX_FRAMES (POOL_BYTES / PAGE_SIZE)
 #define BITS_PER_WORD 64
 #define BITMAP_WORDS ((MAX_FRAMES + BITS_PER_WORD - 1) / BITS_PER_WORD)
@@ -63,8 +67,8 @@ void frame_alloc_init(void) {
         pool_frames = 0;
         return;
     }
-    if (pool_end > ram_end) {
-        pool_end = ram_end;
+    if (pool_end > pool_base + (ram_end - pool_base) / 2) {
+        pool_end = pool_base + (ram_end - pool_base) / 2;
     }
 #endif
     pool_frames = (pool_end - pool_base) / PAGE_SIZE;
@@ -166,6 +170,21 @@ void frame_free_pages(void *pages, size_t count) {
 
 void frame_free(void *page) {
     frame_free_pages(page, 1);
+}
+
+void frame_alloc_reserve(uintptr_t base, size_t size) {
+    if (size == 0 || base >= frame_alloc_pool_end() || base + size <= pool_base) {
+        return;
+    }
+    uint64_t flags = spin_lock_irqsave(&frame_lock);
+    for (size_t i = 0; i < pool_frames; i++) {
+        uintptr_t page = pool_base + i * PAGE_SIZE;
+        if (page < base + size && page + PAGE_SIZE > base && !frame_is_used(i)) {
+            frame_set_used(i);
+            free_frames--;
+        }
+    }
+    spin_unlock_irqrestore(&frame_lock, flags);
 }
 
 size_t frame_alloc_free_count(void) {

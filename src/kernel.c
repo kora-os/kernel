@@ -45,8 +45,6 @@ void kernel_main(uintptr_t dtb) {
   if (!virt_platform_init(dtb)) {
     for (;;) { asm volatile("wfi"); }
   }
-#else
-  (void)dtb;
 #endif
   uart_init();
   // First words on the UART: which kernel this is, down to the commit, so a
@@ -74,6 +72,18 @@ void kernel_main(uintptr_t dtb) {
   printf_lock_init();
 
   frame_alloc_init();
+#ifndef KORAOS_VIRT
+  // The firmware's device tree (x0 at entry) may lie in the pool: Circle
+  // reads it at USB bring-up, after the heap has taken pages.
+  if (dtb != 0 && dtb % 8 == 0 && dtb < frame_alloc_pool_end()) {
+    const uint8_t *fdt = (const uint8_t *)dtb;
+    uint32_t magic = (uint32_t)fdt[0] << 24 | (uint32_t)fdt[1] << 16 | (uint32_t)fdt[2] << 8 | fdt[3];
+    uint32_t size = (uint32_t)fdt[4] << 24 | (uint32_t)fdt[5] << 16 | (uint32_t)fdt[6] << 8 | fdt[7];
+    if (magic == 0xd00dfeed && size <= 1024 * 1024) {
+      frame_alloc_reserve(dtb, size);
+    }
+  }
+#endif
 
   // Exercise the kernel heap once before anything depends on it.
   int heap_rc = kmalloc_stress(2000, 1);

@@ -7,7 +7,8 @@ extern "C" {
 #endif
 
 // Physical 4 KB page allocator for the reserved low-memory pool that begins
-// just past the kernel image (_end) and runs for a fixed window. Backed by a
+// just past the kernel image (_end) and runs for a fixed window (128 MB; on
+// virt at most half the RAM past the kernel). Backed by a
 // bitmap, so pages can be freed and reused -- enough to back user program
 // images, stacks, and heaps that come and go as tasks spawn and exit. With the
 // flat identity map, returned pointers are usable as-is by both the kernel and
@@ -28,6 +29,12 @@ void frame_free(void *page);
 // (pass the same pointer and count). Freeing something not from the pool, or a
 // mismatched range, is ignored.
 void frame_free_pages(void *pages, size_t count);
+
+// Keep the pool's pages over [base, base + size) out of use for good (the
+// firmware's device tree, which Circle reads after the heap is up). Pages
+// already handed out are left as they are; a range outside the pool is
+// ignored.
+void frame_alloc_reserve(uintptr_t base, size_t size);
 
 // Pool accounting for diagnostics: free pages now, and pages in the pool.
 size_t frame_alloc_free_count(void);

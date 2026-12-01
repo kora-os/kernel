@@ -572,7 +572,9 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   `display_edid` (syscall 72) gives it to programs; `user/libscreen/edid.c`
   decodes it (the base block's timings and name; CTA-861's video codes,
   HDMI and audio), and the `display` tool shows the size, the monitor and
-  its modes. QEMU stays at 1024x768 with no EDID.
+  its modes. QEMU stays at 1024x768 with no EDID. The frame pool, which
+  holds every program's memory, grows from 16 MB to 128 MB (at most half
+  of virt's RAM), since a 1920x1080 screen alone is 8 MB.
   Tests: `display_test.c` (host: the size chosen, the EDID's length and
   copy), `edid_test.c` (user tests: a monitor's and a television's EDID
   built in the test, broken ones, the tool's output); the smoke test's

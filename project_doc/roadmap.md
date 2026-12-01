@@ -76,7 +76,8 @@ freeable kernel objects.
    pool cached. Host tests cover the allocator and the run records; the
    repeated `allocprobe` smoke profile checks that the kernel gets every page
    back. Note that user memory still comes from the frame allocator's fixed
-   16 MB pool.
+   pool (16 MB then, 128 MB since KoraCLI step 5a, for display-sized
+   screens).
 
 ## Milestone 7 – Scheduler, SMP and threads
 

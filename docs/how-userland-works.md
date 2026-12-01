@@ -43,8 +43,9 @@ libk's thread start with `fn` and `arg`.
 ## Where a binary is placed
 
 All dynamic memory comes from a single **physical page allocator**
-([`src/mm/frame_alloc.c`](../src/mm/frame_alloc.c)): a fixed pool (16 MB) of
-4 KB pages that begins just past the kernel image. Because the MMU uses a **flat
+([`src/mm/frame_alloc.c`](../src/mm/frame_alloc.c)): a fixed pool (128 MB, on
+virt at most half the RAM past the kernel) of 4 KB pages that begins just past
+the kernel image. Because the MMU uses a **flat
 identity map** (see below), a physical page returned by the allocator is usable
 as-is at the same address by both the kernel and EL0, there is no separate
 "map it into the process" step.
