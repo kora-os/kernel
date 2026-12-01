@@ -1140,6 +1140,7 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         # no EDID, so no monitor and no modes.
         q.send("display\r")
         q.expect(rb"^display: 1024x768, 32 bits a pixel\r?$")
+        q.expect(rb"^screen: 1024x768, this console's, 128x94 characters\r?$")
         q.expect(rb"^monitor: no EDID \(QEMU, virt, or no monitor at boot\)\r?$")
         q.expect(rb"\] exited with 0")
         q.expect(PROMPT)
@@ -2114,6 +2115,59 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(PROMPT)
         size(128, 96)
     yield "font: the fonts listed, the shell's console resized to each, a bad font refused", fonts
+
+    def screen_sizes():
+        # Screens of their own size (KoraCLI 5b): `display WxH` gives the
+        # shell's screen a size, which the screen manager scales to the
+        # 1024x768 display, its aspect kept: twice over (512x384), three
+        # times between black bands (320x200), 1.6 times (640x480). The text
+        # grid follows; `display full` puts it back.
+        def resized(width, height, cols, rows):
+            q.send("display %dx%d\r" % (width, height))
+            q.expect(rb"^screen: %dx%d, this console's, %dx%d characters\r?$"
+                     % (width, height, cols, rows))
+            q.expect(rb"\] exited with 0")
+            q.expect(PROMPT)
+            q.send("conprobe size\r")
+            q.expect(rb"conprobe: size %dx%d\r?\n" % (cols, rows))
+            q.expect(PROMPT)
+            time.sleep(0.3)
+            return q.screendump("screen-%dx%d" % (width, height))
+
+        def blocks(shot, factor, left, top, width, height, what):
+            # Each of the screen's pixels a factor x factor block.
+            for y in range(top, top + height, factor * 5):
+                for x in range(left, left + width, factor * 7):
+                    want = pixel(shot, x, y)
+                    for dy in range(factor):
+                        for dx in range(factor):
+                            if pixel(shot, x + dx, y + dy) != want:
+                                raise Failure("%s: the block at %d,%d is not one pixel"
+                                              % (what, x, y))
+
+        black = (0, 0, 0)
+        shot = resized(512, 384, 64, 46)
+        blocks(shot, 2, 0, 0, 1024, 768, "512x384")
+        if pixel(shot, 1023, 0) == black:
+            raise Failure("512x384: the top bar does not reach the display's edge")
+        shot = resized(320, 200, 40, 23)
+        blocks(shot, 3, 32, 84, 960, 600, "320x200")
+        for x, y in ((0, 0), (31, 400), (992, 400), (500, 83), (500, 684), (1023, 767)):
+            if pixel(shot, x, y) != black:
+                raise Failure("320x200: %d,%d is on a band but %s" % (x, y, pixel(shot, x, y)))
+        if pixel(shot, 32, 84) == black or pixel(shot, 991, 107) == black:
+            raise Failure("320x200: the top bar is not at 32,84 to 991,107")
+        shot = resized(640, 480, 80, 58)
+        if pixel(shot, 0, 0) == black or pixel(shot, 1023, 0) == black:
+            raise Failure("640x480: it does not fill the display's width")
+        q.send("display 4x4\r")
+        q.expect(rb"^display: 4x4: not a size for this screen")
+        q.expect(rb"\] exited with 1")
+        q.expect(PROMPT)
+        q.send("display full\r")
+        q.expect(rb"^screen: 1024x768, this console's, 128x94 characters\r?$")
+        q.expect(PROMPT)
+    yield "display WxH: the shell's screen at its own size, scaled to the display", screen_sizes
 
     if keyboard:
         gap = 0.1 if keyboard == "USB" else 0.02

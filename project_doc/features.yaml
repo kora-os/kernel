@@ -339,7 +339,7 @@ categories:
         name: Graphics and sound
         status: in_progress
         description: One graphics and sound library for both languages, drawing on a screen of its own.
-        prs: [141]
+        prs: [141, 142]
       - id: koracli-screen-editor
         name: Full-screen editor
         status: planned
@@ -475,8 +475,10 @@ categories:
         prs: [141]
       - id: screen-resolution
         name: Screens of their own size
-        status: planned
-        description: Each screen at a resolution of its own, Amiga style, scaled by the screen manager to the display.
+        status: completed
+        description: Each screen at a resolution of its own, Amiga style, scaled by the screen manager to the display (whole factors when it fits twice); display WxH sizes the console's screen.
+        completed: 2026-12-01
+        prs: [142]
       - id: hdmi-hotplug
         name: HDMI hotplug
         status: planned

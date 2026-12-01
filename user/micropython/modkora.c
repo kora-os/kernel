@@ -172,8 +172,14 @@ static mp_obj_t kora_esc_break(mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(kora_esc_break_obj, kora_esc_break);
 
-// size(): asked in raw mode (CSI 18 t), the mode then put back.
+// size(): the console handler's grid (CON_SIZE), else asked in raw mode
+// (CSI 18 t), the mode then put back.
 static mp_obj_t kora_size(void) {
+    struct con_size size = {0, 0, 0, 0};
+    if (console_size(&size) == 0) {
+        mp_obj_t grid[2] = {MP_OBJ_NEW_SMALL_INT(size.cols), MP_OBJ_NEW_SMALL_INT(size.rows)};
+        return mp_obj_new_tuple(2, grid);
+    }
     int was = kora_console_get_mode();
     if (kora_console_mode(CON_RAW) != 0) {
         return mp_const_none;

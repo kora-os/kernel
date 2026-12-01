@@ -70,10 +70,35 @@ static void release(screen_t *s) {
     free(s);
 }
 
+/* A size asked for: both 0 is the display's. 0, or -1 when out of range. */
+static int choose_size(unsigned *width, unsigned *height) {
+    if (*width == 0 && *height == 0) {
+        struct fb_info display;
+        if (fb_info(&display) != 0 || display.bpp != 32) {
+            return -1;
+        }
+        *width = display.width;
+        *height = display.height;
+    }
+    return *width >= SCREEN_MIN_SIZE && *width <= SCREEN_MAX_WIDTH &&
+                   *height >= SCREEN_MIN_SIZE && *height <= SCREEN_MAX_HEIGHT
+               ? 0
+               : -1;
+}
+
+/* Pixels for a screen of that size: zeroed, so black. */
+static unsigned *new_pixels(unsigned width, unsigned height) {
+    size_t bytes = (size_t)width * 4 * height;
+    return alloc_pages((bytes + KORAOS_PAGE_SIZE - 1) / KORAOS_PAGE_SIZE);
+}
+
 screen_t *screen_open(const char *title) {
+    return screen_open_size(title, 0, 0);
+}
+
+screen_t *screen_open_size(const char *title, unsigned width, unsigned height) {
     int manager = port_find(SCREENS_PORT);
-    struct fb_info display;
-    if (manager < 0 || fb_info(&display) != 0 || display.bpp != 32) {
+    if (manager < 0 || choose_size(&width, &height) != 0) {
         return NULL;
     }
     screen_t *s = calloc(1, sizeof(*s));
@@ -81,11 +106,10 @@ screen_t *screen_open(const char *title) {
         return NULL;
     }
     s->manager = manager;
-    s->width = display.width;
-    s->height = display.height;
-    s->pitch = display.width * 4;
-    size_t bytes = (size_t)s->pitch * s->height;
-    s->pixels = alloc_pages((bytes + KORAOS_PAGE_SIZE - 1) / KORAOS_PAGE_SIZE);  /* zeroed: black */
+    s->width = width;
+    s->height = height;
+    s->pitch = width * 4;
+    s->pixels = new_pixels(width, height);
     s->reply_port = port_create(NULL);
     s->event_port = port_create(NULL);
     s->bit = sig_alloc(-1);
@@ -151,6 +175,30 @@ void screen_damage(screen_t *s, int x, int y, int width, int height) {
     s->request = (struct screen_request){
         .op = SCREEN_DAMAGE, .screen = s->screen, .x = x, .y = y, .width = width, .height = height};
     request(s);
+}
+
+int screen_resize(screen_t *s, unsigned width, unsigned height) {
+    if (choose_size(&width, &height) != 0) {
+        return -1;
+    }
+    unsigned *pixels = new_pixels(width, height);
+    if (pixels == NULL) {
+        return -1;
+    }
+    s->request = (struct screen_request){
+        .op = SCREEN_RESIZE, .screen = s->screen, .pixels = pixels, .width = (int)width,
+        .height = (int)height, .pitch = width * 4};
+    if (request(s) != 0) {
+        free_pages(pixels);
+        return -1;
+    }
+    /* The manager has replied: it reads the new pixels, not the old. */
+    free_pages(s->pixels);
+    s->pixels = pixels;
+    s->width = width;
+    s->height = height;
+    s->pitch = width * 4;
+    return 0;
 }
 
 void screen_to_front(screen_t *s) {

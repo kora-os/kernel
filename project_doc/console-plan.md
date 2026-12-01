@@ -534,7 +534,11 @@ would write into pages that may belong to another program by then.
 - **The pixels are the program's.** `screen_open` allocates them (as large
   as the display, from `fb_info`) and gives them in `SCREEN_OPEN`; the manager
   only reads them. A crashed client costs at worst a moment of garbage on the
-  display, never a write into freed memory.
+  display, never a write into freed memory. Since KoraCLI step 5b a screen
+  may have a size of its own (`screen_open_size`), scaled by the manager,
+  and change it (`SCREEN_RESIZE`): the program allocates the new pixels,
+  the manager reads those from its reply on, and only then does the
+  program free the old ones.
 - **Keys are messages**, `struct screen_events` (up to 32 events) in the
   manager's memory, sent to the screen's own port and replied by the
   program: one out at a time, the rest waiting in the manager (256, then

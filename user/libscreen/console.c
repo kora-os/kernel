@@ -249,6 +249,46 @@ int console_set_font(console_t *c, const void *psf, size_t size) {
     return 0;
 }
 
+/* The grid's and the bars' surfaces: the screen's pixels, after a resize. */
+static void surfaces(console_t *c) {
+    screen_t *s = c->screen;
+    term_surface_init(&c->render.surface, s->pixels, s->width, s->height, s->pitch);
+    for (int i = 0; i < 2; i++) {
+        if (c->bars[i].shown) {
+            term_surface_init(&c->bars[i].render.surface, s->pixels, s->width, s->height,
+                              s->pitch);
+        }
+    }
+}
+
+int console_set_size(console_t *c, unsigned width, unsigned height) {
+    screen_t *s = c->screen;
+    const term_font_t *font = c->render.font;
+    unsigned bars = (unsigned)c->bars[0].shown + (unsigned)c->bars[1].shown;
+    if (width / font->width == 0 || height / font->height <= bars) {
+        return -1;  /* not a cell, or no row for the grid */
+    }
+    if (width == s->width && height == s->height) {
+        return 0;
+    }
+    unsigned old_width = s->width, old_height = s->height;
+    if (screen_resize(s, width, height) != 0) {
+        return -1;
+    }
+    surfaces(c);
+    int result = 0;
+    if (layout(c, font) != 0) {
+        /* No memory for the grid: back to the size it had, which fit. */
+        result = -1;
+        if (screen_resize(s, old_width, old_height) == 0) {
+            surfaces(c);
+            layout(c, font);
+        }
+    }
+    repaint(c);
+    return result;
+}
+
 console_t *console_open(screen_t *s) {
     console_t *c = calloc(1, sizeof(*c));
     if (c == NULL) {
@@ -486,6 +526,23 @@ static void packets(console_t *c) {
         case CON_FONT:
             answer(packet, console_set_font(c, packet->buf, packet->length));
             break;
+        case CON_SIZE: {
+            struct con_size *size = packet->buf;
+            long result = -1;
+            if (packet->length == sizeof *size) {
+                if (size->width == 0 && size->height == 0) {
+                    result = 0;  /* asked, not changed */
+                } else if (size->width > 0 && size->height > 0) {
+                    result = console_set_size(c, (unsigned)size->width, (unsigned)size->height);
+                }
+                size->width = (int)c->screen->width;
+                size->height = (int)c->screen->height;
+                size->cols = (int)c->term.cols;
+                size->rows = (int)c->term.rows;
+            }
+            answer(packet, result);
+            break;
+        }
         default:
             answer(packet, -1);
             break;

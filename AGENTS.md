@@ -137,6 +137,10 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   manager only reads; keys are the manager's messages on the screen's port.
   Meta+M is its hotkey. It keeps the mouse pointer, drawn over the front
   screen (hidden by typing), and sends mouse events at its position.
+  A screen is the display's size or its own (`screen_open_size`,
+  `screen_resize`, `SCREEN_RESIZE`): the manager scales the front one to
+  the display (aspect kept, centred between black bands, a whole factor
+  when it fits twice), and gives mouse positions in the screen's pixels.
   init runs `screens koracli` with a display (no shell without one) and
   starts it again when it ends. A program that claims the display or the keyboard
   itself borrows them first (`screens_borrow`), as `inputprobe` does.
@@ -148,7 +152,10 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   key-event mode (`CON_EVENTS`, libk `console_events`), bars above and
   below the grid (`CON_BAR`, `console_bar`) and ESC as a break for the
   program that asks (`CON_ESC_BREAK`, `console_esc_break`); `keyprobe`
-  shows them, and `user/tests/console_test.c` tests them.
+  shows them, and `user/tests/console_test.c` tests them. `CON_SIZE`
+  (libk `console_size`, `display WxH`) gives its screen a size of its own
+  and lays the grid out again; it also answers the grid's columns and
+  rows, which `kora.size()` asks after each KoraCLI command.
 - Fonts (`user/libconsole/font.c`): the built-in 8x8 font or PSF2. A
   console takes one through a `CON_FONT` packet (libk `console_font`, the
   `font` tool) and resizes (`term_resize`). The fonts in `sys:fonts` are

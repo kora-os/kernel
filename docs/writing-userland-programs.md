@@ -106,13 +106,19 @@ A program runs in EL0 with a deliberately small runtime:
   of its own with libscreen ([`user/libscreen/screen.h`](../user/libscreen/screen.h)):
   `screen_t *s = screen_open("title")` gives a pixel buffer as large as the
   display (`s->pixels`, `s->width`, `s->height`, `s->pitch`), your program's
-  own memory, which the manager only reads; NULL when no manager runs. Draw into it, then `screen_damage(s, x, y, w, h)`: the
+  own memory, which the manager only reads; NULL when no manager runs.
+  `screen_open_size("title", 320, 200)` gives one of a size of its own
+  (8x8 to 4096x2160), and `screen_resize(s, w, h)` changes it (new black
+  pixels to draw again): the manager scales the screen to the display, its
+  aspect kept and centred between black bands, by a whole factor when it
+  fits twice or more, so pixel art stays sharp. Draw into it, then `screen_damage(s, x, y, w, h)`: the
   manager copies that rectangle to the display while the screen is in front.
   Meta+M brings the next screen to front; the keys go to the front screen's
   program as events, read with `screen_event` after
   `sig_wait(screen_signal(s))`. So do the mouse's (`INPUT_EVENT_MOUSE`): the
   manager draws the pointer, and `x` and `y` are its position on your
-  screen, in pixels, with the buttons held and the wheel's turn. If the manager ends, `screen_gone(s)` says so
+  screen, in your screen's pixels however it is scaled (its nearest edge
+  over a band), with the buttons held and the wheel's turn. If the manager ends, `screen_gone(s)` says so
   (the same signal wakes you): close the screen and stop. `screen_close`, or
   the program's end, closes it. [`user/gfxdemo.c`](../user/gfxdemo.c) is the smallest example. A
   program that drives the display and the keyboard itself (`fb_claim`,
@@ -128,8 +134,11 @@ A program runs in EL0 with a deliberately small runtime:
   sequences), and `console_mode(CON_COOKED)` goes back.
   `console_font(psf, size)` draws the console your stdout is in a PSF2
   font (NULL: the built-in 8x8 one), as the `font` command does; the
-  console resizes, so ask for its size again (`ESC [ 18 t`) if you lay
-  text out by it. F1 to F12 come as xterm's sequences (`ESC O P` to
+  console resizes, so ask for its size again (`ESC [ 18 t`, or
+  `console_size`) if you lay text out by it. `console_size(&size)`, with a
+  `struct con_size`, gives the console's screen a size in pixels (as
+  `display WxH` does; both 0 only asks) and answers its size and the
+  grid's columns and rows. F1 to F12 come as xterm's sequences (`ESC O P` to
   `ESC O S`, then `ESC [ 15 ~` to `ESC [ 24 ~`).
   `console_mode(CON_EVENTS)` hands your program each key press as an
   event instead, read with `console_events(events, max)`: a `struct

@@ -1,18 +1,23 @@
 /* libscreen: screens of the screen manager (user/screens.c), as AmigaOS
  * Intuition's OpenScreen().
  *
- * A screen is a pixel buffer as large as the display, 32 bits per pixel,
- * that the program opening it allocates and draws into; the manager only
- * reads it. After drawing, the program says which rectangle changed; when
- * its screen is in front, the manager copies that rectangle to the display.
+ * A screen is a pixel buffer, 32 bits per pixel, that the program opening
+ * it allocates and draws into; the manager only reads it. It is as large as
+ * the display, or of a size of its own (screen_open_size, screen_resize),
+ * as an Amiga's screens had modes of their own: the manager scales it to
+ * the display, its aspect kept and centred between black bands, by a whole
+ * factor when it fits twice or more (pixel art stays sharp). After drawing,
+ * the program says which rectangle changed; when its screen is in front, the
+ * manager copies that rectangle to the display.
  * Only one screen is in front: Meta+M (Command or the Windows key, with M)
  * brings the next one there, and the keys go to the program whose screen is
  * in front, as events (<libk/koraos.h>'s struct input_event).
  *
  * The manager draws the mouse pointer over the front screen, and its
  * program gets the mouse's events too (INPUT_EVENT_MOUSE): x and y are the
- * pointer's position on the screen, in pixels (INPUT_FLAG_ABSOLUTE is not
- * set), with the buttons held and the wheel's turn. Moves the program has not
+ * pointer's position on the screen, in the screen's own pixels however it is
+ * scaled, its nearest edge when the pointer is on a band
+ * (INPUT_FLAG_ABSOLUTE is not set), with the buttons held and the wheel's turn. Moves the program has not
  * taken yet are merged: it gets where the pointer is, not every step.
  *
  *   screen_t *s = screen_open("mydemo");   NULL: no screen manager runs
@@ -47,6 +52,11 @@
 
 #define SCREEN_TITLE_MAX 32
 
+/* The sizes a screen may have, in pixels. */
+#define SCREEN_MIN_SIZE 8
+#define SCREEN_MAX_WIDTH 4096
+#define SCREEN_MAX_HEIGHT 2160
+
 /* Key and mouse events for a screen's program: a message from the manager,
  * in its memory, on the screen's port. The program reads them and replies. */
 struct screen_events {
@@ -62,6 +72,7 @@ struct screen_events {
 #define SCREEN_CLOSE 4   /* screen in */
 #define SCREEN_LEND 5    /* nothing in: the sender borrows the display and keys */
 #define SCREEN_RETURN 6  /* nothing in: the sender returns them */
+#define SCREEN_RESIZE 7  /* screen, pixels, width, height, pitch in: its new pixels */
 
 struct screen_request {
     int op;
@@ -94,10 +105,20 @@ typedef struct screen_handle {
     struct screen_request request;
 } screen_t;
 
-/* Open a screen titled `title`, put it in front, and make the calling thread
- * the one its events signal. NULL when no screen manager runs, or it
- * refused, or there is no memory. */
+/* Open a screen titled `title`, as large as the display, put it in front,
+ * and make the calling thread the one its events signal. NULL when no
+ * screen manager runs, or it refused, or there is no memory. */
 screen_t *screen_open(const char *title);
+
+/* screen_open() with a size of its own, `width` by `height` pixels (both 0:
+ * the display's), from SCREEN_MIN_SIZE to SCREEN_MAX_WIDTH by
+ * SCREEN_MAX_HEIGHT. */
+screen_t *screen_open_size(const char *title, unsigned width, unsigned height);
+
+/* Give the screen a new size (both 0: the display's): new pixels, black,
+ * which the program draws again; the old ones are freed. 0, or -1 with the
+ * screen as it was: a size out of range, no memory, or the manager ended. */
+int screen_resize(screen_t *s, unsigned width, unsigned height);
 
 /* The signal mask that the screen's events, and the manager's end, set. */
 unsigned screen_signal(const screen_t *s);
