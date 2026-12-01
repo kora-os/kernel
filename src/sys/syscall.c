@@ -18,6 +18,7 @@
 #include "mm/mmu.h"
 #include "sys/machine.h"
 #include "video/console_fb.h"
+#include "video/display.h"
 
 // lseek whence values; must match user/libk/koraos.h.
 #define SEEK_SET 0
@@ -807,6 +808,16 @@ void syscall_handle(struct trapframe *tf) {
             ret = -1;
         }
         break;
+    case SYS_display_edid: {
+        // The monitor's EDID, read at boot: up to a1 bytes copied, its length.
+        size_t size = a1 < DISPLAY_EDID_MAX ? (size_t)a1 : DISPLAY_EDID_MAX;
+        if (size != 0 && !uptr_ok(a0, size)) {
+            ret = -1;
+        } else {
+            ret = (long)display_edid((uint8_t *)a0, size);
+        }
+        break;
+    }
     default:
         ret = -1;
         break;

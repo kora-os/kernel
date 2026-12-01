@@ -98,8 +98,8 @@ From the spec's §17, with the PRs of phases 0 and 1:
 | 1b | OS commands and OS mode; the shell replaced | 1c, 1d |
 | 2 | Classic BASIC | 2a, 2b, 2c |
 | 3 | BBC BASIC | 3a to 3e (done) |
-| 4 | Machine access: PEEK/POKE, indirection, `SYS`, GPIO | 4a to 4e |
-| 5 | Graphics and sound on a canvas screen | later |
+| 4 | Machine access: PEEK/POKE, indirection, `SYS`, GPIO | 4a to 4e (done) |
+| 5 | The display's resolution; graphics and sound on a canvas screen | 5a to 5j |
 | 6 | Full-screen editor, help, F-key configuration, startup file | later |
 | 7 | Job objects, `jobs`, `fg`, background output above the prompt | later |
 | 8 | BASIC transpiler, F1 help panel, extras | later |
@@ -523,7 +523,7 @@ test on hardware; 4b to 4d merge on green CI.
   Tests: `koracli_memory.py` (unix port, BBC part); the smoke step writes
   machine code with `!` into DIM's bytes, runs it with USR, reads a string
   back and sees a fault and a refused address.
-- [ ] **4e. GPIO.** (#140) One layer in Python over `peek32`/`poke32`, the Pi 3's
+- [x] **4e. GPIO.** (#140) One layer in Python over `peek32`/`poke32`, the Pi 3's
   and Pi 4's pull registers apart: `pin(17, OUT)`, `pin(17, 1)`,
   `pin(4)`, `pin(4, IN, UP)`; in both BASICs `PIN 17 OUT`, `PIN 17 = 1`,
   `PIN(4)`. "No GPIO" on virt. QEMU raspi3b reads an output back; an LED
@@ -535,17 +535,80 @@ test on hardware; 4b to 4d merge on green CI.
   without a pull means none; a level set before `OUT` holds from the
   start; BASIC drives high on any value but 0. `PIN` is a keyword, its
   pin read below the comparisons (`PIN 17 = 1`). Not there: alternative
-  functions, edge events, PWM. PHASE 4 DONE once the Pi test passes.
+  functions, edge events, PWM. PHASE 4 DONE (tested on a Pi 3 and a Pi 4).
   Tests: `koracli_gpio.py` (unix port: the registers written on a Pi 3
   and a Pi 4, refused pins, no GPIO, both BASICs); `gpioprobe.py` (smoke,
   on raspi3b and raspi4b an output read back, the pins beside it kept,
   pulls, refused pins; NoGPIO on virt) and `PIN` at KoraCLI's prompt in
   both BASICs; on a Pi, an LED and a button.
 
+Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
+§10). Decisions:
+
+- **The display first.** It boots at the monitor's resolution, or at what
+  `config.txt` asks for, set by hand on the card. Each screen then has a
+  size of its own, Amiga style, scaled by the screen manager to the
+  display (aspect kept, centred, black bands; whole factors for small
+  canvases). The display itself never changes mode while running, so no
+  screen is told to resize.
+- **The canvas** is a screen of its mode's size, 8-bit palette indexes in
+  MicroPython's `framebuf`. Its palette starts as VGA's 256 colours (mode
+  13h) and is redefined with `set_palette(i, r, g, b)`. Pixels are square,
+  and the canvas stays open between runs.
+- **Classic BASIC's graphics are GW-BASIC's** (`PSET`, `LINE`, `CIRCLE`,
+  `PAINT`, `DRAW` strings) with `PALETTE i, r, g, b`; BBC BASIC's are
+  BASIC V's, its colours redefined with `COLOUR l, r, g, b` and `VDU 19`.
+- **Sound is samples from the start:** a software synthesizer mixes its
+  voices and feeds the outputs, the jack first, HDMI later, the same mix to
+  both.
+- **Merging:** 5a and the sound steps (5g to 5j) stop for a test on a Pi;
+  5b to 5f merge on green CI.
+
+- [ ] **5a. The display's size and the monitor's EDID.** (#141) The kernel
+  asks the firmware for the display's size before allocating the
+  framebuffer, which follows `config.txt` (`framebuffer_width` and
+  `framebuffer_height`, `hdmi_group` and `hdmi_mode`) or the monitor's
+  mode, instead of a fixed 1024x768. It reads the EDID at boot, and
+  `display_edid` (syscall 72) gives it to programs; `user/libscreen/edid.c`
+  decodes it (the base block's timings and name; CTA-861's video codes,
+  HDMI and audio), and the `display` tool shows the size, the monitor and
+  its modes. QEMU stays at 1024x768 with no EDID.
+  Tests: `display_test.c` (host: the size chosen, the EDID's length and
+  copy), `edid_test.c` (user tests: a monitor's and a television's EDID
+  built in the test, broken ones, the tool's output); the smoke test's
+  boot lines and `display`. On a Pi: the native size, then
+  `framebuffer_width` and `framebuffer_height` in `config.txt`, and
+  `display` with a monitor and a television.
+- [ ] **5b. Screens of their own size.** `screen_open` takes a size; the
+  manager scales the front screen to the display and maps the mouse back
+  to its pixels; KoraCLI resizes its own screen (`display 1280x720`).
+- [ ] **5c. The palette surface.** `framebuf` in both ports; a C module
+  turns its 8-bit indexes into a screen's pixels through the palette (VGA's
+  by default, `set_palette`), and fills (flood fill).
+- [ ] **5d. The canvas from Python:** `mode()`, `cls()`, `colour()`,
+  `plot()`, `line()`, `circle()`, `fill()`, `text()`, `point()`,
+  `set_palette()`; keys and ESC through the canvas while it is in front;
+  screendumps in the smoke test.
+- [ ] **5e. Classic BASIC's graphics:** `SCREEN`, `PSET`/`PRESET`, `LINE`,
+  `CIRCLE`, `PAINT`, `POINT`, `COLOR`, `DRAW "..."`, `PALETTE`.
+- [ ] **5f. BBC BASIC's graphics:** `MODE`, `GCOL`, `CLG`, `MOVE`, `DRAW`,
+  `PLOT`, `POINT`, `CIRCLE`, `ELLIPSE`, `RECTANGLE`, `FILL`, `LINE`,
+  `ORIGIN`, `COLOUR l, r, g, b`, `VDU 19` and `VDU 5`, in 1280x1024
+  graphics units from the bottom left.
+- [ ] **5g. A sound device.** Circle's PWM sound on the audio jack, with its
+  DMA (more of Circle vendored: ask first); a syscall writes samples.
+- [ ] **5h. The synthesizer and `sound()` in Python:** a few voices mixed in
+  C, square waves and noise, a queue so that a sound does not wait.
+- [ ] **5i. `SOUND` in both BASICs:** BBC BASIC's four channels, Classic
+  BASIC's `SOUND` and `BEEP`.
+- [ ] **5j. HDMI sound,** fed the same mix as the jack.
+
+Not in phase 5: `ENVELOPE`, `PLAY`, sound on virt (virtio-sound),
+changing the monitor's mode while running, the graphics layer over the
+console (§10.2).
+
 Later phases, in a line each, to be split into PRs when they come up:
 
-- **5. Graphics and sound.** The native drawing module, the canvas screen,
-  the BASIC keywords and Python functions.
 - **6. Editing and help.** The full-screen editor (needs a packet to read a
   screen row back), the default editor style confirmed, `HELP`, `help()` and
   `?` from one source, F-key configuration, the startup file.

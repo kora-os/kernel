@@ -391,6 +391,13 @@ The graphics surface becomes a layer of KoraCLI's own screen, composited with th
 - The text layer needs a transparent background, at least for cells with the default background.
 - Which layer is on top is to be decided (text over graphics is the BBC feel).
 
+### 10.3 The display's resolution (decided)
+*Decided 2026-11-30.* The display boots at the monitor's own resolution, or at the size `config.txt` asks the firmware for (`framebuffer_width` and `framebuffer_height`, `hdmi_group` and `hdmi_mode`), set by hand on the card; KoraOS has no command for it. The monitor's EDID lists the modes it takes (`display`).
+
+Each screen then has a size of its own, as an Amiga's screens had their own modes: a KoraCLI at 1024x768, another at the display's size, a canvas at 320x200. The screen manager scales the front screen to the display, its aspect kept, centred with black bands, whole factors for small canvases so their pixels stay square and sharp. The display itself never changes mode while running, so Meta+M stays instant and no program is told to resize but by its own request.
+
+Rejected: switching the whole display to the front screen's size on each Meta+M. The firmware would scale for free, but it blurs pixel art, may blank the screen, and resizes QEMU's window each time.
+
 ---
 
 ## 11. Editing

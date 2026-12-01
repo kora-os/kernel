@@ -119,3 +119,45 @@ uint32_t mailbox_board_revision(void) {
     uint32_t v[1];
     return property_get(0x00010002, 1, v) ? v[0] : 0;
 }
+
+bool mailbox_display_size(uint32_t *width, uint32_t *height) {
+    uint32_t v[2];
+    if (!property_get(0x00040003, 2, v)) {  // "get physical (display) width/height"
+        return false;
+    }
+    *width = v[0];
+    *height = v[1];
+    return true;
+}
+
+bool mailbox_edid_block(uint32_t block, uint8_t out[128]) {
+    volatile uint32_t *msg = coherent_page(COHERENT_SLOT_KORA_PROPERTY);
+    unsigned i = 0;
+    msg[i++] = 0;  // total size, below
+    msg[i++] = MAILBOX_REQUEST;
+    msg[i++] = 0x00030020;  // get EDID block
+    msg[i++] = 8 + 128;     // value buffer: block number, status, the block
+    msg[i++] = 4;           // the request: the block number
+    msg[i++] = block;
+    msg[i++] = 1;  // status: stays non-zero unless the firmware fills it in
+    for (unsigned w = 0; w < 32; w++) {
+        msg[i++] = 0;
+    }
+    msg[i++] = 0;  // end tag
+    msg[0] = i * 4;
+    // A tag the firmware does not know may come back marked answered with
+    // no value (QEMU's do): the length must cover the block.
+    if (!mailbox_call(MAILBOX_CHANNEL_PROPERTY, msg) || msg[1] != MAILBOX_RESPONSE_OK ||
+        !(msg[4] & 0x80000000u) || (msg[4] & 0x7FFFFFFFu) < 8 + 128 || msg[5] != block ||
+        msg[6] != 0) {
+        return false;
+    }
+    for (unsigned w = 0; w < 32; w++) {
+        uint32_t v = msg[7 + w];
+        out[4 * w] = (uint8_t)v;
+        out[4 * w + 1] = (uint8_t)(v >> 8);
+        out[4 * w + 2] = (uint8_t)(v >> 16);
+        out[4 * w + 3] = (uint8_t)(v >> 24);
+    }
+    return true;
+}

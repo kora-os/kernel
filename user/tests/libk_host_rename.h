@@ -63,6 +63,7 @@
 #define conlog libk_conlog
 #define fault_handler libk_fault_handler
 #define machine_info libk_machine_info
+#define display_edid libk_display_edid
 #define wait libk_wait
 
 #endif // LIBK_HOST_RENAME_H

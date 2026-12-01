@@ -244,3 +244,7 @@ int fault_handler(fault_fn fn) {
 int machine_info(struct machine_info *out) {
     return (int)CALL(SYS_MACHINE_INFO, out, 0, 0, 0);
 }
+
+long display_edid(void *buf, size_t size) {
+    return CALL(SYS_DISPLAY_EDID, buf, size, 0, 0);
+}

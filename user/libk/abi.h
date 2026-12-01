@@ -77,3 +77,4 @@
 /* Machine access. */
 #define SYS_FAULT_HANDLER 70
 #define SYS_MACHINE_INFO  71
+#define SYS_DISPLAY_EDID  72

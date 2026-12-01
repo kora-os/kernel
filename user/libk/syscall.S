@@ -70,6 +70,7 @@ SYSCALL gettid, SYS_GETTID
 SYSCALL conlog, SYS_CONLOG
 SYSCALL fault_handler, SYS_FAULT_HANDLER
 SYSCALL machine_info, SYS_MACHINE_INFO
+SYSCALL display_edid, SYS_DISPLAY_EDID
 
 // exit(), rename() and the program entry point come from the libc (user/libc).
 

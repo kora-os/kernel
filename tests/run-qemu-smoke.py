@@ -1135,6 +1135,20 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(PROMPT)
     yield "gpio: pins from Python, read back on a Pi, none on virt", gpio
 
+    def display():
+        # The display tool (KoraCLI 5a): the framebuffer's size; QEMU gives
+        # no EDID, so no monitor and no modes.
+        q.send("display\r")
+        q.expect(rb"^display: 1024x768, 32 bits a pixel\r?$")
+        q.expect(rb"^monitor: no EDID \(QEMU, virt, or no monitor at boot\)\r?$")
+        q.expect(rb"\] exited with 0")
+        q.expect(PROMPT)
+        q.send("display edid\r")
+        q.expect(rb"^display: no EDID \(QEMU, virt, or no monitor at boot\)\r?$")
+        q.expect(rb"\] exited with 1")
+        q.expect(PROMPT)
+    yield "display: the display's size, no EDID under QEMU", display
+
     def screen_manager_claims():
         # inputprobe: what a screen manager takes from the kernel. A signal at
         # any process's end, the input queue and the screen, each claimed,
@@ -2491,6 +2505,11 @@ def main():
             q.expect(rb"kernel: failed to load /bin/init")
             print("ok   - configured invalid disk fails without ramdisk fallback")
             return
+        # QEMU's display is the default size (the firmware's on a Pi), and
+        # it has no EDID to give.
+        q.expect(rb"^video: display 1024x768 \(the default\)")
+        q.expect(rb"^video: no EDID from the monitor")
+        print("ok   - display: 1024x768 under QEMU, no EDID")
         if args.keyboard and args.machine == "virt":
             q.expect(rb"\[virtio-input\] keyboard ready")
         if args.mouse and args.machine == "virt":

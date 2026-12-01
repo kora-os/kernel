@@ -72,6 +72,7 @@
 // Machine access (KoraCLI phase 4): faults a program catches, the memory map.
 #define SYS_fault_handler 70
 #define SYS_machine_info 71
+#define SYS_display_edid 72
 
 // Dispatch a syscall described by a trap frame from EL0. The return value is
 // written back into the frame's x0.

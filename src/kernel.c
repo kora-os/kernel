@@ -26,6 +26,7 @@
 #include "tty.h"
 #include "utils.h"
 #include "video/console_fb.h"
+#include "video/display.h"
 
 void putc(void *p, char c) {
   if (c == '\n') {
@@ -132,8 +133,28 @@ void kernel_main(uintptr_t dtb) {
 
   // Persist the screen console for the lifetime of the kernel and make it the
   // active screen, so printf output and the write/fb_info syscalls reach it.
+  // The display's size: on a Pi the firmware's (config.txt's
+  // framebuffer_width and framebuffer_height, or the monitor's mode), else
+  // 1024x768, which is also tried if the firmware's cannot be had.
   static fb_console_t fb_console;
-  if (!fb_console_init(&fb_console, 1024, 768, 32)) {
+  uint32_t display_width, display_height;
+  bool firmware_size = display_boot_size(&display_width, &display_height);
+  printf("video: display %ux%u (%s)\n", display_width, display_height,
+         firmware_size ? "the firmware's" : "the default");
+  bool fb_ok = fb_console_init(&fb_console, display_width, display_height, 32);
+  if (!fb_ok && firmware_size) {
+    printf("video: no %ux%u framebuffer, trying %ux%u\n", display_width, display_height,
+           DISPLAY_DEFAULT_WIDTH, DISPLAY_DEFAULT_HEIGHT);
+    fb_ok = fb_console_init(&fb_console, DISPLAY_DEFAULT_WIDTH, DISPLAY_DEFAULT_HEIGHT, 32);
+  }
+  display_read_edid();
+  size_t edid_bytes = display_edid(NULL, 0);
+  if (edid_bytes != 0) {
+    printf("video: the monitor's EDID, %u bytes\n", (unsigned)edid_bytes);
+  } else {
+    printf("video: no EDID from the monitor\n");
+  }
+  if (!fb_ok) {
     printf("video: framebuffer init failed (no HDMI output)\n");
   } else {
     printf("video: framebuffer %ux%ux%u pitch %u at 0x%lx\n", fb_console.fb.width,
