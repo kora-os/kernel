@@ -37,3 +37,13 @@ bool mailbox_arm_memory(uint32_t *base, uint32_t *size);
 
 // The board revision code (its RAM size among other things), or 0.
 uint32_t mailbox_board_revision(void);
+
+// The display's size as the firmware sets it up before a framebuffer is asked
+// for: config.txt's framebuffer_width and framebuffer_height, else the mode
+// it drives the monitor in (hdmi_group and hdmi_mode, else the monitor's
+// preferred one). False if the firmware did not answer.
+bool mailbox_display_size(uint32_t *width, uint32_t *height);
+
+// Block `block` of the monitor's EDID (128 bytes, 0 the base block) into
+// out[]: false without a monitor, or a block past its last.
+bool mailbox_edid_block(uint32_t block, uint8_t out[128]);

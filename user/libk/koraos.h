@@ -515,6 +515,12 @@ struct machine_info {
 };
 int machine_info(struct machine_info *out);
 
+/* The monitor's EDID as the firmware read it at boot (the base block and up
+ * to three extensions, 128 bytes each): up to `size` bytes copied into
+ * `buf`. Returns its whole length, 0 without one (QEMU, virt, no monitor),
+ * or -1 for a bad pointer. <libscreen/edid.h> decodes it. */
+long display_edid(void *buf, size_t size);
+
 /* One task (a thread of a program), as task_info() reports it (`ps`). */
 #define TASK_NAME_MAX 16
 enum { TASK_RUNNING = 0, TASK_READY, TASK_SLEEPING, TASK_ZOMBIE };

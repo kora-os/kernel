@@ -112,6 +112,12 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   and Pi 4's pulls apart; `kora.pin`), BASIC's `PIN` through
   `basic.Runtime.pin`; tested by `tests/micropython/koracli_gpio.py` and
   `tests/user/gpioprobe.py`.
+- The display's size is the firmware's on a Pi (`src/video/display.c`:
+  `config.txt`'s `framebuffer_width`/`framebuffer_height`, else the
+  monitor's mode; 1024x768 under QEMU and on virt, or without an answer).
+  The kernel keeps the monitor's EDID (`display_edid`, syscall 72);
+  `user/libscreen/edid.c` decodes it and the `display` tool shows it
+  (`user/tests/edid_test.c`).
 - Keyboards post key events, and mice (USB through Circle, VirtIO mouse and
   tablet, the debug console's `mouse`) mouse events, to the input event queue
   (`src/input`, `include/input/input.h`); only input that is bytes already

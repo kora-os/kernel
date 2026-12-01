@@ -86,6 +86,7 @@ run_test typing src/input/typing.c src/lib/string.c
 run_test input_tty src/input/input_tty.c
 run_test hid_keyboard src/input/hid_keyboard.c
 TEST_FLAGS=(-DKORAOS_HOST_TEST)
+run_test display src/video/display.c
 run_test kmalloc src/mm/kmalloc.c src/mm/kmalloc_stress.c src/arch/spinlock.c
 TEST_FLAGS=(-DKORAOS_HOST_TEST -pthread)
 run_test spinlock src/arch/spinlock.c

@@ -39,6 +39,7 @@ Current suites:
 | `blkdev_test.c` | `src/fs/blkdev.c`: bare FAT32 and mixed MBR discovery, hidden FAT32 types, invalid/range/overlap tables, partition-relative bounded read/write/flush, read-only and unsupported I/O, registry capacity |
 | `fault_test.c` | `src/proc/fault.c`: the kind of a program's fault from its syndrome (a read, a write, FnV with no address, alignment of a load, a store, the PC and the SP, an instruction abort, UDF, a trapped system register, BRK, anything else) and the names a report gives them |
 | `machine_test.c` | `src/sys/machine.c`, what `machine_info` reports: Pi boards from their revision codes (and the generic name for the rest), the Pi 3's map, the Pi 4's with 8 GB, 1 GB and RAM unknown, virt's with and without RAM below the kernel's code, up to 4 GB |
+| `display_test.c` | `src/video/display.c`: the display's size from the firmware's answer (its size, 1024x768 for none, 0x0 or a size outside 320x200 to 4096x2160), the EDID's length from its base block (extensions counted, capped at 512, not EDID's header), and the copy `display_edid` (syscall 72) gives |
 | `placement_test.c` | `src/proc/placement.c`: least-loaded core with ties to the lowest, offline cores skipped, even spreading, pinned requests honoured or refused (offline or nonexistent core) |
 | `spinlock_test.c` | `src/arch/spinlock.c`: one thread per simulated core; lock/trylock/irqsave bookkeeping, panics on recursive locking and foreign unlock (in forked children), and a contended counter with no lost updates or overlapping critical sections. Runs twice: on arm64 hosts the real `LDAXR`/`STXR` code, and the compiler-atomic fallback (`SPINLOCK_PORTABLE`) |
 | `kmalloc_test.c` | `src/mm/kmalloc.c`, `src/mm/kmalloc_stress.c`: alignment, zeroing, cache-line separation, block reuse, slab release, page runs, over-aligned blocks, exhaustion, invalid and double frees, balanced IRQ masking, seeded stress |
@@ -198,6 +199,10 @@ high and low and read back, an input again, pin 4's pulls (read back on
 the Pi 4), pins 14, 15 and 28 refused writing nothing; on virt `NoGPIO`.
 Run on a Pi, it is part of the hardware test. In KoraCLI, the smoke test
 drives pin 17 with `PIN` in both BASICs (`No GPIO` on virt).
+The boot lines include the kernel's `video: display 1024x768 (the default)`
+and `video: no EDID from the monitor` (QEMU has neither a monitor nor the
+firmware's answer), and the `display` step runs the tool: the size, no
+EDID, and `display edid` ending with 1.
 
 ## User program tests (`user/tests/`)
 
@@ -231,6 +236,7 @@ header in step with `user/libk/syscall.S`.
 | `demos_test.c` | The demos, with the test standing in for a framebuffer (host memory), the clock (`uptime_us`, which `koraos.h` leaves to the test under `LIBK_HOST_TEST`), threads (run to completion when created) and child programs (recorded). `gfxdemo`: gradient and colour fills inside the picture's width, no framebuffer. `termdemo`: its escape sequence stream is byte for byte the one of the original `write()`-per-piece version, in a few dozen writes. `jobdemo`: the result line (cores, times, two decimals of speedup, "1 core"), one job then one per core, bands adding up, the picture on its own pixels, copied by a stand-in screen manager at the damage, inside its width, Enter arriving as the manager's message and replied, the screen closed at Enter; `gfxdemo` ending when the manager has ended, with no request sent to it; a job that cannot start, usage. `pindemo`: rounds and flags of each worker, one line per worker in one write, a worker on the wrong core or killed, a worker that cannot start, the defaults on four and two cores, bad specs, worker mode |
 | `condemo_test.c` | `condemo` with the console library built as user programs build it (the libc's headers). As a console handler: the program spawned in the background with condemo's stdin and its port for stdout and stderr, write packets answered with their length and drawn (a newline starts a line), reads refused, every packet replied and the port deleted, a program that cannot start. The two-window demo: its report line, the left console's blue screen, DEC box, 16 colours, attributes and cursor where it reported it, the right console filling its window and clipped at it, frames, and no pixel drawn anywhere else; no framebuffer, a 16-bit one, a screen too small |
 | `cp_test.c` | The actual `cp`, on file streams: short reads and writes, an existing destination refused and left untouched, a refused write leaving a partial destination, a failing sync, missing and directory sources, usage; both files closed and one sync on every path |
+| `edid_test.c` | The EDID decoder (`user/libscreen/edid.c`) and the actual `display` tool, over EDIDs built in the test: a 1920x1200 monitor (established, standard and detailed timings, its name and size, a mode given twice kept once and preferred), an HDMI television (CTA-861 video codes, native among them, an unknown one skipped, HDMI's vendor block, audio, detailed timings in the extension, 1080i), a bad extension skipped, bytes past the announced extensions ignored, a bad base block, too short, EDID 1.2's square aspect; the tool's size, monitor and modes, no EDID, one that does not decode, `display edid`'s hex, usage |
 
 ## Console fd check
 

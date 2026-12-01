@@ -977,14 +977,50 @@ exception, MicroPython's own REPL takes over (Ctrl+D ends it).
 
 ## Graphics and sound
 
-*Planned (phase 5).*
+*In progress (phase 5): the display's size works (step 5a); the rest is
+planned.*
+
+### The display
+
+*Works (step 5a).*
+
+On a Pi the display starts at the monitor's own resolution, its pixels
+drawn one for one, so a 1920x1080 monitor gives KoraCLI 240 columns and
+135 rows in the built-in 8x8 font (`font` picks a larger one). The
+`display` command, in OS mode or with `!`, shows the size, the monitor and
+the modes it takes:
+
+```
+$ display
+display: 1920x1080, 32 bits a pixel
+monitor: SAM TV, EDID 1.3, HDMI with audio
+modes:
+  3840x2160 60 Hz
+  1920x1080 60 Hz (preferred)
+  1280x720 60 Hz
+  ...
+```
+
+To start at another size, set it in `config.txt` on the card's boot
+partition: `framebuffer_width=1024` and `framebuffer_height=768` give
+1024x768, scaled by the Pi to the monitor (the developer guide's "The
+display's size" has the details). QEMU always shows 1024x768, with no
+monitor to describe.
+
+*Planned (step 5b):* each screen at a size of its own, scaled to the
+display, KoraCLI's included (`display 1280x720`).
+
+### Drawing and sound
+
+*Planned (steps 5c to 5j).*
 
 The same graphics and sound functions exist in both languages: `CLS`,
 `MODE`, `PLOT`, `DRAW`, `CIRCLE`, `SOUND` and the rest in BASIC, spelled as
-each dialect spells them, and `cls()`, `mode()`, `plot()` in Python.
-Drawing happens on a screen of its own, which comes to the front while a
-program draws; KoraCLI's own screen comes back when the program ends, or
-with Meta+M.
+each dialect spells them (Classic BASIC GW-BASIC's `PSET`, `LINE`,
+`CIRCLE`, `PAINT` and `DRAW`; BBC BASIC its own), and `cls()`, `mode()`,
+`plot()` in Python. Drawing happens on a screen of its own, which comes to
+the front while a program draws; KoraCLI's own screen comes back when the
+program ends, or with Meta+M.
 
 ## Startup and configuration
 

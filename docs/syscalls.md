@@ -79,6 +79,7 @@ kernel dispatches them in [`src/sys/syscall.c`](../src/sys/syscall.c).
 | 69 | `conlog` | `long conlog(const char *text, size_t length)` | bytes copied to the serial line, `0` with the debug console's conlog off |
 | 70 | `fault_handler` | `int fault_handler(fault_fn fn)` | `0` |
 | 71 | `machine_info` | `int machine_info(struct machine_info *out)` | `0`, or `-1` bad pointer |
+| 72 | `display_edid` | `long display_edid(void *buf, size_t size)` | the EDID's length (`0`: none), or `-1` bad pointer |
 
 ## Notes per call
 
@@ -490,6 +491,22 @@ struct machine_info {      /* 200 bytes */
     struct machine_region regions[MACHINE_REGIONS_MAX];
 };
 ```
+
+### The display
+
+The framebuffer's size (`fb_info`) is chosen at boot: on a Pi the
+firmware's, which follows `config.txt` or the monitor's mode, else
+1024x768 (`src/video/display.c`; the developer guide's "The display's
+size"). The firmware also reads the monitor's EDID, which the kernel keeps
+as it was read at boot:
+
+- **`display_edid`** copies up to `size` bytes of it into `buf` (the base
+  block and up to three extensions, 128 bytes each, at most 512) and
+  returns its whole length, so `display_edid(NULL, 0)` asks for the length
+  alone. `0` means no EDID: QEMU, virt, or no monitor at boot. The bytes
+  are the monitor's, unchecked but for the base block's header; a
+  program decodes them with `user/libscreen/edid.c` (`edid_decode`), as
+  the `display` tool does.
 
 ## Structs and constants
 
