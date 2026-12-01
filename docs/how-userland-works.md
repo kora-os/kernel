@@ -145,8 +145,8 @@ everywhere. The mappings distinguish code, ordinary RAM, coherent RAM and device
 On virt, RAM starts at `0x40000000`; the DTB supplies its size and device
 locations. Code mappings cover the aligned kernel text range, while other RAM
 holds loaded EL0 programs. Coherent DMA/framebuffer blocks are Normal
-non-cacheable memory. The allocator still uses up to 16 MiB after the image,
-clamped to RAM and excluding DTB/reserved regions. These platform differences
+non-cacheable memory. The allocator's pool takes at most half the RAM after
+the image (up to 128 MB), excluding DTB/reserved regions. These platform differences
 preserve the same flat, open memory model and process ABI.
 
 The only hardware-enforced protections are:
