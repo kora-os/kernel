@@ -100,7 +100,7 @@ alias. Target selection and installation no longer need environment variables.
 
 - [Developer guide](docs/developer-guide.md): toolchain, targets, QEMU and hardware.
 - [Filesystem](docs/filesystem.md): shared userfs producer, FAT32 and block backends.
-- [Userland model](docs/how-userland-works.md): ELF loading, allocation and processes.
+- [Userland model](docs/how-userland-works.md): ELF loading, allocation, the memory map and processes.
 - [System calls](docs/syscalls.md): syscall ABI.
 - [Writing programs](docs/writing-userland-programs.md): adding userland programs.
 - [KoraCLI](docs/koracli.md): user reference for the shell, KoraCLI (written ahead of it; each section says what works).

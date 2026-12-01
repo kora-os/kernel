@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="640" viewBox="0 0 680 640" role="img">
+<title>KoraOS memory map on a 1 GB Pi 3</title>
+<desc>Physical RAM from address 0 down: the firmware page, kernel code, kernel data and BSS, the 128 MB frame pool, an optional ramdisk, unused RAM, GPU memory and peripherals. The frame pool is expanded on the right: the kernel heap, kernel stacks, and per program an image, stacks, page runs and screen pixels, then free pages.</desc>
+<style>
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; dominant-baseline: central; text-anchor: middle; }
+.th { font-size: 14px; font-weight: 500; }
+.ts { font-size: 12px; }
+.gray rect { fill: #F1EFE8; stroke: #888780; } .gray .th { fill: #2C2C2A; } .gray .ts { fill: #5F5E5A; }
+.purple rect { fill: #EEEDFE; stroke: #534AB7; } .purple .th { fill: #3C3489; } .purple .ts { fill: #534AB7; }
+.teal rect { fill: #E1F5EE; stroke: #0F6E56; } .teal .th { fill: #085041; } .teal .ts { fill: #0F6E56; }
+.plain { fill: #2C2C2A; } .plain-s { fill: #5F5E5A; }
+.outline { fill: none; stroke: #0F6E56; }
+.free { fill: none; stroke: #888780; }
+.leader { stroke: #888780; stroke-dasharray: 3 3; }
+@media (prefers-color-scheme: dark) {
+  .gray rect { fill: #444441; stroke: #B4B2A9; } .gray .th { fill: #F1EFE8; } .gray .ts { fill: #D3D1C7; }
+  .purple rect { fill: #3C3489; stroke: #AFA9EC; } .purple .th { fill: #EEEDFE; } .purple .ts { fill: #CECBF6; }
+  .teal rect { fill: #085041; stroke: #5DCAA5; } .teal .th { fill: #E1F5EE; } .teal .ts { fill: #9FE1CB; }
+  .plain { fill: #F1EFE8; } .plain-s { fill: #D3D1C7; }
+  .outline { stroke: #5DCAA5; }
+  .free, .leader { stroke: #B4B2A9; }
+}
+</style>
+<g class="gray"><rect x="40" y="40" width="220" height="40" rx="4" stroke-width="0.5"/><text class="th" x="150" y="54">Firmware page</text><text class="ts" x="150" y="70">0x0, read-only</text></g>
+<g class="purple"><rect x="40" y="84" width="220" height="56" rx="4" stroke-width="0.5"/><text class="th" x="150" y="102">Kernel code</text><text class="ts" x="150" y="122">0x80000, read-only, 3.5 MB</text></g>
+<g class="purple"><rect x="40" y="144" width="220" height="56" rx="4" stroke-width="0.5"/><text class="th" x="150" y="162">Kernel data and BSS</text><text class="ts" x="150" y="182">0x400000, fixed, 6.3 MB</text></g>
+<g class="teal"><rect x="40" y="204" width="220" height="200" rx="4" stroke-width="1"/><text class="th" x="150" y="286">Frame pool</text><text class="ts" x="150" y="306">0xA48000, 128 MB</text><text class="ts" x="150" y="324">all dynamic memory</text></g>
+<g class="gray"><rect x="40" y="408" width="220" height="44" rx="4" stroke-width="0.5"/><text class="th" x="150" y="422">Ramdisk (optional)</text><text class="ts" x="150" y="440">right after the pool</text></g>
+<g class="gray"><rect x="40" y="456" width="220" height="60" rx="4" stroke-width="0.5" stroke-dasharray="4 3"/><text class="th" x="150" y="476">Unused RAM</text><text class="ts" x="150" y="496">about 820 MB</text></g>
+<g class="gray"><rect x="40" y="520" width="220" height="44" rx="4" stroke-width="0.5"/><text class="th" x="150" y="534">GPU memory</text><text class="ts" x="150" y="552">the framebuffer is here</text></g>
+<g class="gray"><rect x="40" y="568" width="220" height="36" rx="4" stroke-width="0.5"/><text class="th" x="150" y="586">Peripherals 0x3F000000</text></g>
+<line class="leader" x1="260" y1="204" x2="320" y2="40" stroke-width="0.5"/>
+<line class="leader" x1="260" y1="404" x2="320" y2="600" stroke-width="0.5"/>
+<rect class="outline" x="320" y="40" width="320" height="560" rx="16" stroke-width="0.5" stroke-dasharray="5 4"/>
+<text class="th plain" x="480" y="62">Inside the frame pool</text>
+<text class="ts plain-s" x="480" y="80">32767 pages of 4 KB, one bit each</text>
+<g class="purple"><rect x="340" y="96" width="280" height="44" rx="6" stroke-width="0.5"/><text class="th" x="480" y="110">Kernel heap</text><text class="ts" x="480" y="128">kmalloc, Circle's USB, DMA</text></g>
+<g class="purple"><rect x="340" y="148" width="280" height="44" rx="6" stroke-width="0.5"/><text class="th" x="480" y="162">Kernel stacks</text><text class="ts" x="480" y="180">16 KB per thread</text></g>
+<rect class="outline" x="340" y="200" width="280" height="292" rx="8" stroke-width="0.5"/>
+<text class="th plain" x="480" y="218">One program</text>
+<g class="teal"><rect x="356" y="234" width="248" height="44" rx="6" stroke-width="0.5"/><text class="th" x="480" y="248">Image</text><text class="ts" x="480" y="266">code, data and BSS together</text></g>
+<g class="teal"><rect x="356" y="286" width="248" height="44" rx="6" stroke-width="0.5"/><text class="th" x="480" y="300">Main stack</text><text class="ts" x="480" y="318">4 KB, link-time up to 1 MB</text></g>
+<g class="teal"><rect x="356" y="338" width="248" height="44" rx="6" stroke-width="0.5"/><text class="th" x="480" y="352">Thread stacks</text><text class="ts" x="480" y="370">16 KB each</text></g>
+<g class="teal"><rect x="356" y="390" width="248" height="44" rx="6" stroke-width="0.5"/><text class="th" x="480" y="404">Page runs (alloc_pages)</text><text class="ts" x="480" y="422">malloc pools, Python heap</text></g>
+<g class="teal"><rect x="356" y="442" width="248" height="44" rx="6" stroke-width="0.5"/><text class="th" x="480" y="456">Screen pixels</text><text class="ts" x="480" y="474">about 8 MB at 1080p</text></g>
+<g class="teal"><rect x="340" y="504" width="280" height="36" rx="6" stroke-width="0.5"/><text class="th" x="480" y="522">Other programs, same shape</text></g>
+<rect class="free" x="340" y="552" width="280" height="36" rx="6" stroke-width="0.5" stroke-dasharray="4 3"/>
+<text class="th plain" x="480" y="570">Free pages</text>
+</svg>

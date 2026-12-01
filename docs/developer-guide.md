@@ -204,7 +204,7 @@ See `tests/README.md` for what each covers and how to add tests.
 ## Further Documentation
 
 - [filesystem.md](filesystem.md) – FAT32 volumes, reads/writes, the ramdisk and disposable write testing.
-- [how-userland-works.md](how-userland-works.md) – what happens when a program is loaded, where it lives in memory, how processes coexist, and the (deliberate) lack of memory protection.
+- [how-userland-works.md](how-userland-works.md) – what happens when a program is loaded, where it lives in memory, the memory map (with a drawing), how processes coexist, and the (deliberate) lack of memory protection.
 - [syscalls.md](syscalls.md) – the full system-call ABI.
 - [writing-userland-programs.md](writing-userland-programs.md) – how to write, build, and run a userland program (no compiler or libc on the device yet).
 

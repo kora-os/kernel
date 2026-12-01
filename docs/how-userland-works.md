@@ -73,6 +73,68 @@ program holds three kinds of memory, all from the same pool:
 When a program is reaped, all of them are returned to the pool, including page
 runs the program never freed.
 
+## The memory map
+
+![The memory map of a 1 GB Pi 3: the kernel, the frame pool and what it holds, and the RAM after it](images/memory-map.svg)
+
+The map above is a 1 GB Pi 3, not to scale. From address 0:
+
+| Range | What | Size |
+|-------|------|------|
+| `0x0` | The firmware's page: the ARM stub, the secondary cores' spin table, the device tree's address. Read-only, so writes through `NULL` fault | 4 KB |
+| `0x80000` to `0x400000` | Kernel code: the kernel, Circle and their constants, read-only and executable. The end is rounded up to 2 MB, the MMU's block size | 3.5 MB |
+| `0x400000` to `0xA48000` | Kernel data and BSS: the pool's bitmap, the page tables, the 2 MB coherent area for the mailbox and DMA, the 64 KB boot stack. Fixed when the kernel is linked | 6.3 MB |
+| `0xA48000` up | The frame pool (`src/mm/frame_alloc.c`): every page anything allocates while running | 128 MB |
+| after the pool | The ramdisk, when the kernel is built with `--ramdisk SIZE` | `SIZE` |
+| up to the GPU's share | Unused | about 820 MB |
+| the GPU's share | The firmware's memory (`gpu_mem`), the framebuffer included, which the kernel maps non-cacheable | 64 MB by default |
+| `0x3F000000` | Peripherals (MMIO) | 16 MB |
+
+### What the pool holds
+
+The pool is the only memory handed out at run time: pages of 4 KB, one bit
+each, taken first-fit as contiguous runs. It holds:
+
+- **the kernel heap** (`kmalloc`), which the kernel and Circle's USB stack
+  allocate from, and the DMA buffers (`dma_alloc`);
+- **a 16 KB kernel stack** for every thread;
+- **each program's memory** (the table in the previous section): its image,
+  its stacks, its page runs from `alloc_pages`, where the libc's `malloc`
+  pools and MicroPython's heap live, and its screen's pixels. A screen is the
+  display's size, so about 8 MB at 1920x1080. The framebuffer the monitor
+  shows is not in the pool: the firmware allocates it in the GPU's share.
+
+### How much one program can have
+
+Everything above shares the pool, so no program can have more than 128 MB,
+and in practice it has what the others leave: after boot, with KoraCLI on a
+1920x1080 display, about 29000 of the 32767 pages are free. One allocation
+also needs one contiguous run, because there is no paging to join scattered
+pages: as programs come and go, the largest free run can be smaller than the
+free total. A `malloc` above 256 KB gets a run of its own; smaller ones come
+from 64 KB pools. A stack is at most 1 MB (`-Wl,-z,stack-size=N` for the
+main thread, `thread_create_stack` for the others).
+
+### The RAM the pool does not use
+
+The pool has a fixed size, so the RAM after it (and after the ramdisk) is
+unused: about 820 MB on a 1 GB Pi 3, and on a Pi 4 also everything above
+1 GB. Only the ramdisk can use it. The pool's bitmap is a static array, 4 KB
+for 128 MB, so covering all the RAM would be cheap (32 KB a GB); what a
+larger pool needs is a rule for sharing the RAM with the ramdisk.
+
+### On a Pi 4 and on virt
+
+- **Pi 4:** the same layout. Its coherent area is 4 MB (Circle's xHCI driver
+  needs it), so the pool starts at `0xC49000`. Its peripherals are at
+  `0xFE000000`, mapped from `0xFC000000` with the PCIe bridge; the RAM above
+  1 GB, up to there, is only for the ramdisk.
+- **virt:** RAM starts at `0x40000000` and the kernel at `0x40080000`; the
+  device tree gives the RAM's size and the devices. The framebuffer (ramfb,
+  4 MB) is in the kernel's BSS, and the pool takes at most half the RAM after
+  the kernel, so in QEMU's default 256 MB it is about 120 MB and the ramdisk
+  still fits after it.
+
 ## Several programs at once
 
 A program is a **process** (`struct process` in
