@@ -22,6 +22,8 @@
 #define MICROPY_HELPER_REPL (1)
 #define MICROPY_REPL_AUTO_INDENT (1)
 #define MICROPY_REPL_EMACS_KEYS (1)
+// framebuf and the `_canvas` module (canvas.c here), with no screen.
+#define MICROPY_PY_FRAMEBUF (1)
 
 // What the unix port itself needs to run a script (as the minimal variant).
 #define MICROPY_ENABLE_EXTERNAL_IMPORT (1)

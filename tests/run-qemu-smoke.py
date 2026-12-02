@@ -2169,6 +2169,51 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(PROMPT)
     yield "display WxH: the shell's screen at its own size, scaled to the display", screen_sizes
 
+    def canvas():
+        # The palette surface (KoraCLI 5c): canvasprobe.py draws 320x200
+        # colour indexes with framebuf and shows them through VGA's palette
+        # on a screen of their own, which the manager scales 3 times between
+        # black bands (at 32,84, as screen_sizes found). Meta+M back to
+        # KoraCLI and Ctrl+C end the probe's wait.
+        def case(text):
+            m = q.expect(LINE + rb"canvasprobe: (?:(" + text + rb")|FAILED ([^\r\n]*))\r?\n",
+                         timeout=60)
+            if m.group(2) is not None:
+                raise Failure("canvasprobe: %s" % m.group(2).decode(errors="replace"))
+
+        q.send("micropython sys:tests/canvasprobe.py\r")
+        case(rb"drawn 320x200")
+        case(rb"shown on a screen of its own, waiting for a break")
+        time.sleep(0.3)
+        shot = q.screendump("canvas")
+
+        def at(x, y):
+            # The middle of the canvas pixel x, y on the display.
+            return pixel(shot, 32 + 3 * x + 1, 84 + 3 * y + 1)
+
+        for (x, y), want, what in (((5, 5), (0, 0, 170), "VGA's blue all over"),
+                                   ((80, 60), (170, 0, 0), "the box filled red"),
+                                   ((20, 20), (255, 255, 255), "the box's corner"),
+                                   ((139, 99), (255, 255, 255), "the box's far corner"),
+                                   ((240, 60), (0x12, 0x80, 0xFE), "colour 40 redefined")):
+            if not near(at(x, y), want):
+                raise Failure("canvas: %s: %d,%d is %s, not %s" % (what, x, y, at(x, y), want))
+        for x, y in ((10, 400), (1013, 400), (500, 80), (500, 690)):
+            if pixel(shot, x, y) != (0, 0, 0):
+                raise Failure("canvas: %d,%d is on a band but %s" % (x, y, pixel(shot, x, y)))
+        yellow = sum(1 for y in range(150, 158) for x in range(20, 52)
+                     if near(at(x, y), (255, 255, 85)))
+        if yellow < 40:
+            raise Failure("canvas: the text has %d yellow pixels" % yellow)
+        q.key("meta_l-m")
+        q.expect(SHELL_FRONT)
+        q.key("ctrl-c")
+        case(rb"resized to 160x100, shown, closed")
+        case(rb"all passed")
+        q.expect(rb"\] exited with 0")
+        q.expect(PROMPT)
+    yield "canvas: framebuf's indexes through VGA's palette, on a screen of their own", canvas
+
     if keyboard:
         gap = 0.1 if keyboard == "USB" else 0.02
 

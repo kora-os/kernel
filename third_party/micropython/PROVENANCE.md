@@ -29,6 +29,10 @@ Upstream files, unchanged:
   include, `extmod/extmod.mk` and `extmod/extmod.cmake`,
   `shared/libc/abort_.c` and `printf.c`, `shared/timeutils/`, and
   `lib/oofatfs/ff.h` and `ffconf.h`.
+- `extmod/font_petme128_8x8.h`, the 8x8 font `framebuf`'s `text()` draws
+  with, added on 2026-12-02 for KoraCLI's canvas (step 5c), when the ports
+  enabled `framebuf` (`extmod/modframebuf.c` was here already, compiled
+  empty). It came from the same tarball, checked against the sha256 above.
 - `LICENSE`.
 
 The list is what the unix port's build, with KoraOS's variant, actually

@@ -120,7 +120,10 @@ A program runs in EL0 with a deliberately small runtime:
   screen, in your screen's pixels however it is scaled (its nearest edge
   over a band), with the buttons held and the wheel's turn. If the manager ends, `screen_gone(s)` says so
   (the same signal wakes you): close the screen and stop. `screen_close`, or
-  the program's end, closes it. [`user/gfxdemo.c`](../user/gfxdemo.c) is the smallest example. A
+  the program's end, closes it. [`user/gfxdemo.c`](../user/gfxdemo.c) is the smallest example.
+  For pictures of 8-bit colour indexes, [`user/libscreen/palette.h`](../user/libscreen/palette.h)
+  has VGA's palette, `palette_render` (indexes through a palette into the
+  screen's pixels) and `palette_flood` (flood fill), with no system calls. A
   program that drives the display and the keyboard itself (`fb_claim`,
   `input_claim`) first borrows them from the manager with `screens_borrow()`,
   and gives them back with `screens_return()` or by ending.

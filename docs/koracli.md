@@ -977,8 +977,9 @@ exception, MicroPython's own REPL takes over (Ctrl+D ends it).
 
 ## Graphics and sound
 
-*In progress (phase 5): the display's size (step 5a) and screens of their
-own size (5b) work; the rest is planned.*
+*In progress (phase 5): the display's size (step 5a), screens of their own
+size (5b) and the palette surface the canvas will draw on (5c) work; the
+rest is planned.*
 
 ### The display
 
@@ -1032,9 +1033,49 @@ width at the next prompt. `display WxH` works on any console on a screen
 a size with `screen_open_size` and `screen_resize` (libscreen), and the
 mouse's position comes in the screen's own pixels.
 
+### The palette surface
+
+*Works (step 5c), in Python, a step below the canvas: `mode()`, `plot()`
+and the other drawing functions come with step 5d, and BASIC's words after
+them.*
+
+The canvas is a picture of colour indexes, one byte a pixel, shown through
+a palette of 256 colours, as a PC's VGA in mode 13h. The palette starts as
+VGA's (the 16 EGA colours, 16 greys, 216 hues and shades), and any colour
+can be redefined; what is drawn in it changes colour when the palette is
+shown again. MicroPython's `framebuf` draws the indexes (points, lines,
+rectangles, ellipses, polygons, 8x8 text, scrolling, blits), and the
+`_canvas` module shows them, sets the palette and flood fills, which
+`framebuf` cannot:
+
+```python
+import framebuf, _canvas
+s = _canvas.Surface(320, 200)        # all colour 0, black
+fb = framebuf.FrameBuffer(s.buffer, s.width, s.height, framebuf.GS8)
+fb.fill(1)                           # VGA's blue
+fb.rect(20, 20, 120, 80, 15)         # a white box
+s.flood(80, 60, 4)                   # filled red: (21, 21, 118, 78) changed
+s.palette(14, 255, 128, 0)           # colour 14 orange instead of yellow
+fb.text("KORA", 20, 150, 14)
+s.open("canvas")                     # a screen of its own, in front
+s.show()
+```
+
+`s.flood(x, y, colour)` fills the area of the start's colour, as BBC
+BASIC's `FILL` does; `s.flood(x, y, colour, border)` fills everything up to
+the border's colour, as GW-BASIC's `PAINT` does (what is already the fill's
+colour stops it too). Each returns the rectangle it changed, or `None`.
+`s.show(x, y, w, h)` shows a rectangle only, and `s.resize(w, h)` gives the
+surface and its screen a new size (new indexes: a new `framebuf` for
+them). A surface's size is from 8x8 to 4096x2160, as a screen's.
+
+The screen is in front from `open()`: Meta+M goes back to KoraCLI, and
+Ctrl+C there stops the program. Keys and the mouse on the canvas come with
+step 5d.
+
 ### Drawing and sound
 
-*Planned (steps 5c to 5j).*
+*Planned (steps 5d to 5j).*
 
 The same graphics and sound functions exist in both languages: `CLS`,
 `MODE`, `PLOT`, `DRAW`, `CIRCLE`, `SOUND` and the rest in BASIC, spelled as
