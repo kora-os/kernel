@@ -343,6 +343,19 @@ def drop_line(ed):
             pass
 
 
+def follow_width(ed, state):
+    """The console's width again, after a command: `display WxH` or a
+    font may have changed it. The editor and BASIC wrap at it."""
+    size = kora.size()
+    if not size or size[0] == state["width"]:
+        return
+    width = size[0]
+    state["width"] = width
+    ed.width = max(width, 8)
+    for b in state["basics"].values():
+        b.out.width = max(width, 8)
+
+
 def main():
     size = kora.size()
     width = size[0] if size else 80
@@ -384,6 +397,10 @@ def main():
                         print("KeyboardInterrupt")
                     except KeyboardInterrupt:
                         pass
+                try:
+                    follow_width(ed, state)
+                except KeyboardInterrupt:
+                    pass
     finally:
         kora.mode(kora.COOKED)
         kora.bar(kora.TOP, None)

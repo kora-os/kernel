@@ -184,6 +184,8 @@ Put them under `[pi3]` or `[pi4]` for one board only, or under `[all]`. An answe
 
 The firmware also reads the monitor's EDID, what it says about itself, which the kernel keeps (`display_edid`, syscall 72). `display` shows the display's size, the monitor (its maker, name and size, HDMI and audio) and the modes it lists, the preferred one marked; `display edid` prints the EDID in hex, for a bug report. QEMU gives none.
 
+The display's size never changes while KoraOS runs. A screen can still have a size of its own (`display 1280x720` for the console it runs in, `screen_open_size` and `screen_resize` for a program): the screen manager scales it to the display, its aspect kept and centred between black bands, by a whole factor when it fits twice or more. `display full` makes the console's screen as large as the display again.
+
 ## Tests
 
 Pure-logic kernel code has host-side unit tests that run on your machine under AddressSanitizer/UndefinedBehaviorSanitizer, with no QEMU or hardware:

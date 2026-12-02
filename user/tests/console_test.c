@@ -2,8 +2,9 @@
 //
 // Host test of a console on a screen (user/libscreen/console.c) on the fake
 // kernel: its programs' packets (writes shown, reads held until a line is
-// ready and answered in order, modes, fonts), readers that end, Ctrl+C, the
-// scrollback keys, and the rows it reports changed to the screen manager. The
+// ready and answered in order, modes, fonts, the screen's size), readers
+// that end, Ctrl+C, the scrollback keys, and the rows it reports changed to
+// the screen manager. The
 // screen and the manager are played here.
 
 #include "test.h"
@@ -45,6 +46,9 @@ static int answer_count;
 // Damage reported to the manager.
 static int damage_y, damage_height, damages;
 static struct screen_request *manager_request;
+// Resizes asked of the manager (SCREEN_RESIZE), and whether it refuses them.
+static int resizes, refuse_resize;
+static struct screen_request last_resize;
 static int ended[100], watched[100];
 static int sig_next = PORT_BIT;
 // What the console copied to the serial line (conlog).
@@ -96,18 +100,32 @@ static long kernel(long number, long a0, long a1, long a2, long a3) {
         }
         answered[answer_count++] = (struct con_packet *)a0;
         return 0;
-    case SYS_PORT_PUT: {  // screen_damage to the manager
+    case SYS_PORT_PUT: {  // screen_damage and screen_resize to the manager
         CHECK(a0 == MANAGER_PORT, "requests go to the manager");
         manager_request = (struct screen_request *)a1;
-        CHECK(manager_request->op == SCREEN_DAMAGE && manager_request->screen == &shared,
-              "the console reports damage on its screen");
+        CHECK(manager_request->screen == &shared, "the console's requests are on its screen");
+        if (manager_request->op == SCREEN_RESIZE) {
+            last_resize = *manager_request;
+            resizes++;
+            manager_request->result = refuse_resize ? -1 : 0;
+            return 0;
+        }
+        CHECK(manager_request->op == SCREEN_DAMAGE, "the console reports damage");
         damage_y = manager_request->y;
         damage_height = manager_request->height;
-        CHECK(manager_request->x == 0 && manager_request->width == WIDTH, "whole rows");
+        CHECK(manager_request->x == 0 && manager_request->width == (int)handle.width,
+              "whole rows");
         manager_request->result = 0;
         damages++;
         return 0;
     }
+    case SYS_ALLOC_PAGES:
+        return (long)calloc((size_t)a0, 4096);
+    case SYS_FREE_PAGES:
+        if ((void *)a0 != pixels) {  // the first pixels are this test's own
+            free((void *)a0);
+        }
+        return 0;
     case SYS_PORT_WAIT: {
         struct port_message *out = (struct port_message *)a1;
         *out = (struct port_message){manager_request, PORT_REPLY, 1};
@@ -650,6 +668,72 @@ static void test_fonts(void) {
           "NULL: back to the built-in font, 40x12");
 }
 
+// CON_SIZE: the screen's size asked, then changed through the manager; the
+// grid laid out again in it, its text kept.
+static void test_sizes(void) {
+    struct con_size size = {0, 0, 0, 0};
+    struct con_packet ask = {CON_SIZE, -9, &size, sizeof size};
+    put(&ask, 50);
+    resizes = 0;
+    service(SIG_MASK(PORT_BIT));
+    CHECK(ask.result == 0 && resizes == 0 && size.width == WIDTH && size.height == HEIGHT &&
+              size.cols == 40 && size.rows == 12,
+          "0x0 asks: 320x96, 40x12 characters, and changes nothing");
+
+    console_write(c, "\nkeep", 5);
+    size = (struct con_size){160, 48, 0, 0};
+    struct con_packet smaller = {CON_SIZE, -9, &size, sizeof size};
+    put(&smaller, 50);
+    damages = 0;
+    service(SIG_MASK(PORT_BIT));
+    CHECK(smaller.result == 0 && resizes == 1 && last_resize.width == 160 &&
+              last_resize.height == 48 && last_resize.pitch == 160 * 4 &&
+              last_resize.pixels != NULL && last_resize.pixels != pixels,
+          "160x48: the manager gets new pixels of that size");
+    CHECK(handle.width == 160 && handle.height == 48 && handle.pixels == last_resize.pixels &&
+              size.width == 160 && size.height == 48 && size.cols == 20 && size.rows == 6 &&
+              c->term.cols == 20 && c->term.rows == 6,
+          "the console is 20x6 characters on them (%ux%u)", c->term.cols, c->term.rows);
+    CHECK(damages == 1 && damage_y == 0 && damage_height == 48 &&
+              handle.pixels[159] == TERM_DEFAULT_BG,
+          "drawn again whole, on the new pixels");
+    CHECK(strcmp(row_text(c->term.row), "keep") == 0, "the text stays");
+    console_write(c, "!", 1);
+    CHECK(damages == 2 && damage_height == 8, "and the console goes on drawing there");
+
+    size = (struct con_size){4, 48, 0, 0};
+    struct con_packet narrow = {CON_SIZE, -9, &size, sizeof size};
+    put(&narrow, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(narrow.result == -1 && resizes == 1 && size.width == 160 && size.cols == 20,
+          "too narrow for a character: refused without asking, the size as it is");
+    refuse_resize = 1;
+    size = (struct con_size){200, 80, 0, 0};
+    struct con_packet refused = {CON_SIZE, -9, &size, sizeof size};
+    put(&refused, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(refused.result == -1 && resizes == 2 && handle.width == 160 && c->term.cols == 20 &&
+              size.width == 160,
+          "the manager refuses: the console as it was");
+    refuse_resize = 0;
+    struct con_packet short_packet = {CON_SIZE, -9, &size, 4};
+    put(&short_packet, 50);
+    size = (struct con_size){-1, 48, 0, 0};
+    struct con_packet negative = {CON_SIZE, -9, &size, sizeof size};
+    put(&negative, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(short_packet.result == -1 && negative.result == -1 && resizes == 2,
+          "a short packet, or a size below 0, is refused");
+
+    size = (struct con_size){WIDTH, HEIGHT, 0, 0};
+    struct con_packet back = {CON_SIZE, -9, &size, sizeof size};
+    put(&back, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(back.result == 0 && c->term.cols == 40 && c->term.rows == 12 && handle.width == WIDTH &&
+              strcmp(row_text(c->term.row), "keep!") == 0,
+          "back to 320x96, 40x12, the text still there");
+}
+
 static void test_run(void) {
     int code = 0;
     CHECK(console_run(c, "nosuch", 1, (char *[]){"nosuch", NULL}, CONSOLE_BREAK_KILL, &code) == -1,
@@ -701,6 +785,6 @@ static void test_close(void) {
 }
 
 TEST_MAIN(setup, test_writes, test_reads, test_modes_and_keys, test_events_and_bars, test_fonts,
-          test_run,
+          test_sizes, test_run,
           test_manager_ends,
           test_close)

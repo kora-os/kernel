@@ -977,12 +977,12 @@ exception, MicroPython's own REPL takes over (Ctrl+D ends it).
 
 ## Graphics and sound
 
-*In progress (phase 5): the display's size works (step 5a); the rest is
-planned.*
+*In progress (phase 5): the display's size (step 5a) and screens of their
+own size (5b) work; the rest is planned.*
 
 ### The display
 
-*Works (step 5a).*
+*Works (steps 5a and 5b).*
 
 On a Pi the display starts at the monitor's own resolution, its pixels
 drawn one for one, so a 1920x1080 monitor gives KoraCLI 240 columns and
@@ -993,6 +993,7 @@ the modes it takes:
 ```
 $ display
 display: 1920x1080, 32 bits a pixel
+screen: 1920x1080, this console's, 240x133 characters
 monitor: SAM TV, EDID 1.3, HDMI with audio
 modes:
   3840x2160 60 Hz
@@ -1007,8 +1008,29 @@ partition: `framebuffer_width=1024` and `framebuffer_height=768` give
 display's size" has the details). QEMU always shows 1024x768, with no
 monitor to describe.
 
-*Planned (step 5b):* each screen at a size of its own, scaled to the
-display, KoraCLI's included (`display 1280x720`).
+Each screen has a size of its own, as an Amiga's screens had their own
+modes, and the display never changes mode: the screen manager scales the
+screen in front to it, its aspect kept and centred between black bands.
+When a screen fits two or more times, it is scaled by a whole factor, so
+every pixel is a square block (320x200 on a 1920x1080 display is five
+times over, 1600x1000). `display WxH` gives KoraCLI's screen a size, from
+8x8 to 4096x2160; its text stays, and lines that no longer fit go to the
+scrollback. `display full` makes it as large as the display again.
+
+```
+$ display 1280x720
+screen: 1280x720, this console's, 160x88 characters
+$ display full
+screen: 1920x1080, this console's, 240x133 characters
+```
+
+A larger font and a smaller screen both give larger characters: a 960x540
+screen with the built-in font shows 8x8 characters as 16x16 pixels, sharp,
+where a 16x16 font draws finer ones. The editor and BASIC follow the new
+width at the next prompt. `display WxH` works on any console on a screen
+(`newcon`'s too); it fails on the kernel's own. Programs give their screens
+a size with `screen_open_size` and `screen_resize` (libscreen), and the
+mouse's position comes in the screen's own pixels.
 
 ### Drawing and sound
 

@@ -47,6 +47,14 @@ struct std_handle {
 // libk) to the program that asked instead, until it asks for 0 or ends.
 // `buf` is unused; `result` is 0, or -1 for a handler without the setting.
 #define CON_ESC_BREAK 6
+// The size of the console's screen: `buf` is a struct con_size, `length`
+// its size. With a width and a height, the handler gives its screen that
+// size and lays its text grid out again in it (the text stays, cut or
+// padded), as for a font; with both 0 it changes nothing. Either way it
+// writes back the screen's size now, and its text grid's columns and rows
+// (the bars' rows not counted). `result` is 0, or -1: a size it
+// cannot have, too little memory, or a handler without a screen.
+#define CON_SIZE 7
 
 #define CON_BAR_TOP 0
 #define CON_BAR_BOTTOM 1
@@ -55,6 +63,11 @@ struct con_bar {
     int which;           // CON_BAR_TOP or CON_BAR_BOTTOM
     const char *text;    // UTF-8, `length` bytes; NULL takes the bar away
     unsigned long length;
+};
+
+struct con_size {
+    int width, height;   // the screen's, in pixels: asked for, and answered
+    int cols, rows;      // the text grid's, answered
 };
 
 // In CON_EVENTS mode a read gets whole events, oldest first, as many as fit
@@ -87,6 +100,11 @@ int __con_font(const void *font, unsigned long size);
 // Set or take away a bar (CON_BAR) of the console handler that stdout is: 0,
 // or -1 as for __con_font.
 int __con_bar(int which, const char *text, unsigned long length);
+
+// Resize (CON_SIZE) the screen of the console handler that stdout is to
+// size->width by size->height pixels (both 0: leave it), and put its size,
+// columns and rows in *size: 0, or -1 as for __con_font (*size as it was).
+int __con_size(struct con_size *size);
 
 // Turn ESC as a break (CON_ESC_BREAK) on or off for the console handler that
 // stdin is: 0, or -1 as for __con_mode.

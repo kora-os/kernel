@@ -564,7 +564,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
 - **Merging:** 5a and the sound steps (5g to 5j) stop for a test on a Pi;
   5b to 5f merge on green CI.
 
-- [ ] **5a. The display's size and the monitor's EDID.** (#141) The kernel
+- [x] **5a. The display's size and the monitor's EDID.** (#141) The kernel
   asks the firmware for the display's size before allocating the
   framebuffer, which follows `config.txt` (`framebuffer_width` and
   `framebuffer_height`, `hdmi_group` and `hdmi_mode`) or the monitor's
@@ -581,9 +581,23 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   boot lines and `display`. On a Pi: the native size, then
   `framebuffer_width` and `framebuffer_height` in `config.txt`, and
   `display` with a monitor and a television.
-- [ ] **5b. Screens of their own size.** `screen_open` takes a size; the
-  manager scales the front screen to the display and maps the mouse back
-  to its pixels; KoraCLI resizes its own screen (`display 1280x720`).
+- [ ] **5b. Screens of their own size.** (#142) `screen_open_size` opens
+  a screen of a size of its own (8x8 to 4096x2160) and `screen_resize`
+  changes it (`SCREEN_RESIZE`: new pixels, the old ones freed after the
+  manager's reply). The manager scales the front screen to the display:
+  by the largest whole factor when it fits twice or more, else to fill the
+  display's width or height, its aspect kept, centred between black bands
+  (nearest neighbour); mouse positions come in the screen's pixels, the
+  nearest edge over a band. A console's screen is resized with `CON_SIZE`
+  (libk `console_size`), which also answers the grid's columns and rows;
+  `display WxH` and `display full` send it, and `kora.size()` asks it, so
+  KoraCLI's editor and BASIC follow the width after each command.
+  Tests: `screens_test.c` (scaled screens: whole and fractional factors,
+  larger than the display, bands, damage, resizing, the mouse),
+  `console_test.c` (`CON_SIZE`: asked, changed, refused, the text kept),
+  `stdio_handles_test.c` (the packet), `edid_test.c` (the tool's new
+  arguments); the smoke test's `display 512x384`, `320x200` and `640x480`
+  in screendumps, a refused size and `display full`.
 - [ ] **5c. The palette surface.** `framebuf` in both ports; a C module
   turns its 8-bit indexes into a screen's pixels through the palette (VGA's
   by default, `set_palette`), and fills (flood fill).

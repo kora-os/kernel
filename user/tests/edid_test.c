@@ -312,7 +312,20 @@ static void tool(void) {
     CHECK(strncmp(out, "00 ff ff ff ff ff ff 00 10 ac 34 12 00 00 00 00\n", 48) == 0 &&
               strlen(out) == 8 * 48,
           "eight lines of hex: %s", out);
-    CHECK(run("modes") == 1 && printed("", "usage: display [edid]\n"), "a wrong argument");
+    static const char usage[] = "usage: display [edid | WIDTHxHEIGHT | full]\n";
+    CHECK(run("modes") == 1 && printed("", usage), "a wrong argument");
+    CHECK(run("0x200") == 1 && printed("", usage) && run("320x") == 1 && printed("", usage) &&
+              run("x200") == 1 && printed("", usage) && run("320x200x") == 1 &&
+              printed("", usage),
+          "sizes that are not one");
+    CHECK(run("320x200") == 1 &&
+              printed("", "display: this console has no screen to size (run it on KoraCLI's or "
+                          "newcon's)\n"),
+          "the kernel console has no screen to size");
+    CHECK(run("full") == 1 &&
+              printed("", "display: this console has no screen to size (run it on KoraCLI's or "
+                          "newcon's)\n"),
+          "nor to make full");
 }
 
 TEST_MAIN(decode_monitor, decode_television, broken, tool)

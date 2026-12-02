@@ -24,8 +24,9 @@
  *
  * Its programs may also ask for the key-event mode (CON_EVENTS, each key
  * press as a struct con_key_event), bars above and below the text grid
- * (CON_BAR) and ESC as a break for them (CON_ESC_BREAK), as libk's
- * console_events, console_bar and console_esc_break do.
+ * (CON_BAR), ESC as a break for them (CON_ESC_BREAK) and a size of its own
+ * for the screen (CON_SIZE), as libk's console_events, console_bar,
+ * console_esc_break and console_size do.
  *
  * Ctrl+C calls the break callback (console_on_break): a client kills its
  * foreground program there, or sends it the break. In cooked mode it also
@@ -104,6 +105,15 @@ void console_service(console_t *c, unsigned got);
  * -1 with the console as it was: not a PSF2 font, larger than the screen, or
  * too little memory. */
 int console_set_font(console_t *c, const void *psf, size_t size);
+
+/* Give the console's screen a size of its own, `width` by `height` pixels
+ * (screen_resize), which the screen manager scales to the display, and lay
+ * the console out again in it: the text stays, cut or padded, as for a font.
+ * Its programs ask for it with a CON_SIZE packet (console_size in libk). 0,
+ * or -1 with the console as it was: a size the screen cannot have, too
+ * small for one cell of the font and a row besides the bars, or too little
+ * memory. */
+int console_set_size(console_t *c, unsigned width, unsigned height);
 
 /* Show text of the client's own on the console ('\n' starts a new line). */
 void console_write(console_t *c, const char *text, size_t length);

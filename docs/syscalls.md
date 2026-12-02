@@ -399,8 +399,12 @@ are in [`<_libc/console.h>`](../user/libc/includes/_libc/console.h), which
   `struct con_bar`: top or bottom, and text the handler copies, or NULL to
   take the bar away), for stdout (`console_bar()`); and `CON_ESC_BREAK`
   (`length` 1 or 0), which makes ESC a break signal for the program that
-  sent it instead of a key (`console_esc_break()`). The protocol is in
-  `<_libc/console.h>`.
+  sent it instead of a key (`console_esc_break()`). `CON_SIZE` (`buf` a
+  `struct con_size`), for stdout (`console_size()`, KoraCLI step 5b), gives
+  the console's screen a size of its own in pixels, which the screen
+  manager scales to the display, and lays its grid out again (both 0 only
+  asks); the handler writes back the screen's size and the grid's columns
+  and rows. The protocol is in `<_libc/console.h>`.
 
 ### Machine access (70 and 71)
 
@@ -580,6 +584,14 @@ struct spawn_request {     /* spawn_std()'s one argument */
 #define CON_READ 2
 #define CON_MODE 3         /* length: CON_COOKED (0) or CON_RAW (1) */
 #define CON_FONT 4         /* buf, length: a PSF2 font, or NULL for the built-in one */
+#define CON_BAR 5          /* buf: a struct con_bar */
+#define CON_ESC_BREAK 6    /* length: 1 or 0 */
+#define CON_SIZE 7         /* buf: a struct con_size, written back */
+
+struct con_size {          /* CON_SIZE */
+    int width, height;     /* the screen's pixels: asked for (0, 0: just ask), answered */
+    int cols, rows;        /* the text grid's, answered */
+};
 
 struct con_packet {        /* the libc to a console handler */
     int op;                /* CON_WRITE, CON_READ, CON_MODE or CON_FONT */

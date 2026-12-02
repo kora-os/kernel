@@ -408,6 +408,15 @@ static inline int console_font(const void *psf, unsigned long size) {
 static inline int console_bar(int which, const char *text) {
     return __con_bar(which, text, text != NULL ? strlen(text) : 0);
 }
+/* The size of the screen of stdout's console handler (struct con_size):
+ * with size->width and size->height not 0, it is given that size in pixels
+ * first, and the console's text grid laid out again in it, as for a font
+ * (KoraCLI's `display WxH`); the screen manager scales it to the display.
+ * 0 with the screen's size and the grid's columns and rows in *size, or -1
+ * when stdout is not a handler with a screen, or it cannot have that size. */
+static inline int console_size(struct con_size *size) {
+    return __con_size(size);
+}
 /* In CON_EVENTS mode, wait for key presses and take up to `max` (at least
  * 1) of them, oldest first: how many, 0 at the end of input, or -1 when stdin
  * is not a handler in that mode. Each is a struct con_key_event: the key's

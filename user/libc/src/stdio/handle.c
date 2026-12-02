@@ -130,6 +130,23 @@ int __con_bar(int which, const char *text, unsigned long length) {
     return result == 0 ? 0 : -1;
 }
 
+int __con_size(struct con_size *size) {
+    __stdio_std_init();
+    if (stdout->port == 0) {
+        return -1;
+    }
+    struct con_size asked = {size->width, size->height, 0, 0};
+    fflush(stdout);  // what was written shows before the change
+    __lock(&stdout->lock);
+    long result = transact(stdout, CON_SIZE, &asked, sizeof asked);
+    __unlock(&stdout->lock);
+    if (result != 0) {
+        return -1;
+    }
+    *size = asked;
+    return 0;
+}
+
 int __con_esc_break(int on) {
     __stdio_std_init();
     if (stdin->port == 0) {
