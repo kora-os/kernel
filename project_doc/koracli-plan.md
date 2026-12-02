@@ -581,7 +581,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   boot lines and `display`. On a Pi: the native size, then
   `framebuffer_width` and `framebuffer_height` in `config.txt`, and
   `display` with a monitor and a television.
-- [ ] **5b. Screens of their own size.** (#142) `screen_open_size` opens
+- [x] **5b. Screens of their own size.** (#142) `screen_open_size` opens
   a screen of a size of its own (8x8 to 4096x2160) and `screen_resize`
   changes it (`SCREEN_RESIZE`: new pixels, the old ones freed after the
   manager's reply). The manager scales the front screen to the display:
@@ -598,9 +598,19 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   `stdio_handles_test.c` (the packet), `edid_test.c` (the tool's new
   arguments); the smoke test's `display 512x384`, `320x200` and `640x480`
   in screendumps, a refused size and `display full`.
-- [ ] **5c. The palette surface.** `framebuf` in both ports; a C module
-  turns its 8-bit indexes into a screen's pixels through the palette (VGA's
-  by default, `set_palette`), and fills (flood fill).
+- [ ] **5c. The palette surface.** (#143) `framebuf` in both ports (its
+  8x8 font vendored from the pinned tarball); the `_canvas` module
+  (`user/micropython/modcanvas.c`): `Surface(w, h)`, 8-bit indexes in a
+  bytearray that `framebuf` draws (GS8), a palette that starts as VGA's
+  (`palette(i, r, g, b)`, `vga()`), `flood(x, y, c[, border])` (BBC
+  BASIC's FILL, or GW-BASIC's PAINT with a border), `render` into any
+  32-bit pixels and, on KoraOS, `open`, `show` and `close` on a screen of
+  the surface's size, and `resize`. The pixel loops are C with no system
+  calls (`user/libscreen/palette.c`), built into the unix port too.
+  Tests: `palette_test.c` (user tests: VGA's colours, rendering, flood
+  fills with and without a border, a display-sized comb),
+  `canvas_surface.py` (the unix port), `canvasprobe.py` (smoke: a
+  screendump of a 320x200 surface scaled 3 times, resized and closed).
 - [ ] **5d. The canvas from Python:** `mode()`, `cls()`, `colour()`,
   `plot()`, `line()`, `circle()`, `fill()`, `text()`, `point()`,
   `set_palette()`; keys and ESC through the canvas while it is in front;

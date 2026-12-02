@@ -112,6 +112,12 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   and Pi 4's pulls apart; `kora.pin`), BASIC's `PIN` through
   `basic.Runtime.pin`; tested by `tests/micropython/koracli_gpio.py` and
   `tests/user/gpioprobe.py`.
+  The canvas's palette surface is `_canvas` (`user/micropython/modcanvas.c`)
+  over `user/libscreen/palette.c` (VGA's palette, indexes to pixels, flood
+  fill; `user/tests/palette_test.c`), with MicroPython's `framebuf` drawing
+  the indexes; the unix port has both (`unix/koraos/canvas.c`), without the
+  screen. Tested by `tests/micropython/canvas_surface.py` and
+  `tests/user/canvasprobe.py`.
 - The display's size is the firmware's on a Pi (`src/video/display.c`:
   `config.txt`'s `framebuffer_width`/`framebuffer_height`, else the
   monitor's mode; 1024x768 under QEMU and on virt, or without an answer).

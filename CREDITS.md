@@ -58,8 +58,9 @@ Raspberry Pi 4's xHCI controller, letting a single stack serve both boards.
 - **Author:** Damien P. George and contributors, as the individual files say.
 - **Upstream:** <https://github.com/micropython/micropython>
 - **License:** MIT (`third_party/micropython/LICENSE`).
-- **What we use:** the core (`py/`), the REPL and its line editor, and the
-  unix port as the host interpreter for tests, from release v1.29.0, in
+- **What we use:** the core (`py/`), the REPL and its line editor,
+  `framebuf` and its 8x8 font (KoraCLI's canvas), and the unix port as the
+  host interpreter for tests, from release v1.29.0, in
   `third_party/micropython` (`PROVENANCE.md` there has the exact commit and
   the file list). KoraOS's port of it is our own code, in `user/micropython`.
 

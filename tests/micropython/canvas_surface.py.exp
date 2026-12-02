@@ -1,0 +1,46 @@
+<Surface 16x12> 16 12 192 0
+False False
+[(0, 0, 0), (0, 0, 170), (170, 85, 0), (255, 255, 85), (255, 255, 255), (20, 20, 20), (0, 0, 255), (255, 0, 0), (0, 0, 0)]
+(1, 2, 3) (255, 0, 128)
+(32, 32, 65) (0, 0, 170)
+ValueError 4x4: not from 8x8 to 4096x2160
+ValueError 4097x100: not from 8x8 to 4096x2160
+ValueError 100x2161: not from 8x8 to 4096x2160
+ValueError colour 256: not from 0 to 255
+ValueError colour -1: not from 0 to 255
+ValueError red 256: not from 0 to 255
+TypeError palette(i) or palette(i, r, g, b)
+ValueError colour 300: not from 0 to 255
+ValueError the pixels are smaller than the surface
+(3, 3, 6, 4)
+None
+(0, 0, 16, 12)
+None None None
+b'\x01\x01\x04\x04\x04\x04\x04\x04\x04\x04\x01\x01\x01\x01\x01\x01'
+b'\x01\x01\x04\x02\x02\x02\x02\x02\x02\x04\x01\x01\x01\x01\x01\x01'
+(3, 3, 3, 4)
+(7, 3, 2, 4)
+None None
+(0, 0, 16, 12)
+b'\x02\x02\x04\x02\x02\x02\x02\x02\x02\x04\x02\x02\x02\x02\x02\x02'
+...##...
+..####..
+.##..##.
+.######.
+.##..##.
+.##..##.
+.##..##.
+........
+0x123456 0x0
+b'\x00\x00\x00\x00\x00\x00\x00\x00'
+['0xffffff', '0x0', '0xffffff', '0x0']
+0x123456 0x0
+0x123456 0xffffff
+TypeError a rectangle is x, y, width, height
+ValueError pixels are 32 bits, aligned, a whole row a pitch
+ValueError pixels are 32 bits, aligned, a whole row a pitch
+ValueError the pixels are smaller than the surface
+<Surface 20x10> 200 0 192 False
+ValueError 7x10: not from 8x8 to 4096x2160
+<Surface 20x10>
+done

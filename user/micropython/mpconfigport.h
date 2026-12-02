@@ -3,7 +3,8 @@
 // MicroPython's configuration for KoraOS (project_doc/koracli-plan.md, steps
 // 0a and 0b): the core language, a REPL with MicroPython's own line editor,
 // double floats and math (the libc has musl's libm), a GC heap that grows,
-// KeyboardInterrupt from a break, files, `os`, `time` and the `kora` module.
+// KeyboardInterrupt from a break, files, `os`, `time`, the `kora` module,
+// and `framebuf` with `_canvas` for KoraCLI's canvas (step 5c).
 #pragma once
 
 #include <stdint.h>
@@ -83,6 +84,11 @@ void kora_vm_hook(void);
     }
 #define MICROPY_VM_HOOK_LOOP MICROPY_VM_HOOK_POLL
 #define MICROPY_VM_HOOK_RETURN MICROPY_VM_HOOK_POLL
+
+// framebuf draws KoraCLI's canvas, 8-bit indexes that the `_canvas` module
+// (modcanvas.c) shows on a screen of its own through a palette.
+#define MICROPY_PY_FRAMEBUF (1)
+#define MICROPY_KORA_SCREEN (1)
 
 // The console in raw mode while the line editor runs (mphalport.h).
 #define MICROPY_HAL_HAS_STDIO_MODE_SWITCH (1)
