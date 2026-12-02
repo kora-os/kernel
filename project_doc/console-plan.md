@@ -539,6 +539,15 @@ would write into pages that may belong to another program by then.
   and change it (`SCREEN_RESIZE`): the program allocates the new pixels,
   the manager reads those from its reply on, and only then does the
   program free the old ones.
+- **A screen's keys may go to another screen's program** (`SCREEN_KEYS`,
+  KoraCLI step 5d): the manager delivers them on that screen's port, as
+  if typed on it, while the mouse's events stay the screen's own; with
+  `SCREEN_KEYS_FRONT` a key pressed brings the other screen to front
+  first. A screen closing in front gives the front to the screen its keys
+  went to, and one whose keys went to a screen that closes has them back.
+  KoraCLI's canvas uses it, so the keys typed on the canvas reach
+  KoraCLI's console (ESC, Ctrl+C, the program's reads) and, at the prompt,
+  bring KoraCLI back.
 - **Keys are messages**, `struct screen_events` (up to 32 events) in the
   manager's memory, sent to the screen's own port and replied by the
   program: one out at a time, the rest waiting in the manager (256, then

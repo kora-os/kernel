@@ -412,7 +412,8 @@ static inline int console_bar(int which, const char *text) {
  * with size->width and size->height not 0, it is given that size in pixels
  * first, and the console's text grid laid out again in it, as for a font
  * (KoraCLI's `display WxH`); the screen manager scales it to the display.
- * 0 with the screen's size and the grid's columns and rows in *size, or -1
+ * 0 with the screen's size, the grid's columns and rows and the screen's
+ * id with the screen manager (libscreen's screen_keys) in *size, or -1
  * when stdout is not a handler with a screen, or it cannot have that size. */
 static inline int console_size(struct con_size *size) {
     return __con_size(size);

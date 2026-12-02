@@ -175,7 +175,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(kora_esc_break_obj, kora_esc_break);
 // size(): the console handler's grid (CON_SIZE), else asked in raw mode
 // (CSI 18 t), the mode then put back.
 static mp_obj_t kora_size(void) {
-    struct con_size size = {0, 0, 0, 0};
+    struct con_size size = {0, 0, 0, 0, 0};
     if (console_size(&size) == 0) {
         mp_obj_t grid[2] = {MP_OBJ_NEW_SMALL_INT(size.cols), MP_OBJ_NEW_SMALL_INT(size.rows)};
         return mp_obj_new_tuple(2, grid);
@@ -207,6 +207,17 @@ static mp_obj_t kora_size(void) {
     return mp_obj_new_tuple(2, items);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(kora_size_obj, kora_size);
+
+// console_screen(): the id of the screen of stdout's console handler (its
+// CON_SIZE answer), which the canvas sends its keys to; None without one.
+static mp_obj_t kora_console_screen(void) {
+    struct con_size size = {0, 0, 0, 0, 0};
+    if (console_size(&size) != 0 || size.screen <= 0) {
+        return mp_const_none;
+    }
+    return MP_OBJ_NEW_SMALL_INT(size.screen);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(kora_console_screen_obj, kora_console_screen);
 
 // repl(): MicroPython's own line editor and REPL, KoraCLI's fallback, until
 // Ctrl+D (or sys.exit()).
@@ -745,6 +756,7 @@ static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_bar), MP_ROM_PTR(&kora_bar_obj) },
     { MP_ROM_QSTR(MP_QSTR_esc_break), MP_ROM_PTR(&kora_esc_break_obj) },
     { MP_ROM_QSTR(MP_QSTR_size), MP_ROM_PTR(&kora_size_obj) },
+    { MP_ROM_QSTR(MP_QSTR_console_screen), MP_ROM_PTR(&kora_console_screen_obj) },
     { MP_ROM_QSTR(MP_QSTR_repl), MP_ROM_PTR(&kora_repl_obj) },
     { MP_ROM_QSTR(MP_QSTR_peek), MP_ROM_PTR(&kora_peek_obj) },
     { MP_ROM_QSTR(MP_QSTR_peek16), MP_ROM_PTR(&kora_peek16_obj) },

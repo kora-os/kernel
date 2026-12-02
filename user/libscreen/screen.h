@@ -11,7 +11,8 @@
  * manager copies that rectangle to the display.
  * Only one screen is in front: Meta+M (Command or the Windows key, with M)
  * brings the next one there, and the keys go to the program whose screen is
- * in front, as events (<libk/koraos.h>'s struct input_event).
+ * in front, as events (<libk/koraos.h>'s struct input_event), or to another
+ * screen's program that the screen sends them to (screen_keys).
  *
  * The manager draws the mouse pointer over the front screen, and its
  * program gets the mouse's events too (INPUT_EVENT_MOUSE): x and y are the
@@ -73,6 +74,10 @@ struct screen_events {
 #define SCREEN_LEND 5    /* nothing in: the sender borrows the display and keys */
 #define SCREEN_RETURN 6  /* nothing in: the sender returns them */
 #define SCREEN_RESIZE 7  /* screen, pixels, width, height, pitch in: its new pixels */
+#define SCREEN_KEYS 8    /* screen, id, flags in: where its keys go (screen_keys) */
+
+/* SCREEN_KEYS's flags. */
+#define SCREEN_KEYS_FRONT 1  /* a key pressed brings the other screen to front */
 
 struct screen_request {
     int op;
@@ -81,6 +86,7 @@ struct screen_request {
     int id;
     int pid;             /* SCREEN_OPEN: the manager's, to watch for its end */
     int x, y, width, height;
+    int flags;           /* SCREEN_KEYS */
     unsigned pitch;      /* bytes a row */
     unsigned *pixels;    /* the program's */
     int port;            /* where the screen's events go */
@@ -138,6 +144,18 @@ void screen_damage(screen_t *s, int x, int y, int width, int height);
 
 /* Bring the screen to front. */
 void screen_to_front(screen_t *s);
+
+/* Send the keys typed while the screen is in front to the program of
+ * screen `id` instead, as if typed on that screen (0: to this one's own
+ * program again); the mouse's events stay this screen's. With
+ * SCREEN_KEYS_FRONT in `flags`, a key pressed (not a modifier alone) brings
+ * screen `id` to front first. KoraCLI's canvas sends its keys to KoraCLI's
+ * console this way (ESC, Ctrl+C and the program's reads keep working), and
+ * at the prompt a key brings KoraCLI back. When this screen closes in front,
+ * screen `id` comes to front; when screen `id` closes, the keys are this
+ * screen's again. 0, or -1: no screen `id` is open, it is this one, or the
+ * manager ended. */
+int screen_keys(screen_t *s, int id, int flags);
 
 /* Close the screen (if the manager still runs) and free it: its pixels and
  * the handle. */

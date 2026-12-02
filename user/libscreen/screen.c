@@ -206,6 +206,12 @@ void screen_to_front(screen_t *s) {
     request(s);
 }
 
+int screen_keys(screen_t *s, int id, int flags) {
+    s->request = (struct screen_request){.op = SCREEN_KEYS, .screen = s->screen, .id = id,
+                                         .flags = flags};
+    return request(s);
+}
+
 void screen_close(screen_t *s) {
     /* Once the manager has replied (or ended), it no longer reads the pixels. */
     s->request = (struct screen_request){.op = SCREEN_CLOSE, .screen = s->screen};

@@ -1035,9 +1035,8 @@ mouse's position comes in the screen's own pixels.
 
 ### The palette surface
 
-*Works (step 5c), in Python, a step below the canvas: `mode()`, `plot()`
-and the other drawing functions come with step 5d, and BASIC's words after
-them.*
+*Works (step 5c), in Python, a step below the canvas (next section), which
+draws on it.*
 
 The canvas is a picture of colour indexes, one byte a pixel, shown through
 a palette of 256 colours, as a PC's VGA in mode 13h. The palette starts as
@@ -1069,13 +1068,73 @@ colour stops it too). Each returns the rectangle it changed, or `None`.
 surface and its screen a new size (new indexes: a new `framebuf` for
 them). A surface's size is from 8x8 to 4096x2160, as a screen's.
 
-The screen is in front from `open()`: Meta+M goes back to KoraCLI, and
-Ctrl+C there stops the program. Keys and the mouse on the canvas come with
-step 5d.
+The screen is in front from `open()`. A surface's own screen keeps its
+keys: Meta+M goes back to KoraCLI, and Ctrl+C there stops the program. The
+canvas below sends them to KoraCLI instead.
+
+### The canvas
+
+*Works (step 5d), in Python; Classic BASIC's and BBC BASIC's words for it
+come with steps 5e and 5f.*
+
+The canvas is a screen of its own for graphics, 320x200 by default, scaled
+by the screen manager to the display. It keeps its picture between
+commands. These functions are in KoraCLI's Python namespace (and in the
+`canvas` module, for a script):
+
+| Function | What it does |
+|---|---|
+| `mode()`, `mode(w, h)` | A new canvas, 320x200 or `w` by `h` (8x8 to 4096x2160): cleared, VGA's palette, colour 15 |
+| `cls()` | Clears it to the background colour |
+| `colour(c)`, `colour(background=b)` | The drawing colour (15, white, at first) and the background (0); `colour()` gives the drawing colour; `color` too |
+| `plot(x, y)` | A point |
+| `point(x, y)` | A point's colour, -1 off the canvas |
+| `line(x1, y1, x2, y2)` | A line |
+| `rect(x, y, w, h)` | A rectangle; `fill=True` fills it |
+| `circle(x, y, r)`, `ellipse(x, y, rx, ry)` | Round ones; `fill=True` fills them |
+| `fill(x, y)`, `fill(x, y, border=b)` | Flood fills the area of the start's colour (BBC BASIC's `FILL`), or up to colour `b` (GW-BASIC's `PAINT`) |
+| `text(s, x, y)` | Text in the 8x8 font, (x, y) its top left |
+| `set_palette(i, r, g, b)`, `set_palette()` | Colour `i` redefined, everywhere it is drawn; VGA's palette back |
+| `palette(i)` | Colour `i`, (r, g, b) |
+| `show()`, `autoshow(False)` | Shows what was drawn now; stops it showing by itself |
+| `mouse()` | The mouse on the canvas, (x, y, buttons), or None |
+| `canvas.size()`, `canvas.close()` | Its size, or None; closes it |
+
+(0, 0) is the top left. Each function takes a colour last, for that call
+only (`plot(10, 10, 4)`), from 0 to 255. Drawing before `mode()` opens a
+320x200 canvas.
+
+```python
+mode()
+colour(4)
+circle(160, 100, 40, fill=True)   # a red disc
+line(0, 199, 319, 199, 14)        # a yellow line along the bottom
+text("KORA", 8, 8)
+set_palette(4, 255, 128, 0)       # the disc turns orange
+```
+
+**What shows.** What is drawn shows by itself, at most 50 times a second,
+while the program runs, sleeps or waits for a key. A program that draws a
+whole frame at a time calls `autoshow(False)` and then `show()` after each
+frame.
+
+**The front.** A command that draws brings the canvas to front, and it
+stays there after the command, showing the picture. The next key brings
+KoraCLI back and is typed at the prompt, so `circle(...)` typed at the
+prompt shows its circle until you type again. Meta+M switches between them
+at any time.
+
+**Keys.** Keys typed while the canvas is in front go to KoraCLI. ESC and
+Ctrl+C stop a command, `input()` and BASIC's `GET` and `INKEY$` read them,
+and the canvas stays in front meanwhile (what you type for `input()` shows
+on KoraCLI's screen, behind it). A script run from KoraCLI (`!micropython
+file.py`) that uses the `canvas` module sends its canvas's keys to
+KoraCLI's console too, as if typed there; its canvas closes when the
+script ends, and KoraCLI comes back then.
 
 ### Drawing and sound
 
-*Planned (steps 5d to 5j).*
+*Planned (steps 5e to 5j).*
 
 The same graphics and sound functions exist in both languages: `CLS`,
 `MODE`, `PLOT`, `DRAW`, `CIRCLE`, `SOUND` and the rest in BASIC, spelled as
