@@ -671,17 +671,17 @@ static void test_fonts(void) {
 // CON_SIZE: the screen's size asked, then changed through the manager; the
 // grid laid out again in it, its text kept.
 static void test_sizes(void) {
-    struct con_size size = {0, 0, 0, 0};
+    struct con_size size = {0, 0, 0, 0, 0};
     struct con_packet ask = {CON_SIZE, -9, &size, sizeof size};
     put(&ask, 50);
     resizes = 0;
     service(SIG_MASK(PORT_BIT));
     CHECK(ask.result == 0 && resizes == 0 && size.width == WIDTH && size.height == HEIGHT &&
-              size.cols == 40 && size.rows == 12,
-          "0x0 asks: 320x96, 40x12 characters, and changes nothing");
+              size.cols == 40 && size.rows == 12 && size.screen == 1,
+          "0x0 asks: 320x96, 40x12 characters, screen 1, and changes nothing");
 
     console_write(c, "\nkeep", 5);
-    size = (struct con_size){160, 48, 0, 0};
+    size = (struct con_size){160, 48, 0, 0, 0};
     struct con_packet smaller = {CON_SIZE, -9, &size, sizeof size};
     put(&smaller, 50);
     damages = 0;
@@ -701,14 +701,14 @@ static void test_sizes(void) {
     console_write(c, "!", 1);
     CHECK(damages == 2 && damage_height == 8, "and the console goes on drawing there");
 
-    size = (struct con_size){4, 48, 0, 0};
+    size = (struct con_size){4, 48, 0, 0, 0};
     struct con_packet narrow = {CON_SIZE, -9, &size, sizeof size};
     put(&narrow, 50);
     service(SIG_MASK(PORT_BIT));
     CHECK(narrow.result == -1 && resizes == 1 && size.width == 160 && size.cols == 20,
           "too narrow for a character: refused without asking, the size as it is");
     refuse_resize = 1;
-    size = (struct con_size){200, 80, 0, 0};
+    size = (struct con_size){200, 80, 0, 0, 0};
     struct con_packet refused = {CON_SIZE, -9, &size, sizeof size};
     put(&refused, 50);
     service(SIG_MASK(PORT_BIT));
@@ -718,14 +718,14 @@ static void test_sizes(void) {
     refuse_resize = 0;
     struct con_packet short_packet = {CON_SIZE, -9, &size, 4};
     put(&short_packet, 50);
-    size = (struct con_size){-1, 48, 0, 0};
+    size = (struct con_size){-1, 48, 0, 0, 0};
     struct con_packet negative = {CON_SIZE, -9, &size, sizeof size};
     put(&negative, 50);
     service(SIG_MASK(PORT_BIT));
     CHECK(short_packet.result == -1 && negative.result == -1 && resizes == 2,
           "a short packet, or a size below 0, is refused");
 
-    size = (struct con_size){WIDTH, HEIGHT, 0, 0};
+    size = (struct con_size){WIDTH, HEIGHT, 0, 0, 0};
     struct con_packet back = {CON_SIZE, -9, &size, sizeof size};
     put(&back, 50);
     service(SIG_MASK(PORT_BIT));

@@ -51,8 +51,10 @@ struct std_handle {
 // its size. With a width and a height, the handler gives its screen that
 // size and lays its text grid out again in it (the text stays, cut or
 // padded), as for a font; with both 0 it changes nothing. Either way it
-// writes back the screen's size now, and its text grid's columns and rows
-// (the bars' rows not counted). `result` is 0, or -1: a size it
+// writes back the screen's size now, its text grid's columns and rows
+// (the bars' rows not counted) and the screen's id with the screen manager
+// (libscreen), which other screens may send their keys to (KoraCLI's canvas
+// does: screen_keys). `result` is 0, or -1: a size it
 // cannot have, too little memory, or a handler without a screen.
 #define CON_SIZE 7
 
@@ -68,6 +70,7 @@ struct con_bar {
 struct con_size {
     int width, height;   // the screen's, in pixels: asked for, and answered
     int cols, rows;      // the text grid's, answered
+    int screen;          // the screen's id, answered
 };
 
 // In CON_EVENTS mode a read gets whole events, oldest first, as many as fit

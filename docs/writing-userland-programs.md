@@ -118,7 +118,11 @@ A program runs in EL0 with a deliberately small runtime:
   `sig_wait(screen_signal(s))`. So do the mouse's (`INPUT_EVENT_MOUSE`): the
   manager draws the pointer, and `x` and `y` are its position on your
   screen, in your screen's pixels however it is scaled (its nearest edge
-  over a band), with the buttons held and the wheel's turn. If the manager ends, `screen_gone(s)` says so
+  over a band), with the buttons held and the wheel's turn. `screen_keys(s,
+  id, flags)` sends the keys typed on your screen to another screen's
+  program instead (the mouse stays yours), and with `SCREEN_KEYS_FRONT` a
+  key brings that screen to front: KoraCLI's canvas sends them to KoraCLI's
+  console, whose screen's id `console_size()` answers. If the manager ends, `screen_gone(s)` says so
   (the same signal wakes you): close the screen and stop. `screen_close`, or
   the program's end, closes it. [`user/gfxdemo.c`](../user/gfxdemo.c) is the smallest example.
   For pictures of 8-bit colour indexes, [`user/libscreen/palette.h`](../user/libscreen/palette.h)

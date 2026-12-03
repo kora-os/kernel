@@ -117,7 +117,16 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   fill; `user/tests/palette_test.c`), with MicroPython's `framebuf` drawing
   the indexes; the unix port has both (`unix/koraos/canvas.c`), without the
   screen. Tested by `tests/micropython/canvas_surface.py` and
-  `tests/user/canvasprobe.py`.
+  `tests/user/canvasprobe.py`. The canvas itself is `user/python/canvas.py`
+  (`mode()`, `plot()` and the rest, in KoraCLI's namespace; tested by
+  `tests/micropython/canvas_draw.py` and the smoke step `koracli canvas`):
+  what it draws shows by itself (`_canvas`'s `damage`, and `canvas_poll`
+  from `hal.c`), and its keys go to KoraCLI's console (`screen_keys`, the
+  console's screen id from `CON_SIZE`). The shell calls `canvas.running()`
+  and `canvas.at_prompt()` around each command: at the prompt a key on the
+  canvas brings KoraCLI back. After changing `modcanvas.c`, touch
+  `unix/koraos/canvas.c`, which includes it: the unix port's QSTR scan
+  goes by that file's date.
 - The display's size is the firmware's on a Pi (`src/video/display.c`:
   `config.txt`'s `framebuffer_width`/`framebuffer_height`, else the
   monitor's mode; 1024x768 under QEMU and on virt, or without an answer).

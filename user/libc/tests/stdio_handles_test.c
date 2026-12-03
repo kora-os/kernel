@@ -48,7 +48,7 @@ static unsigned long last_esc;
 // CON_SIZE packets: the size asked for, and the screen's size the handler
 // answers with.
 static unsigned sizes;
-static struct con_size asked_size, screen_size = {640, 480, 0, 0};
+static struct con_size asked_size, screen_size = {640, 480, 0, 0, 0};
 static struct con_key_event ready_events[3];
 static unsigned events_ready;
 static unsigned long events_read_length;
@@ -139,6 +139,7 @@ static long kernel(long number, long a0, long a1, long a2, long a3) {
                 *size = screen_size;
                 size->cols = screen_size.width / 8;
                 size->rows = screen_size.height / 8;
+                size->screen = 3;
                 p->result = mode_result;
             } else if (p->op == CON_FONT) {
                 fonts++;
@@ -431,7 +432,7 @@ static void test_fonts(void) {
 // The size goes to stdout's handler, and its answer comes back.
 static void test_sizes(void) {
     reset();
-    struct con_size size = {320, 200, 0, 0};
+    struct con_size size = {320, 200, 0, 0, 0};
     CHECK(__con_size(&size) == -1 && packets == 0 && size.width == 320,
           "the kernel console has no screen to size");
     reset();
@@ -440,20 +441,20 @@ static void test_sizes(void) {
     set(1, STD_PORT, HANDLER_PORT);
     set(2, STD_CONSOLE, 0);
     sizes = 0;
-    size = (struct con_size){0, 0, 0, 0};
+    size = (struct con_size){0, 0, 0, 0, 0};
     printf("asked");
     CHECK(__con_size(&size) == 0 && sizes == 1 && asked_size.width == 0 &&
               asked_size.height == 0 && size.width == 640 && size.height == 480 &&
-              size.cols == 80 && size.rows == 60,
-          "0x0 asks the screen's size, and the grid's");
+              size.cols == 80 && size.rows == 60 && size.screen == 3,
+          "0x0 asks the screen's size, the grid's and the screen's id");
     CHECK(strcmp(shown_before_font, "asked") == 0, "what was written before is shown first");
-    size = (struct con_size){320, 200, 0, 0};
+    size = (struct con_size){320, 200, 0, 0, 0};
     CHECK(__con_size(&size) == 0 && sizes == 2 && asked_size.width == 320 &&
               asked_size.height == 200 && size.width == 320 && size.height == 200 &&
               size.cols == 40 && size.rows == 25,
           "a size asked for, and the screen's new size back");
     mode_result = -1;
-    size = (struct con_size){1, 1, 0, 0};
+    size = (struct con_size){1, 1, 0, 0, 0};
     CHECK(__con_size(&size) == -1 && size.width == 1 && size.height == 1 && size.cols == 0,
           "refused: the size stays what was asked");
     mode_result = 0;

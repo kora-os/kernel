@@ -598,7 +598,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   `stdio_handles_test.c` (the packet), `edid_test.c` (the tool's new
   arguments); the smoke test's `display 512x384`, `320x200` and `640x480`
   in screendumps, a refused size and `display full`.
-- [ ] **5c. The palette surface.** (#143) `framebuf` in both ports (its
+- [x] **5c. The palette surface.** (#143) `framebuf` in both ports (its
   8x8 font vendored from the pinned tarball); the `_canvas` module
   (`user/micropython/modcanvas.c`): `Surface(w, h)`, 8-bit indexes in a
   bytearray that `framebuf` draws (GS8), a palette that starts as VGA's
@@ -611,10 +611,27 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   fills with and without a border, a display-sized comb),
   `canvas_surface.py` (the unix port), `canvasprobe.py` (smoke: a
   screendump of a 320x200 surface scaled 3 times, resized and closed).
-- [ ] **5d. The canvas from Python:** `mode()`, `cls()`, `colour()`,
-  `plot()`, `line()`, `circle()`, `fill()`, `text()`, `point()`,
-  `set_palette()`; keys and ESC through the canvas while it is in front;
-  screendumps in the smoke test.
+- [ ] **5d. The canvas from Python.** (#144) `mode()`, `cls()`,
+  `colour()`, `plot()`, `line()`, `circle()`, `fill()`, `text()`,
+  `point()`, `set_palette()`; keys and ESC through the canvas while it is
+  in front; screendumps in the smoke test.
+  Built: `user/python/canvas.py` (`sys:python`), in KoraCLI's namespace,
+  with `rect()`, `ellipse()`, `palette()`, `show()`, `autoshow()` and
+  `mouse()` besides; a colour last in each call is for that call only.
+  What is drawn shows by itself at most 50 times a second (`_canvas`'s
+  `damage` and `flush`, and `canvas_poll` from the HAL while Python runs,
+  sleeps or waits). The keys typed on the canvas go to KoraCLI's console
+  (`SCREEN_KEYS` in the screen manager, `screen_keys`; the console's
+  screen id in `CON_SIZE`'s answer, `kora.console_screen()`), the mouse
+  staying the canvas's. A command that draws brings the canvas to front;
+  it stays there after the command until a key, which brings KoraCLI back
+  and is typed at the prompt (`SCREEN_KEYS_FRONT`; spec §10.1 revised).
+  Tests: `screens_test.c` (keys to another screen, a key bringing it to
+  front, closing either), `console_test.c` and `stdio_handles_test.c`
+  (the screen's id), `canvas_draw.py` (unix port: each function, what it
+  marks to show, colours refused); the smoke test's `koracli canvas`
+  (drawn at the prompt in a screendump, in front until a key, `input()`,
+  ESC and Ctrl+C through the canvas).
 - [ ] **5e. Classic BASIC's graphics:** `SCREEN`, `PSET`/`PRESET`, `LINE`,
   `CIRCLE`, `PAINT`, `POINT`, `COLOR`, `DRAW "..."`, `PALETTE`.
 - [ ] **5f. BBC BASIC's graphics:** `MODE`, `GCOL`, `CLG`, `MOVE`, `DRAW`,

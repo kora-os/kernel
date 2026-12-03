@@ -2214,6 +2214,77 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(PROMPT)
     yield "canvas: framebuf's indexes through VGA's palette, on a screen of their own", canvas
 
+    def canvas_koracli():
+        # The canvas from Python (KoraCLI 5d), typed at KoraCLI's prompt in
+        # Python mode. A command that draws brings it to front, and it stays
+        # there after the command (a screendump); the next key brings KoraCLI
+        # back and is typed there. Keys typed on the canvas while a command
+        # runs go to KoraCLI's console, the canvas staying in front: input()
+        # reads them, and ESC and Ctrl+C break the command.
+        # The manager's lines may follow KoraCLI's prompt on the serial line.
+        canvas_front = rb"screens: screen \d+ in front \(canvas\)"
+        koracli_front = rb"screens: screen \d+ in front \(koracli\)"
+        q.key("f3")
+        q.expect(rb"\x1b\[J>>> ")
+        time.sleep(0.2)
+        q.send('mode(); colour(4); circle(160, 100, 40, fill=True); '
+               'line(0, 199, 319, 199, 14); text("KORA", 8, 8, 15)\r')
+        q.expect(rb"screens: screen \d+ open for canvas \(pid \d+\), 320x200")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        shot = q.screendump("koracli-canvas")
+
+        def at(x, y):
+            # The middle of the canvas pixel x, y on the display: 320x200
+            # scaled 3 times between bands, at 32,84.
+            return pixel(shot, 32 + 3 * x + 1, 84 + 3 * y + 1)
+
+        def is_(x, y, want, what):
+            if not near(at(x, y), want):
+                raise Failure("koracli canvas: %s: %d,%d is %s, not %s"
+                              % (what, x, y, at(x, y), want))
+
+        is_(160, 100, (170, 0, 0), "the circle, filled red, in front after the command")
+        is_(5, 100, (0, 0, 0), "the background")
+        is_(0, 199, (255, 255, 85), "the line's start")
+        is_(319, 199, (255, 255, 85), "the line's end")
+        white = sum(1 for y in range(8, 16) for x in range(8, 40)
+                    if near(at(x, y), (255, 255, 255)))
+        if white < 40:
+            raise Failure("koracli canvas: the text has %d white pixels" % white)
+        q.send("print(point(160, 100), point(0, 199), canvas.size())\r")
+        q.expect(koracli_front)  # the first key brought KoraCLI back
+        q.expect(rb"^4 14 \(320, 200\)\r?$")
+        q.expect(rb">>> ")
+
+        q.send('cls(); plot(1, 1, 15); print("typed", input())\r')
+        q.expect(canvas_front)
+        time.sleep(0.3)
+        q.send("hello\r")
+        q.expect(rb"^typed hello\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        shot = q.screendump("koracli-canvas-input")
+        is_(1, 1, (255, 255, 255), "the point, the canvas still in front after input()")
+        is_(160, 100, (0, 0, 0), "cleared")
+
+        for key in ("esc", "ctrl-c"):
+            q.send("any(plot(i % 320, i % 200) for i in range(10 ** 9))\r")
+            q.expect(koracli_front)
+            q.expect(canvas_front)
+            time.sleep(0.5)
+            q.key(key)
+            q.expect(rb"^KeyboardInterrupt\r?$")
+            q.expect(rb">>> ")
+        q.send("canvas.close()\r")
+        q.expect(koracli_front)
+        q.expect(rb"screens: screen \d+ closed \(canvas\), closed by its program")
+        q.expect(rb">>> ")
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+    yield ("koracli canvas: drawn from Python, in front until a key; keys, ESC and Ctrl+C "
+           "through it"), canvas_koracli
+
     if keyboard:
         gap = 0.1 if keyboard == "USB" else 0.02
 

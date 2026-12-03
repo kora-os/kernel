@@ -2,6 +2,8 @@
 //
 // MicroPython's HAL on KoraOS (py/mphal.h): the standard streams, the console's
 // modes, ticks and delays, the break, and how much the GC heap may grow.
+// It also shows what was drawn on the canvas when it is due (canvas_poll,
+// modcanvas.c), while the VM runs, sleeps and waits for input.
 //
 // The break (Ctrl+C, SIG_BREAK) is the program's to handle (main.c allocates
 // it). While Python runs, the VM looks for one at most every 10 ms
@@ -28,6 +30,13 @@
 
 #define BREAK_POLL_US 10000
 
+#if MICROPY_KORA_SCREEN
+void canvas_poll(void);
+#else
+static inline void canvas_poll(void) {
+}
+#endif
+
 static bool break_due(void) {
     return (sig_set(0, SIG_MASK(SIG_BREAK)) & SIG_MASK(SIG_BREAK)) != 0;
 }
@@ -42,6 +51,7 @@ void kora_vm_hook(void) {
     if (break_due()) {
         mp_sched_keyboard_interrupt();
     }
+    canvas_poll();
 }
 
 // Input: stdin's console handler (its port), or a file or the kernel console
@@ -119,6 +129,7 @@ static int input_wait(bool wait) {
         if (!wait) {
             return break_due() ? -1 : -3;
         }
+        canvas_poll();  // what was drawn shows before the wait
         unsigned got = sig_wait(SIG_MASK(in.reply_bit) | SIG_MASK(SIG_BREAK));
         if (got & SIG_MASK(SIG_BREAK)) {
             return -1;
@@ -269,6 +280,7 @@ void mp_hal_delay_ms(mp_uint_t ms) {
             mp_sched_keyboard_interrupt();
         }
         mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_EXCEPTIONS);
+        canvas_poll();
         clock_t now = clock();
         if (now >= end) {
             return;

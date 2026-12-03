@@ -135,7 +135,7 @@ int __con_size(struct con_size *size) {
     if (stdout->port == 0) {
         return -1;
     }
-    struct con_size asked = {size->width, size->height, 0, 0};
+    struct con_size asked = {size->width, size->height, 0, 0, 0};
     fflush(stdout);  // what was written shows before the change
     __lock(&stdout->lock);
     long result = transact(stdout, CON_SIZE, &asked, sizeof asked);

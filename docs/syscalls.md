@@ -403,8 +403,10 @@ are in [`<_libc/console.h>`](../user/libc/includes/_libc/console.h), which
   `struct con_size`), for stdout (`console_size()`, KoraCLI step 5b), gives
   the console's screen a size of its own in pixels, which the screen
   manager scales to the display, and lays its grid out again (both 0 only
-  asks); the handler writes back the screen's size and the grid's columns
-  and rows. The protocol is in `<_libc/console.h>`.
+  asks); the handler writes back the screen's size, the grid's columns
+  and rows, and the screen's id with the screen manager, which KoraCLI's
+  canvas sends its keys to (`screen_keys`, step 5d). The protocol is in
+  `<_libc/console.h>`.
 
 ### Machine access (70 and 71)
 
@@ -591,6 +593,7 @@ struct spawn_request {     /* spawn_std()'s one argument */
 struct con_size {          /* CON_SIZE */
     int width, height;     /* the screen's pixels: asked for (0, 0: just ask), answered */
     int cols, rows;        /* the text grid's, answered */
+    int screen;            /* the screen's id with the screen manager, answered */
 };
 
 struct con_packet {        /* the libc to a console handler */

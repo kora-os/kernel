@@ -22,17 +22,31 @@
 //                                   `pixels`, 32 bits each, 0x00RRGGBB,
 //                                   `pitch` bytes a row
 //   s.resize(width, height)         new indexes, all 0 (a new s.buffer)
+//   s.damage(x, y, w, h)            a rectangle drawn: shown by flush(), or
+//                                   by itself (autoshow)
+//   s.flush()                       what was drawn shown: the rectangle, or
+//                                   None when nothing was
+//   s.autoshow([on])                whether what is drawn shows by itself,
+//                                   at most 50 times a second (on at first)
 //
 // On KoraOS the surface also shows on a screen of its own size, which the
 // screen manager scales to the display (libscreen/screen.h):
 //
 //   s.open([title])                 a screen, in front, black until shown
 //   s.show([x, y, w, h])            a rectangle rendered there and shown
+//   s.front()                       the screen brought to front
+//   s.keys(id[, front])             its keys sent to screen `id`'s program
+//                                   (screen_keys), 0 its own again; with
+//                                   front=True a key brings that one to front
+//   s.mouse()                       the mouse on the screen: (x, y, buttons),
+//                                   or None before it has moved there
 //   s.close()                       the screen closed (also when collected)
 //
-// Keys and the mouse on that screen come with step 5d; until then, Meta+M
-// goes back to KoraCLI.
+// What is drawn shows by itself when the program draws again 20 ms or more
+// after the last time it showed, or while the VM runs or waits (hal.c calls
+// canvas_poll), so a program need not call flush() or show().
 #include <string.h>
+#include <time.h>
 
 #include "py/mperrno.h"
 #include "py/runtime.h"
@@ -46,6 +60,10 @@
 #if MICROPY_KORA_SCREEN
 #include "libscreen/screen.h"
 #endif
+
+// What is drawn shows by itself at most this often (autoshow), in µs: 50
+// times a second.
+#define CANVAS_FRAME_US 20000
 
 // The sizes a surface may have: a screen's (libscreen/screen.h).
 #define CANVAS_MIN_SIZE 8
@@ -62,8 +80,15 @@ typedef struct {
     unsigned width, height;
     mp_obj_t buffer;  // a bytearray of width * height indexes
     uint32_t palette[PALETTE_SIZE];
+    // What was drawn and not shown yet (damage), x1 and y1 past its end.
+    bool dirty;
+    unsigned dirty_x0, dirty_y0, dirty_x1, dirty_y1;
+    bool autoshow;
 #if MICROPY_KORA_SCREEN
     screen_t *screen;
+    clock_t shown_at;
+    bool moused;  // a mouse event has come: mouse_x, mouse_y and buttons are its
+    int mouse_x, mouse_y, buttons;
 #endif
 } canvas_surface_t;
 
@@ -96,8 +121,12 @@ static mp_obj_t surface_make_new(const mp_obj_type_t *type, size_t n_args, size_
     canvas_surface_t *s = mp_obj_malloc_with_finaliser(canvas_surface_t, type);
     s->width = (unsigned)width;
     s->height = (unsigned)height;
+    s->dirty = false;
+    s->autoshow = true;
 #if MICROPY_KORA_SCREEN
     s->screen = NULL;
+    s->shown_at = 0;
+    s->moused = false;
 #endif
     s->buffer = zeros((size_t)width * (size_t)height);
     palette_vga(s->palette);
@@ -254,7 +283,119 @@ static mp_obj_t surface_render(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(surface_render_obj, 3, 7, surface_render);
 
+// Show what was drawn and not shown yet, where there is a screen: whether
+// there was anything, its rectangle in r. Raises nothing (canvas_poll calls
+// it from the VM).
+static bool flush_surface(canvas_surface_t *s, unsigned *r) {
+    if (!s->dirty) {
+        return false;
+    }
+    s->dirty = false;
+    r[0] = s->dirty_x0;
+    r[1] = s->dirty_y0;
+    r[2] = s->dirty_x1 - s->dirty_x0;
+    r[3] = s->dirty_y1 - s->dirty_y0;
 #if MICROPY_KORA_SCREEN
+    if (s->screen != NULL && !screen_gone(s->screen)) {
+        mp_buffer_info_t info;
+        mp_get_buffer(s->buffer, &info, MP_BUFFER_READ);  // a bytearray: never fails
+        palette_render(info.buf, s->width, s->palette, s->screen->pixels, s->screen->pitch,
+                       r[0], r[1], r[2], r[3]);
+        screen_damage(s->screen, (int)r[0], (int)r[1], (int)r[2], (int)r[3]);
+        s->shown_at = clock();
+    }
+#endif
+    return true;
+}
+
+#if MICROPY_KORA_SCREEN
+// Whether it is time to show what was drawn (autoshow).
+static bool due(canvas_surface_t *s) {
+    return s->dirty && s->autoshow && s->screen != NULL &&
+           clock() - s->shown_at >= CANVAS_FRAME_US;
+}
+#endif
+
+static mp_obj_t rect_tuple(const unsigned *r) {
+    mp_obj_t t[4] = {
+        MP_OBJ_NEW_SMALL_INT(r[0]), MP_OBJ_NEW_SMALL_INT(r[1]), MP_OBJ_NEW_SMALL_INT(r[2]),
+        MP_OBJ_NEW_SMALL_INT(r[3]),
+    };
+    return mp_obj_new_tuple(4, t);
+}
+
+// damage(x, y, w, h)
+static mp_obj_t surface_damage(size_t n_args, const mp_obj_t *args) {
+    canvas_surface_t *s = MP_OBJ_TO_PTR(args[0]);
+    unsigned r[4];
+    if (!rect_of(s, n_args - 1, args + 1, r)) {
+        return mp_const_none;
+    }
+    if (!s->dirty) {
+        s->dirty = true;
+        s->dirty_x0 = r[0];
+        s->dirty_y0 = r[1];
+        s->dirty_x1 = r[0] + r[2];
+        s->dirty_y1 = r[1] + r[3];
+    } else {
+        s->dirty_x0 = MIN(s->dirty_x0, r[0]);
+        s->dirty_y0 = MIN(s->dirty_y0, r[1]);
+        s->dirty_x1 = MAX(s->dirty_x1, r[0] + r[2]);
+        s->dirty_y1 = MAX(s->dirty_y1, r[1] + r[3]);
+    }
+#if MICROPY_KORA_SCREEN
+    if (due(s)) {
+        flush_surface(s, r);
+    }
+#endif
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(surface_damage_obj, 5, 5, surface_damage);
+
+static mp_obj_t surface_flush(mp_obj_t self) {
+    unsigned r[4];
+    return flush_surface(MP_OBJ_TO_PTR(self), r) ? rect_tuple(r) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(surface_flush_obj, surface_flush);
+
+// autoshow([on])
+static mp_obj_t surface_autoshow(size_t n_args, const mp_obj_t *args) {
+    canvas_surface_t *s = MP_OBJ_TO_PTR(args[0]);
+    if (n_args == 1) {
+        return mp_obj_new_bool(s->autoshow);
+    }
+    s->autoshow = mp_obj_is_true(args[1]);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(surface_autoshow_obj, 1, 2, surface_autoshow);
+
+#if MICROPY_KORA_SCREEN
+// The surfaces with a screen, for canvas_poll. Not references: a surface
+// collected is closed first (its finaliser), which takes it out.
+#define CANVAS_OPEN_MAX 8
+static canvas_surface_t *open_surfaces[CANVAS_OPEN_MAX];
+
+static void opened(canvas_surface_t *s, bool open) {
+    for (int i = 0; i < CANVAS_OPEN_MAX; i++) {
+        if (open ? open_surfaces[i] == NULL : open_surfaces[i] == s) {
+            open_surfaces[i] = open ? s : NULL;
+            return;
+        }
+    }
+}
+
+// What was drawn on the surfaces with a screen, shown when due: the HAL
+// calls this while the VM runs (every 10 ms), sleeps and waits for input.
+void canvas_poll(void) {
+    unsigned r[4];
+    for (int i = 0; i < CANVAS_OPEN_MAX; i++) {
+        canvas_surface_t *s = open_surfaces[i];
+        if (s != NULL && due(s)) {
+            flush_surface(s, r);
+        }
+    }
+}
+
 static screen_t *screen_of(canvas_surface_t *s) {
     if (s->screen == NULL) {
         mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("the surface has no screen: open() it"));
@@ -277,6 +418,11 @@ static mp_obj_t surface_resize(mp_obj_t self, mp_obj_t width_in, mp_obj_t height
     s->buffer = buffer;
     s->width = (unsigned)width;
     s->height = (unsigned)height;
+    // The new screen's pixels are black, and colour 0 may not be.
+    s->dirty = true;
+    s->dirty_x0 = s->dirty_y0 = 0;
+    s->dirty_x1 = s->width;
+    s->dirty_y1 = s->height;
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(surface_resize_obj, surface_resize);
@@ -293,6 +439,8 @@ static mp_obj_t surface_open(size_t n_args, const mp_obj_t *args) {
     if (s->screen == NULL) {
         mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("no screen: no screen manager, or no memory"));
     }
+    opened(s, true);
+    s->moused = false;
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(surface_open_obj, 1, 2, surface_open);
@@ -309,10 +457,54 @@ static mp_obj_t surface_show(size_t n_args, const mp_obj_t *args) {
         palette_render(indexes_of(s), s->width, s->palette, screen->pixels, screen->pitch, r[0],
                        r[1], r[2], r[3]);
         screen_damage(screen, (int)r[0], (int)r[1], (int)r[2], (int)r[3]);
+        s->shown_at = clock();
+    }
+    if (n_args == 1) {
+        s->dirty = false;  // all of it shown
     }
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(surface_show_obj, 1, 5, surface_show);
+
+static mp_obj_t surface_front(mp_obj_t self) {
+    screen_to_front(screen_of(MP_OBJ_TO_PTR(self)));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(surface_front_obj, surface_front);
+
+// keys(id[, front])
+static mp_obj_t surface_keys(size_t n_args, const mp_obj_t *args) {
+    screen_t *screen = screen_of(MP_OBJ_TO_PTR(args[0]));
+    int flags = n_args > 2 && mp_obj_is_true(args[2]) ? SCREEN_KEYS_FRONT : 0;
+    if (screen_keys(screen, mp_obj_get_int(args[1]), flags) != 0) {
+        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("no such screen, or the manager has ended"));
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(surface_keys_obj, 2, 3, surface_keys);
+
+// mouse(): the events that came, the last one's position and buttons. Keys
+// that came too (none, once they go elsewhere) are dropped.
+static mp_obj_t surface_mouse(mp_obj_t self) {
+    canvas_surface_t *s = MP_OBJ_TO_PTR(self);
+    screen_t *screen = screen_of(s);
+    struct input_event event;
+    while (screen_event(screen, &event)) {
+        if (event.type == INPUT_EVENT_MOUSE) {
+            s->moused = true;
+            s->mouse_x = event.x;
+            s->mouse_y = event.y;
+            s->buttons = event.buttons;
+        }
+    }
+    if (!s->moused) {
+        return mp_const_none;
+    }
+    mp_obj_t t[3] = {MP_OBJ_NEW_SMALL_INT(s->mouse_x), MP_OBJ_NEW_SMALL_INT(s->mouse_y),
+                     MP_OBJ_NEW_SMALL_INT(s->buttons)};
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(surface_mouse_obj, surface_mouse);
 #endif
 
 // close(), and when collected.
@@ -320,6 +512,7 @@ static mp_obj_t surface_close(mp_obj_t self) {
 #if MICROPY_KORA_SCREEN
     canvas_surface_t *s = MP_OBJ_TO_PTR(self);
     if (s->screen != NULL) {
+        opened(s, false);
         screen_close(s->screen);
         s->screen = NULL;
     }
@@ -336,9 +529,15 @@ static const mp_rom_map_elem_t surface_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_flood), MP_ROM_PTR(&surface_flood_obj) },
     { MP_ROM_QSTR(MP_QSTR_render), MP_ROM_PTR(&surface_render_obj) },
     { MP_ROM_QSTR(MP_QSTR_resize), MP_ROM_PTR(&surface_resize_obj) },
+    { MP_ROM_QSTR(MP_QSTR_damage), MP_ROM_PTR(&surface_damage_obj) },
+    { MP_ROM_QSTR(MP_QSTR_flush), MP_ROM_PTR(&surface_flush_obj) },
+    { MP_ROM_QSTR(MP_QSTR_autoshow), MP_ROM_PTR(&surface_autoshow_obj) },
 #if MICROPY_KORA_SCREEN
     { MP_ROM_QSTR(MP_QSTR_open), MP_ROM_PTR(&surface_open_obj) },
     { MP_ROM_QSTR(MP_QSTR_show), MP_ROM_PTR(&surface_show_obj) },
+    { MP_ROM_QSTR(MP_QSTR_front), MP_ROM_PTR(&surface_front_obj) },
+    { MP_ROM_QSTR(MP_QSTR_keys), MP_ROM_PTR(&surface_keys_obj) },
+    { MP_ROM_QSTR(MP_QSTR_mouse), MP_ROM_PTR(&surface_mouse_obj) },
 #endif
     { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&surface_close_obj) },
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&surface_close_obj) },

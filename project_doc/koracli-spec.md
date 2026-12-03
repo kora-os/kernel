@@ -379,9 +379,11 @@ Collisions (`A`, `A%`, `A$` and `A()` all map to Python `A`):
 - A program asks for a **graphics surface**, not for a screen, so where the surface is shown can change without changing programs.
 
 ### 10.1 First: a canvas screen (decided)
-The graphics surface is a screen of its own (as `gfxdemo` opens today), in front while the program draws. The user returns to KoraCLI when the program ends, or with Meta+M. This costs no new console protocol.
+The graphics surface is a screen of its own (as `gfxdemo` opens today), in front while the program draws. The keys typed on it go to KoraCLI's console, so ESC, Ctrl+C and the program's reads work while it is in front.
 
-The known limit: at the prompt, immediate-mode `PLOT` draws on another screen, so the prompt and the drawing cannot be seen together.
+*Revised 2026-12-02 (step 5d):* the canvas stays in front after the command that drew on it, showing the picture, until a key: that key brings KoraCLI back and is typed at the prompt, as QBasic's "press any key to continue". Meta+M switches at any time. (First decided: KoraCLI came back as soon as the program ended, so a `PLOT` typed at the prompt only flashed on screen.)
+
+The known limit: the prompt and the drawing cannot be seen together.
 
 ### 10.2 Later: a graphics layer over the console (proposed)
 The graphics surface becomes a layer of KoraCLI's own screen, composited with the text with transparency, possibly on the GPU (the Pi's display hardware blends planes, or GL later). The screen manager composites, as it already puts client pixels on the display, so the console task needs no graphics code.

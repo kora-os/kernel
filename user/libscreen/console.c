@@ -539,6 +539,7 @@ static void packets(console_t *c) {
                 size->height = (int)c->screen->height;
                 size->cols = (int)c->term.cols;
                 size->rows = (int)c->term.rows;
+                size->screen = c->screen->id;
             }
             answer(packet, result);
             break;

@@ -7,9 +7,12 @@
 # used) share their variables with; all have ESC as a break
 # (KeyboardInterrupt).
 # The console stays in key-event mode, and input() reads the keys as bytes.
+# The canvas (sys:python/canvas.py) comes to front when a command draws on
+# it and stays there after it, until a key brings KoraCLI back.
 
 import sys
 
+import canvas
 import kora
 
 import bang
@@ -24,6 +27,8 @@ PROMPTS = {"PY": (">>> ", "... "), "BAS": ("", ""), "BBC": (">", ">"), "OS": ("$
 DIALECTS = {"Classic": "classic", "BBC": "bbc"}  # the dialect's module
 MACHINE_NAMES = ("peek", "peek16", "peek32", "peek64", "poke", "poke16", "poke32", "poke64",
                  "call", "pin", "IN", "OUT", "UP", "DOWN")
+CANVAS_NAMES = ("mode", "cls", "colour", "color", "plot", "point", "line", "rect", "circle",
+                "ellipse", "fill", "text", "set_palette", "palette", "show", "autoshow", "mouse")
 
 HELP = """KoraCLI: Python at the prompt.
   Enter runs a line; a block (def, for, if...) runs at the second blank line,
@@ -54,7 +59,13 @@ HELP = """KoraCLI: Python at the prompt.
   DIM P% n, CALL a and USR a (type a space before a line starting with !).
   pin(n) reads a GPIO pin, pin(n, 1) drives it, pin(n, OUT) and
   pin(n, IN, UP) set it up; in BASIC, PIN(n), PIN n = 1, PIN n OUT and
-  PIN n IN UP."""
+  PIN n IN UP.
+  Graphics: mode() opens a 320x200 canvas (mode(w, h) another size),
+  colour(c), plot(x, y), line(x1, y1, x2, y2), rect(x, y, w, h),
+  circle(x, y, r), ellipse(x, y, rx, ry) (fill=True fills them), fill(x, y)
+  floods, text(s, x, y), point(x, y) reads, cls() clears, set_palette(i,
+  r, g, b) and palette(i) change and read the 256 colours (VGA's at first).
+  The canvas stays in front after a command until a key; Meta+M switches."""
 
 
 def write(s):
@@ -364,6 +375,10 @@ def main():
     for name in MACHINE_NAMES:
         if hasattr(kora, name):
             ns[name] = getattr(kora, name)
+    # Graphics (step 5d), and the canvas module for the rest.
+    ns["canvas"] = canvas
+    for name in CANVAS_NAMES:
+        ns[name] = getattr(canvas, name)
     ed = editor.Editor(write, width)
     commands.register()
     try:
@@ -391,16 +406,25 @@ def main():
                 return
             if action[0] == "run":
                 try:
+                    canvas.running()
                     run(action[1], state["mode"], ns, state)
                 except KeyboardInterrupt:  # a break that came late
                     try:
                         print("KeyboardInterrupt")
                     except KeyboardInterrupt:
                         pass
+                except Exception as e:  # the canvas's screen, say
+                    sys.print_exception(e)
                 try:
                     follow_width(ed, state)
                 except KeyboardInterrupt:
                     pass
+                try:
+                    canvas.at_prompt()  # a key on the canvas brings KoraCLI back
+                except KeyboardInterrupt:
+                    pass
+                except Exception as e:
+                    sys.print_exception(e)
     finally:
         kora.mode(kora.COOKED)
         kora.bar(kora.TOP, None)
