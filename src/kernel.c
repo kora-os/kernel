@@ -120,6 +120,9 @@ void kernel_main(uintptr_t dtb) {
 #else
   circle_usb_init(1);
 #endif
+#ifndef QEMU_TESTING
+  circle_sound_init();
+#endif
 #endif
 
   // Bring up the block devices (the ramdisk if built with one, SD card, USB

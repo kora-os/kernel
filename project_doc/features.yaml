@@ -339,7 +339,7 @@ categories:
         name: Graphics and sound
         status: in_progress
         description: One graphics and sound library for both languages, drawing on a screen of its own.
-        prs: [141, 142, 143, 144, 145, 146]
+        prs: [141, 142, 143, 144, 145, 146, 147]
       - id: koracli-screen-editor
         name: Full-screen editor
         status: planned
@@ -479,6 +479,13 @@ categories:
         description: Each screen at a resolution of its own, Amiga style, scaled by the screen manager to the display (whole factors when it fits twice); display WxH sizes the console's screen.
         completed: 2026-12-02
         prs: [142]
+      - id: audio-jack
+        name: Sound on the audio jack
+        status: completed
+        description: Programs write 16-bit stereo samples to the Pi's audio jack (Circle's PWM sound through DMA); the tone tool plays a square wave.
+        platforms: [rpi3, rpi4]
+        completed: 2026-12-03
+        prs: [147]
       - id: hdmi-hotplug
         name: HDMI hotplug
         status: planned

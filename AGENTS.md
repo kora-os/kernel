@@ -4,7 +4,7 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
 
 ## Project Snapshot
 - **Target**: QEMU AArch64 virt (independent development target), plus Bare-metal Raspberry Pi kernel (Pi 3 and Pi 4, also via QEMU raspi3b/raspi4b)
-- **Current Capabilities**: EL0/FAT32 reads/writes and file tools, volume/assign paths, Pi USB keyboards, mice and drives, Pi 3/Pi 4 SD card; SMP threads and jobs; virt PL011/GICv2/v3, ramfb, VirtIO storage/input and CI development profiles
+- **Current Capabilities**: EL0/FAT32 reads/writes and file tools, volume/assign paths, Pi USB keyboards, mice and drives, Pi 3/Pi 4 SD card and audio jack; SMP threads and jobs; virt PL011/GICv2/v3, ramfb, VirtIO storage/input and CI development profiles
 - **Toolchain**: LLVM/Clang cross-compilation managed by CMake (`./build.sh`)
 
 ## Where To Look
@@ -139,6 +139,13 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   The kernel keeps the monitor's EDID (`display_edid`, syscall 72);
   `user/libscreen/edid.c` decodes it and the `display` tool shows it
   (`user/tests/edid_test.c`).
+- Sound is the Pi's audio jack: Circle's PWM sound
+  (`third_party/circle/lib/sound`, two local changes for integer-only
+  builds) started at boot by `src/circle/sound.cpp`, never under QEMU
+  (its DMA would loop on the circular control blocks). Programs write
+  16-bit stereo frames at 48000 Hz to a 100 ms queue (`sound_write`,
+  syscall 74, waiting while it is full; `src/drivers/sound.c`); the `tone`
+  tool plays a square wave (`user/tests/tone_test.c`).
 - Keyboards post key events, and mice (USB through Circle, VirtIO mouse and
   tablet, the debug console's `mouse`) mouse events, to the input event queue
   (`src/input`, `include/input/input.h`); only input that is bytes already

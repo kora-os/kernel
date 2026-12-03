@@ -19,6 +19,7 @@
 #include "sys/machine.h"
 #include "video/console_fb.h"
 #include "video/display.h"
+#include "drivers/sound.h"
 
 // lseek whence values; must match user/libk/koraos.h.
 #define SEEK_SET 0
@@ -818,6 +819,18 @@ void syscall_handle(struct trapframe *tf) {
         }
         break;
     }
+    case SYS_sound_info:
+        ret = uptr_ok(a0, sizeof(struct ksound_info)) ? sound_info((struct ksound_info *)a0) : -1;
+        break;
+    case SYS_sound_write:
+        // a1 frames of two 16-bit samples; the bound keeps the length's sum
+        // from wrapping (a minute at most a call).
+        if (a1 > SOUND_RATE * 60 || (a1 != 0 && !uptr_ok(a0, a1 * SOUND_CHANNELS * 2))) {
+            ret = -1;
+        } else {
+            ret = sound_write((const int16_t *)a0, (size_t)a1);
+        }
+        break;
     default:
         ret = -1;
         break;

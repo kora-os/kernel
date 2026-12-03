@@ -50,6 +50,22 @@ Added for USB mass storage (milestone 10), again as the `#include` closure:
 - `include/circle/`: `fs/fsdef.h` and `new.h` (the heap-typed `new` the
   driver uses for its DMA bounce buffer, provided by `src/circle/memory.cpp`).
 
+Added for sound on the audio jack (KoraCLI step 5g), again as the
+`#include` closure of the PWM sound device:
+
+- `lib/sound/`: `pwmsoundbasedevice` (both PWM channels on GPIO 40 and 41,
+  the audio jack on a Pi 3 and a Pi 4), `soundbasedevice` (the queue that
+  `Write()` fills, and the conversion to the PWM's range) and
+  `dmasoundbuffers` (a DMA channel fed from two buffers in turn).
+- `lib/`: `gpioclock` (the PWM's clock) and `gpiopin` (the pins'
+  function).
+- `include/circle/`: `sound/pwmsoundbasedevice.h`, `sound/soundbasedevice.h`,
+  `sound/dmasoundbuffers.h`, `sound/soundcontroller.h`, `dmachannel.h`,
+  `dmacommon.h`, `dma4channel.h` and `gpiomanager.h` (headers only: the
+  sound buffers program their DMA channel themselves, so `dmachannel.cpp`
+  is not needed, and KoraOS stubs the GPIO manager's two interrupt calls
+  in `src/circle/gpiomanager.cpp`, since it asks for no pin interrupts).
+
 ## What was NOT vendored
 
 Circle's HAL that KoraOS replaces with its own is **not** used: Circle's boot,
@@ -57,8 +73,9 @@ MMU, exception handling, memory manager, interrupt controller, timer, logger,
 and scheduler. KoraOS bridges its own interrupt controller, generic timer, frame
 allocator, and console to Circle's `CInterruptSystem` / `CTimer` / memory /
 `CLogger` interfaces via adapters in `src/circle/` (added in step 3b-ii). Also
-excluded: gadget mode and the net/sound/graphics/filesystem/scheduler
-subsystems.
+excluded: gadget mode and the net/graphics/filesystem/scheduler
+subsystems, and of sound all but the PWM device (no HDMI, I2S or USB
+sound yet).
 
 ## Build configuration
 
@@ -93,6 +110,16 @@ interrupt handlers that can interrupt any task.
   `#ifndef KORAOS_NO_FIQ`. KoraOS never uses FIQs and keeps them masked, so
   a set F bit does not mean FIQ level there; debug builds (QEMU) would
   otherwise stop at the first critical section. Re-apply when updating the pin.
+
+- `lib/gpioclock.cpp`: `StartRate` works out the clock's divider in
+  12-bit fixed point under `KORAOS_INTEGER_ONLY` (the same truncation as
+  its `double` arithmetic, kept for other builds), since the kernel has no
+  floating point. Re-apply when updating the pin.
+
+- `lib/sound/soundbasedevice.cpp`: the two `SoundFormatFloat32`
+  conversions are wrapped in `#ifndef KORAOS_INTEGER_ONLY`. KoraOS writes
+  16-bit samples, so the float format is never asked for. Re-apply when
+  updating the pin.
 
 ## Updating the pin
 
