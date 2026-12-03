@@ -51,4 +51,16 @@ struct palette_rect {
 long palette_flood(uint8_t *indexes, unsigned width, unsigned height, size_t stride, int x, int y,
                    uint8_t colour, int border, struct palette_rect *changed);
 
+/* palette_combine's operations, BBC BASIC's GCOL actions: the colour set,
+ * or ORed, ANDed or EORed into what is there. */
+enum palette_op { PALETTE_SET, PALETTE_OR, PALETTE_AND, PALETTE_EOR };
+
+/* Each pixel of the rectangle x, y, width, height of `indexes` whose byte
+ * in `mask` (the same size of picture, `stride` bytes a row) is not 0,
+ * combined with `value` by `op`; the mask's bytes are cleared. A shape is
+ * drawn into the mask first (in any colour but 0), so a pixel it covers
+ * twice changes once. The caller has clipped the rectangle. */
+void palette_combine(uint8_t *indexes, uint8_t *mask, size_t stride, unsigned x, unsigned y,
+                     unsigned width, unsigned height, enum palette_op op, uint8_t value);
+
 #endif

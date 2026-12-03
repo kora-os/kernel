@@ -78,7 +78,11 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   `user/koracli/bbc.py`, a second dialect over `basic.Runtime` (F4 in
   BASIC mode switches), tested in `koracli_bbc.py`. Classic BASIC's
   graphics are GW-BASIC's, parsed in `classic.py` and drawn on the canvas
-  by `user/koracli/classicgfx.py`, tested in `koracli_graphics.py`. Every KoraCLI PR
+  by `user/koracli/classicgfx.py`, tested in `koracli_graphics.py`. BBC
+  BASIC's graphics are BASIC V's, parsed in `bbc.py` as VDU codes and drawn
+  by `user/koracli/bbcgfx.py` (the VDU driver: graphics units, PLOT codes,
+  GCOL actions through `_canvas`'s `combine`, VDU 5), tested in
+  `koracli_bbc_graphics.py`. Every KoraCLI PR
   updates `docs/koracli.md` and the `koracli` category of `features.yaml`.
 - Message ports (`src/ipc/port.c`, syscalls 48 to 54) carry pointers to the
   sender's memory; the kernel never touches a message and keeps an ended

@@ -16,6 +16,12 @@
 //   s.vga()                         VGA's palette again
 //   s.flood(x, y, c[, border])      flood fill (palette.h): the rectangle
 //                                   changed, (x, y, width, height), or None
+//   s.combine(mask, x, y, w, h, op, value)
+//                                   the pixels set in `mask` (a bytearray
+//                                   of the surface's size) in a rectangle
+//                                   set to value (op 0) or ORed, ANDed or
+//                                   EORed with it (1 to 3), the mask
+//                                   cleared there: BBC BASIC's GCOL actions
 //   s.render(pixels, pitch[, x, y, w, h])
 //                                   the indexes in a rectangle (all of them
 //                                   by default) through the palette into
@@ -219,6 +225,35 @@ static mp_obj_t surface_flood(size_t n_args, const mp_obj_t *args) {
     return mp_obj_new_tuple(4, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(surface_flood_obj, 4, 5, surface_flood);
+
+// combine(mask, x, y, w, h, op, value): the pixels set in mask (a buffer of
+// the surface's size) in the rectangle given ORed (op 1), ANDed (2) or
+// EORed (3) with value, or set to it (0); the mask cleared there.
+static mp_obj_t surface_combine(size_t n_args, const mp_obj_t *args) {
+    canvas_surface_t *s = MP_OBJ_TO_PTR(args[0]);
+    mp_buffer_info_t mask;
+    mp_get_buffer_raise(args[1], &mask, MP_BUFFER_WRITE);
+    if (mask.len < (size_t)s->width * s->height) {
+        mp_raise_ValueError(MP_ERROR_TEXT("the mask is smaller than the surface"));
+    }
+    mp_int_t x = mp_obj_get_int(args[2]), y = mp_obj_get_int(args[3]);
+    mp_int_t x1 = x + mp_obj_get_int(args[4]), y1 = y + mp_obj_get_int(args[5]);
+    mp_int_t op = mp_obj_get_int(args[6]);
+    if (op < PALETTE_SET || op > PALETTE_EOR) {
+        mp_raise_ValueError(MP_ERROR_TEXT("op: not from 0 to 3"));
+    }
+    uint8_t value = byte_of(args[7], "value");
+    x = x < 0 ? 0 : x;
+    y = y < 0 ? 0 : y;
+    x1 = x1 > (mp_int_t)s->width ? (mp_int_t)s->width : x1;
+    y1 = y1 > (mp_int_t)s->height ? (mp_int_t)s->height : y1;
+    if (x < x1 && y < y1) {
+        palette_combine(indexes_of(s), mask.buf, s->width, (unsigned)x, (unsigned)y,
+                        (unsigned)(x1 - x), (unsigned)(y1 - y), (enum palette_op)op, value);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(surface_combine_obj, 8, 8, surface_combine);
 
 // A rectangle from optional x, y, width, height arguments (all of the
 // surface by default), clipped to it: 0 when nothing is left.
@@ -527,6 +562,7 @@ static const mp_rom_map_elem_t surface_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_palette), MP_ROM_PTR(&surface_palette_obj) },
     { MP_ROM_QSTR(MP_QSTR_vga), MP_ROM_PTR(&surface_vga_obj) },
     { MP_ROM_QSTR(MP_QSTR_flood), MP_ROM_PTR(&surface_flood_obj) },
+    { MP_ROM_QSTR(MP_QSTR_combine), MP_ROM_PTR(&surface_combine_obj) },
     { MP_ROM_QSTR(MP_QSTR_render), MP_ROM_PTR(&surface_render_obj) },
     { MP_ROM_QSTR(MP_QSTR_resize), MP_ROM_PTR(&surface_resize_obj) },
     { MP_ROM_QSTR(MP_QSTR_damage), MP_ROM_PTR(&surface_damage_obj) },

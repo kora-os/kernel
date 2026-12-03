@@ -2,7 +2,8 @@
 //
 // Host tests of palette surfaces (user/libscreen/palette.c): VGA's palette,
 // indexes shown through a palette into a screen's pixels, and flood fills,
-// with no border (BBC BASIC's FILL) and with one (GW-BASIC's PAINT).
+// with no border (BBC BASIC's FILL) and with one (GW-BASIC's PAINT), and
+// shapes combined into a picture through a mask (BBC BASIC's GCOL actions).
 
 #include "test.h"
 
@@ -275,4 +276,39 @@ static void test_large(void) {
     free(big);
 }
 
-TEST_MAIN(test_vga, test_render, test_flood, test_large)
+// Combining a mask's pixels into the picture, as BBC BASIC's GCOL actions
+// plot: each operation, only where the mask is set, inside the rectangle,
+// and the mask cleared there.
+static void test_combine(void) {
+    enum { CW = 6, CH = 3 };
+    uint8_t pic[CW * CH], mask[CW * CH];
+    static const struct {
+        enum palette_op op;
+        uint8_t value, want;
+    } ops[] = {
+        {PALETTE_SET, 0x05, 0x05}, {PALETTE_OR, 0x05, 0x0F},
+        {PALETTE_AND, 0x05, 0x04}, {PALETTE_EOR, 0x05, 0x0B},
+    };
+    for (size_t k = 0; k < sizeof ops / sizeof ops[0]; k++) {
+        memset(pic, 0x0E, sizeof pic);
+        memset(mask, 0, sizeof mask);
+        mask[1 * CW + 2] = 1;
+        mask[1 * CW + 3] = 9;   // any colour but 0
+        mask[0 * CW + 0] = 1;   // outside the rectangle: kept, and not plotted
+        palette_combine(pic, mask, CW, 1, 1, 4, 2, ops[k].op, ops[k].value);
+        CHECK(pic[1 * CW + 2] == ops[k].want && pic[1 * CW + 3] == ops[k].want,
+              "op %d: %02x, not %02x", (int)ops[k].op, pic[1 * CW + 2], ops[k].want);
+        CHECK(pic[1 * CW + 1] == 0x0E && pic[0] == 0x0E, "op %d: outside the mask", (int)ops[k].op);
+        CHECK(mask[1 * CW + 2] == 0 && mask[1 * CW + 3] == 0 && mask[0] == 1,
+              "op %d: the mask", (int)ops[k].op);
+    }
+    // EOR twice is nothing.
+    memset(pic, 3, sizeof pic);
+    memset(mask, 1, sizeof mask);
+    palette_combine(pic, mask, CW, 0, 0, CW, CH, PALETTE_EOR, 6);
+    memset(mask, 1, sizeof mask);
+    palette_combine(pic, mask, CW, 0, 0, CW, CH, PALETTE_EOR, 6);
+    CHECK(pic[0] == 3 && pic[CW * CH - 1] == 3, "EOR twice");
+}
+
+TEST_MAIN(test_vga, test_render, test_flood, test_large, test_combine)
