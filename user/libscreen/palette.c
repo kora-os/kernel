@@ -171,3 +171,31 @@ long palette_flood(uint8_t *indexes, unsigned width, unsigned height, size_t str
     }
     return failed ? -1 : filled;
 }
+
+void palette_combine(uint8_t *indexes, uint8_t *mask, size_t stride, unsigned x, unsigned y,
+                     unsigned width, unsigned height, enum palette_op op, uint8_t value) {
+    for (unsigned row = y; row < y + height; row++) {
+        uint8_t *to = indexes + row * stride + x;
+        uint8_t *m = mask + row * stride + x;
+        for (unsigned i = 0; i < width; i++) {
+            if (!m[i]) {
+                continue;
+            }
+            m[i] = 0;
+            switch (op) {
+            case PALETTE_SET:
+                to[i] = value;
+                break;
+            case PALETTE_OR:
+                to[i] |= value;
+                break;
+            case PALETTE_AND:
+                to[i] &= value;
+                break;
+            case PALETTE_EOR:
+                to[i] ^= value;
+                break;
+            }
+        }
+    }
+}

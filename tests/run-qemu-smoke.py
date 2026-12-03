@@ -2328,6 +2328,54 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
     yield ("koracli basic graphics: GW-BASIC's SCREEN, CIRCLE, PAINT, LINE and DRAW on "
            "the canvas"), koracli_basic_graphics
 
+    def koracli_bbc_graphics():
+        # BBC BASIC's graphics (KoraCLI 5f), typed at KoraCLI's prompt in BBC
+        # BASIC (F4 twice): MODE 1's 320x256 canvas, in graphics units from
+        # the bottom left; a circle with another EORed into it, a filled
+        # rectangle and a triangle (PLOT 85), in a screendump. POINT reads
+        # them back once a key has brought KoraCLI back, and MODE 7 closes
+        # the canvas.
+        koracli_front = rb"screens: screen \d+ in front \(koracli\)"
+        q.key("f4")
+        q.expect(rb"READY\.\r?\n")
+        time.sleep(0.2)
+        q.key("f4")
+        q.expect(rb"^BBC BASIC\r?$")
+        time.sleep(0.2)
+        q.send("MODE 1: GCOL 1: CIRCLE FILL 640, 512, 200: GCOL 3, 3: CIRCLE FILL 640, 512, 100: "
+               "GCOL 0, 2: RECTANGLE FILL 0, 0, 1279, 39: GCOL 0, 3: "
+               "MOVE 100, 900: MOVE 300, 900: PLOT 85, 200, 1000\r")
+        q.expect(rb"screens: screen \d+ open for canvas \(pid \d+\), 320x256")
+        time.sleep(0.5)
+        shot = q.screendump("koracli-bbc-graphics")
+
+        def is_(x, y, want, what):
+            got = pixel(shot, 32 + 3 * x + 1, 3 * y + 1)  # 320x256, 3 times, at 32,0
+            if not near(got, want):
+                raise Failure("koracli bbc graphics: %s: %d,%d is %s, not %s"
+                              % (what, x, y, got, want))
+
+        is_(160, 127, (255, 255, 0), "the circles' middle, red EOR white")
+        is_(160, 92, (255, 0, 0), "the outer circle, red")
+        is_(100, 127, (0, 0, 0), "outside the circle")
+        is_(5, 250, (255, 255, 0), "the filled rectangle")
+        is_(50, 20, (255, 255, 255), "the triangle")
+        is_(50, 3, (0, 0, 0), "above the triangle")
+        is_(5, 5, (0, 0, 0), "the background")
+        q.send("PRINT POINT(640, 512), POINT(640, 650), POINT(0, 0)\r")
+        q.expect(koracli_front)  # the first key brought KoraCLI back
+        q.expect(rb"^         2         1         2\r?$")
+        q.send("MODE 7\r")
+        q.expect(rb"screens: screen \d+ closed \(canvas\), closed by its program")
+        time.sleep(0.3)
+        q.key("f4")
+        q.expect(rb"^Classic BASIC\r?$")
+        q.expect(rb"^READY\.\r?$")
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+    yield ("koracli bbc graphics: BBC BASIC's MODE, GCOL, CIRCLE, RECTANGLE and PLOT on the "
+           "canvas"), koracli_bbc_graphics
+
     if keyboard:
         gap = 0.1 if keyboard == "USB" else 0.02
 

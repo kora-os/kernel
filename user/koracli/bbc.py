@@ -24,6 +24,12 @@
 # through the runtime's `pin` (gpio.py). TRUE drives a pin high, as any
 # value but 0 does.
 #
+# Step 5f, graphics: BASIC V's MODE, GCOL, COLOUR, CLG, ORIGIN, PLOT, MOVE,
+# DRAW, POINT, FILL, LINE, CIRCLE, ELLIPSE, RECTANGLE and VDU, in graphics
+# units, through the VDU driver of bbcgfx.py (the runtime's `graphics()`),
+# on the canvas Python draws on. With VDU 5, what BASIC prints is drawn at
+# the graphics cursor (write_text), until VDU 4, MODE or the command's end.
+#
 # A star command is an OS command, as `!` is: the host's `oscli(line)` runs
 # it (KoraCLI's OS mode), a few BBC names mapped to KoraOS's (STAR_NAMES).
 #
@@ -82,13 +88,15 @@ STATEMENTS = (
     "OTHERWISE", "PRINT", "READ", "REM", "REPEAT", "RESTORE", "RETURN", "RUN", "STOP",
     "SWAP", "UNTIL", "WHEN", "WHILE", "DEF", "ENDPROC", "ERROR", "LOCAL", "REPORT",
     "OSCLI", "SAVE", "LOAD", "CHAIN", "RENUMBER", "AUTO", "LISTO", "CALL", "SYS", "PIN",
+    "MODE", "GCOL", "COLOUR", "CLG", "ORIGIN", "PLOT", "MOVE", "DRAW", "POINT", "FILL", "LINE",
+    "CIRCLE", "ELLIPSE", "RECTANGLE", "VDU",
 )
 # Star commands' BBC names (any case) and KoraOS's command for each; `*.`
 # is *CAT, as on a BBC. Other names run as they are typed.
 STAR_NAMES = {"CAT": "ls", ".": "ls", "DIR": "cd", "TYPE": "cat", "DELETE": "rm",
               "RENAME": "mv", "COPY": "cp", "CDIR": "mkdir"}
 OPERATORS = ("AND", "OR", "EOR", "DIV", "MOD", "NOT")
-CLAUSES = ("THEN", "TO", "STEP", "GOTO", "GOSUB", "ELSE", "LINE", "OF", "OFF")
+CLAUSES = ("THEN", "TO", "STEP", "GOTO", "GOSUB", "ELSE", "LINE", "OF", "OFF", "BY")
 # Functions taking one operand, with or without brackets (SIN X, LEN A$):
 # name -> (argument kind, result kind).
 UNARY = {
@@ -104,7 +112,7 @@ UNARY = {
 # needed, result kind).
 BRACKETED = {
     "LEFT$": ("sn", 1, "s"), "RIGHT$": ("sn", 1, "s"), "MID$": ("snn", 2, "s"),
-    "INSTR": ("ssn", 2, "n"), "STRING$": ("ns", 2, "s"),
+    "INSTR": ("ssn", 2, "n"), "STRING$": ("ns", 2, "s"), "POINT": ("nn", 2, "n"),
 }
 # Values without an argument.
 VALUES = ("PI", "TRUE", "FALSE", "GET", "GET$", "POS", "COUNT", "TIME", "RND", "VPOS",
@@ -147,7 +155,7 @@ ERRORS = {
     "ON range": 40, "No such line": 41, "Out of DATA": 42, "Not in a REPEAT loop": 43,
     "Not in a WHILE loop": 46, "Missing ENDCASE": 47, "Missing OF": 48, "Missing ENDIF": 49,
     "Not in a function": 7, "Not LOCAL": 12, "Not in a procedure": 13, "Arguments": 31,
-    "String too long": 19, "File not found": 214,
+    "String too long": 19, "File not found": 214, "Bad MODE": 25,
 }
 # The runtime's errors (Classic BASIC's names) in BBC BASIC's words.
 FROM_RUNTIME = {
@@ -1045,6 +1053,10 @@ class Compiler:
         if not needed <= len(a) <= len(kinds):
             raise BasicError(SYNTAX)
         fs = [_want(f, k, want) for (f, k), want in zip(a, kinds)]
+        if name == "POINT":
+            rt = self.rt
+            x, y = fs
+            return (lambda: rt.graphics().point(_int(x()), _int(y()))), "n"
         return _bracketed(name, fs), result
 
     def variable(self):
@@ -1513,6 +1525,180 @@ class Compiler:
         def setup():
             rt.pin(_int(n()), *args)
         out.append(setup)
+
+    # Graphics (step 5f): each statement as BBC BASIC makes it VDU codes,
+    # through the VDU driver (bbcgfx.py).
+
+    def nums(self, n):
+        """n numbers, with commas between them: closures giving integers."""
+        fs = [self.num()]
+        for _ in range(n - 1):
+            self.expect_op(",")
+            fs.append(self.num())
+        return [(lambda f: lambda: _int(f()))(f) for f in fs]
+
+    def more(self):
+        """Another number after a comma, or None."""
+        if not self.is_op(","):
+            return None
+        self.pos += 1
+        f = self.num()
+        return lambda: _int(f())
+
+    def s_MODE(self, out, kinds, in_then):
+        n = self.num()
+        rt = self.rt
+        out.append(lambda: rt.graphics().mode(_int(n())))
+
+    def s_CLG(self, out, kinds, in_then):
+        rt = self.rt
+        out.append(lambda: rt.graphics().clg())
+
+    def s_GCOL(self, out, kinds, in_then):
+        a, c = self.nums(1)[0], self.more()
+        if c is None:
+            a, c = (lambda: 0), a
+        rt = self.rt
+        out.append(lambda: rt.graphics().vdu((18, a(), c())))
+
+    def s_COLOUR(self, out, kinds, in_then):
+        # COLOUR c (the text's), COLOUR l, p (the BBC's colour p) or
+        # COLOUR l, r, g, b.
+        fs = [self.nums(1)[0]]
+        while len(fs) < 4:
+            f = self.more()
+            if f is None:
+                break
+            fs.append(f)
+        if len(fs) == 3:
+            raise BasicError(SYNTAX)
+        rt = self.rt
+
+        def colour():
+            v = [f() for f in fs]
+            if len(v) == 1:
+                codes = (17, v[0])
+            elif len(v) == 2:
+                codes = (19, v[0], v[1], 0, 0, 0)
+            else:
+                codes = (19, v[0], 16, v[1], v[2], v[3])
+            rt.graphics().vdu(codes)
+        out.append(colour)
+
+    def s_ORIGIN(self, out, kinds, in_then):
+        x, y = self.nums(2)
+        rt = self.rt
+        out.append(lambda: rt.graphics().set_origin(x(), y()))
+
+    def s_PLOT(self, out, kinds, in_then):
+        # PLOT k, x, y; PLOT x, y is PLOT 69 (a point).
+        a, b = self.nums(2)
+        c = self.more()
+        if c is None:
+            k, x, y = (lambda: 69), a, b
+        else:
+            k, x, y = a, b, c
+        rt = self.rt
+        out.append(lambda: rt.graphics().plot(k(), x(), y()))
+
+    def plot_by(self, out, code):
+        """MOVE, DRAW, POINT and FILL: PLOT `code` (absolute), or with BY
+        its relative code."""
+        if self.take_kw(("BY",)) is not None:
+            code -= 4
+        x, y = self.nums(2)
+        rt = self.rt
+        out.append(lambda: rt.graphics().plot(code, x(), y()))
+
+    def s_MOVE(self, out, kinds, in_then):
+        self.plot_by(out, 4)
+
+    def s_DRAW(self, out, kinds, in_then):
+        self.plot_by(out, 5)
+
+    def s_POINT(self, out, kinds, in_then):
+        self.plot_by(out, 69)
+
+    def s_FILL(self, out, kinds, in_then):
+        self.plot_by(out, 133)
+
+    def s_LINE(self, out, kinds, in_then):
+        x1, y1, x2, y2 = self.nums(4)
+        rt = self.rt
+
+        def line():
+            g = rt.graphics()
+            g.plot(4, x1(), y1())
+            g.plot(5, x2(), y2())
+        out.append(line)
+
+    def s_CIRCLE(self, out, kinds, in_then):
+        fill = self.take_kw(("FILL",)) is not None
+        x, y, r = self.nums(3)
+        rt = self.rt
+        out.append(lambda: rt.graphics().circle_at(x(), y(), r(), fill))
+
+    def s_ELLIPSE(self, out, kinds, in_then):
+        # ELLIPSE [FILL] x, y, a, b [, angle]: the angle in radians, a real.
+        fill = self.take_kw(("FILL",)) is not None
+        x, y, a, b = self.nums(4)
+        angle = None
+        if self.is_op(","):
+            self.pos += 1
+            angle = self.num()
+        rt = self.rt
+        out.append(lambda: rt.graphics().ellipse_at(x(), y(), a(), b(),
+                                                    0 if angle is None else angle(), fill))
+
+    def s_RECTANGLE(self, out, kinds, in_then):
+        # RECTANGLE [FILL] x, y, w [, h] [TO x2, y2]: h is w by default; TO
+        # copies it there, or with FILL moves it.
+        fill = self.take_kw(("FILL",)) is not None
+        x, y, w = self.nums(3)
+        h = self.more() or w
+        rt = self.rt
+        if self.take_kw(("TO",)) is not None:
+            tx, ty = self.nums(2)
+            out.append(lambda: rt.graphics().copy(x(), y(), w(), h(), tx(), ty(), fill))
+            return
+        out.append(lambda: rt.graphics().rect(x(), y(), w(), h(), fill))
+
+    def s_VDU(self, out, kinds, in_then):
+        # VDU a, b; c |: a byte after a comma (or last), two bytes (low,
+        # high) after a semicolon, nine zeros for |.
+        items = []
+        while not self.at_end(in_then):
+            if self.is_op("|"):
+                self.pos += 1
+                items.append((None, "|"))
+                continue
+            f = self.num()
+            if self.is_op(";"):
+                self.pos += 1
+                items.append((f, ";"))
+            elif self.is_op(","):
+                self.pos += 1
+                items.append((f, ","))
+            elif self.at_end(in_then) or self.is_op("|"):
+                items.append((f, ","))
+            else:
+                raise BasicError(MISTAKE)
+        if not items:
+            raise BasicError(SYNTAX)
+        rt = self.rt
+
+        def vdu():
+            data = []
+            for f, sep in items:
+                if sep == "|":
+                    data += [0] * 9
+                    continue
+                v = _int(f())
+                data.append(v & 255)
+                if sep == ";":
+                    data.append(v >> 8 & 255)
+            rt.graphics().vdu(data)
+        out.append(vdu)
 
     def pin_word(self, words):
         """One of `words` (PIN's OUT, IN, UP and DOWN, names elsewhere) as
@@ -2151,6 +2337,29 @@ class Interpreter(basic.Runtime):
         self.listo = 1  # LISTO: 1 a space after the number, 2 indented constructs
         self.oscli = None  # the host's: an OS command line, run
         self.blocks = []  # DIM P% n's bytes
+        self.gfx = None  # the VDU driver (bbcgfx.py), loaded when first used
+        self.host_write = self.out._write
+        self.out._write = self.write_text
+
+    def graphics(self):
+        if self.gfx is None:
+            import bbcgfx
+            self.gfx = bbcgfx.Graphics(self.out, self.host_write)
+        return self.gfx
+
+    def write_text(self, s):
+        """What BASIC prints: to the console, or with VDU 5 onto the
+        canvas at the graphics cursor."""
+        g = self.gfx
+        if g is not None and g.vdu5:
+            g.text(s)
+        else:
+            self.host_write(s)
+
+    def text_mode(self):
+        """VDU 4 again, before an error's message, and when a command ends."""
+        if self.gfx is not None:
+            self.gfx.vdu5 = False
 
     # What the runtime asks of the dialect.
 
@@ -2180,6 +2389,7 @@ class Interpreter(basic.Runtime):
         return message, line
 
     def report(self, e, line):
+        self.text_mode()
         message, line = self.note(e, line)
         self.out.newline_if_needed()
         self.out.write("%s%s\n" % (message, " at line %d" % line if line is not None else ""))
@@ -2200,7 +2410,10 @@ class Interpreter(basic.Runtime):
     def execute(self, text):
         self.handler = None  # a program's handler ends with it
         self.restore_calls(0)
-        basic.Runtime.execute(self, text)
+        try:
+            basic.Runtime.execute(self, text)
+        finally:
+            self.text_mode()
 
     def do_run(self, line):
         self.handler = None
@@ -2208,6 +2421,7 @@ class Interpreter(basic.Runtime):
         return basic.Runtime.do_run(self, line)
 
     def report_break(self, line, how):
+        self.text_mode()
         self.err = 17 if how == "BREAK" else 0
         self.erl = line if line is not None else 0
         word = "Escape" if how == "BREAK" else "STOP"

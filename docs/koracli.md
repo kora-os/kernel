@@ -414,6 +414,7 @@ Statements:
 | Data | `DATA` (to the line's end), `READ`, `RESTORE [line]` |
 | OS commands | `*command` as a line's first statement (`*CAT`), `OSCLI "command"` for one built as a string |
 | Memory and Python | `?a`, `!a`, `\|a` and `$a` read and assigned, `CALL a`, `PIN n = v`, `PIN n OUT`, `PIN n IN [UP \| DOWN]`, `SYS "name", args` (see Machine access and Calling Python from BASIC) |
+| Graphics | `MODE`, `GCOL`, `COLOUR`, `CLG`, `ORIGIN`, `PLOT`, `MOVE`, `DRAW`, `POINT`, `FILL`, `LINE`, `CIRCLE`, `ELLIPSE`, `RECTANGLE`, `VDU` (see Graphics in BBC BASIC) |
 | Others | `REM` |
 
 Commands: `SAVE "name"`, `LOAD "name"` and `CHAIN "name"` (load, then
@@ -430,7 +431,7 @@ Functions: `ABS`, `ACS`, `ASN`, `ATN`, `COS`, `DEG`, `EXP`, `INT`, `LN`,
 `STRING$(n, s$)`, `VAL`, `EVAL`; `TRUE`, `FALSE`; `GET`, `GET$` (they wait
 for a key), `INKEY(t)` and `INKEY$(t)` (wait up to `t` hundredths of a
 second; -1 or `""` when none came), `POS`, `COUNT`, `TIME` (hundredths of a
-second), `ERR`, `ERL`, `REPORT$`, `USR`, `PIN`. A function of one argument
+second), `ERR`, `ERL`, `REPORT$`, `USR`, `PIN`, `POINT(x, y)`. A function of one argument
 needs no brackets: `SIN X`, `LEN A$`.
 
 Operators, from the tightest: unary `-`, `+`, `NOT`, the indirection
@@ -981,8 +982,8 @@ exception, MicroPython's own REPL takes over (Ctrl+D ends it).
 ## Graphics and sound
 
 *In progress (phase 5): the display's size (step 5a), screens of their own
-size (5b) and the palette surface the canvas will draw on (5c) work; the
-rest is planned.*
+size (5b), the palette surface (5c), the canvas from Python (5d), Classic
+BASIC's graphics (5e) and BBC BASIC's (5f) work; sound is planned.*
 
 ### The display
 
@@ -1067,6 +1068,11 @@ s.show()
 BASIC's `FILL` does; `s.flood(x, y, colour, border)` fills everything up to
 the border's colour, as GW-BASIC's `PAINT` does (what is already the fill's
 colour stops it too). Each returns the rectangle it changed, or `None`.
+`s.combine(mask, x, y, w, h, op, value)` plots a shape drawn in a mask (a
+`bytearray` of the surface's size, set where the shape is): in a
+rectangle, each pixel set in the mask is set to `value` (op 0) or ORed,
+ANDed or EORed with it (1 to 3), and the mask is cleared there. BBC
+BASIC's `GCOL` actions plot that way, each pixel once.
 `s.show(x, y, w, h)` shows a rectangle only, and `s.resize(w, h)` gives the
 surface and its screen a new size (new indexes: a new `framebuf` for
 them). A surface's size is from 8x8 to 4096x2160, as a screen's.
@@ -1078,7 +1084,8 @@ canvas below sends them to KoraCLI instead.
 ### The canvas
 
 *Works (step 5d), in Python; Classic BASIC's words for it work (step 5e,
-Graphics in Classic BASIC), and BBC BASIC's come with step 5f.*
+Graphics in Classic BASIC), and BBC BASIC's (step 5f, Graphics in BBC
+BASIC).*
 
 The canvas is a screen of its own for graphics, 320x200 by default, scaled
 by the screen manager to the display. It keeps its picture between
@@ -1198,12 +1205,122 @@ between them are ignored.
 - The new keywords are no longer names: `LINE = 1` is an error (`LINES`
   works).
 
-### Drawing and sound
+### Graphics in BBC BASIC
 
-*Planned (steps 5f to 5j).*
+*Works (step 5f).*
 
-BBC BASIC's graphics (`MODE`, `GCOL`, `PLOT`, `DRAW`, `CIRCLE` and the
-rest) on the same canvas, then sound in both languages.
+BBC BASIC draws on the same canvas with BASIC V's words, as BBC BASIC
+does them: each statement is a VDU sequence (`MOVE x, y` is `VDU 25, 4,
+x; y;`), and the driver keeps the graphics cursor and the two points
+before it, which triangles, circles, arcs and ellipses are drawn from.
+
+Coordinates are graphics units, from the bottom left: 1280 across the
+canvas whatever its size, and as many up as keep them square, 1024 in
+most modes (960 in the 640x480 ones). `ORIGIN` moves (0, 0).
+
+| Statement | What it does |
+|---|---|
+| `MODE n` | A canvas of mode `n`'s size and colours (below), cleared, and the text cleared. 3, 6 and 7 are text modes: the canvas closed |
+| `GCOL [a,] c` | The colour to draw in, or from 128 the background (`GCOL 129`); `a` is how it is plotted: 0 set (the default), 1 OR, 2 AND, 3 EOR, 4 invert, 5 nothing, 6 AND NOT, 7 OR NOT |
+| `COLOUR c` | The text's colour (from 128 its background), as the canvas shows colour `c` |
+| `COLOUR l, p` | Colour `l` shows as the BBC's colour `p` (0 to 15) |
+| `COLOUR l, r, g, b` | Colour `l` redefined (0 to 255 each) |
+| `CLG` | The canvas cleared to the background colour (`CLS` clears the text) |
+| `ORIGIN x, y` | Where (0, 0) is |
+| `MOVE x, y`, `MOVE BY dx, dy` | The graphics cursor moved |
+| `DRAW x, y`, `DRAW BY dx, dy` | A line from the cursor |
+| `POINT x, y`, `POINT BY dx, dy` | A point |
+| `LINE x1, y1, x2, y2` | A line |
+| `CIRCLE [FILL] x, y, r` | A circle, or a disc |
+| `ELLIPSE [FILL] x, y, a, b[, angle]` | An ellipse: `a` along the angle (radians, anticlockwise from the right), `b` across it |
+| `RECTANGLE [FILL] x, y, w[, h]` | From (x, y) to (x + w, y + h); `h` is `w` by default |
+| `RECTANGLE x, y, w, h TO x2, y2` | That rectangle copied, its bottom left at (x2, y2); `RECTANGLE FILL ... TO` moves it, its place cleared to the background |
+| `FILL x, y`, `FILL BY dx, dy` | Fills the area of the background's colour around the point |
+| `PLOT k, x, y` | BBC BASIC's plot codes (below); `PLOT x, y` is `PLOT 69`, a point |
+| `VDU a, b; c \|` | VDU codes (below): a byte after a comma (or last), two (low, high) after a semicolon, nine zeros for `\|` |
+
+`POINT(x, y)` is a point's colour (-1 off the canvas, or with none).
+
+Modes: 0 and 18 are 640x512 with 2 colours; 8 and 19 640x512 with 4; 12
+and 20 with 16; 15 and 21 with 256. 1 and 5 are 320x256 with 4 colours,
+4 with 2, 2 and 9 with 16, 10 and 13 with 256. 11 and 14 are 640x500 with
+4 and 16 colours, and 25 to 28 640x480 with 2, 4, 16 and 256.
+
+`PLOT k`'s code: `k AND 3` is the colour (0 a move, 1 the foreground, 2
+the inverse, 3 the background) and `k AND 4` absolute (4) or relative to
+the cursor (0). The rest is the shape:
+
+| `k AND &F8` | Shape |
+|---|---|
+| 0 | A line from the point before; 8 without its last point, 32 without its first, 40 without both |
+| 16 | Dotted (every other point); 24, 48 and 56 without the last, first or both |
+| 64 | A point |
+| 72 | A row: left and right over the background |
+| 80 | A triangle, with the two points before |
+| 88 | A row: right, up to the background |
+| 96 | A rectangle, the point before its other corner |
+| 104 | A row: left and right, up to the foreground |
+| 112 | A parallelogram, with the two points before |
+| 120 | A row: right, over the foreground |
+| 128 | Flood fills the background's area (`FILL`) |
+| 136 | Flood fills up to the foreground's colour |
+| 144, 152 | A circle around the point before, through this one; 152 filled |
+| 160, 168, 176 | An arc, a segment, a sector: around the point two back, from the point before (the radius) anticlockwise to this point's direction |
+| 184 | 185 and 189 move the rectangle between the two points before, 186, 187, 190 and 191 copy it, its bottom left at this point |
+| 192, 200 | An ellipse around the point two back, through the point before (level with the centre), this point its top; 200 filled |
+
+VDU codes: 4 and 5 (text at the text cursor, or at the graphics cursor),
+7 (a beep), 8 to 11 and 13 (the cursor back, forward, down, up, to the
+line's start), 12 (`CLS`, or `CLG` with VDU 5), 16 (`CLG`), 17
+(`COLOUR c`), 18 (`GCOL a, c`), 19 (`COLOUR l, p`, and with p 16 `COLOUR l,
+r, g, b`), 20 (the colours as the mode starts them), 22 (`MODE`), `23, 1,
+n` (the text cursor off with 0, on otherwise), 25 (`PLOT`), 29
+(`ORIGIN`), 30 (home), 31 (`TAB(x, y)`), 127 (delete) and the characters
+from 32. 0 to 3, 6, 14, 15, 21, 24 (the graphics window), 26 to 28 do
+nothing.
+
+With `VDU 5`, what BASIC prints is drawn on the canvas, each character in
+the 8x8 font with its top left at the graphics cursor, in the foreground
+colour and action; it lasts until `VDU 4`, `MODE` or the command's end.
+
+```basic
+10 MODE 1
+20 GCOL 1: CIRCLE FILL 640, 512, 200
+30 GCOL 3, 3: CIRCLE FILL 640, 512, 100
+40 GCOL 2: RECTANGLE FILL 0, 0, 1279, 40
+50 GCOL 3: VDU 5: MOVE 560, 900: PRINT "KORA": VDU 4
+60 PRINT POINT(640, 512)
+```
+
+**Differences from BBC BASIC:**
+- Every canvas has 256 colour indexes and square pixels. A mode's 2, 4 or
+  16 colours are its first ones, the BBC's (black, red, yellow and white
+  in four); colour numbers wrap at them. 8 to 15 do not flash: they show
+  as 0 to 7. The 256-colour modes have VGA's palette, as Python's canvas,
+  and `GCOL` reaches colours 0 to 127 there (no `TINT`).
+- Modes whose pixels were not square have the finer of their two
+  resolutions: `MODE 0` is 640x512, `MODE 2` 320x256.
+- Drawing before `MODE` opens `MODE 12`'s canvas (640x512, 16 colours).
+  On a canvas Python or Classic BASIC opened, BBC BASIC draws as it is,
+  1280 units across, with 256 colours.
+- `COLOUR c` gives the text the colour as the palette has it then;
+  redefining it later does not change the text already printed.
+- `VDU` sends codes; `PRINT CHR$(17)` prints a character, it is not
+  `COLOUR`.
+- `PLOT 136` fills in its colour whatever the action. Not there: `TINT`,
+  `GCOL`'s patterns, the graphics and text windows (`VDU 24` and 28), `VDU
+  23`'s characters, sprites and the font plots (208 and up, which only
+  move the cursor).
+- Coordinates wrap at 16 bits, as `VDU 25` sends them.
+- The new keywords are no longer names: `BY = 1` and `LINE = 1` are
+  errors (`MODEL` works).
+
+### Sound
+
+*Planned (steps 5g to 5j).*
+
+Sound in both languages: a software synthesizer on the audio jack, then
+HDMI.
 
 ## Startup and configuration
 

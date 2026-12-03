@@ -67,7 +67,10 @@ HELP = """KoraCLI: Python at the prompt.
   r, g, b) and palette(i) change and read the 256 colours (VGA's at first).
   Classic BASIC has GW-BASIC's SCREEN 13, PSET (x, y), LINE (x1, y1)-
   (x2, y2), CIRCLE (x, y), r, PAINT (x, y), DRAW "...", COLOR, PALETTE and
-  POINT(x, y). The canvas stays in front after a command until a key;
+  POINT(x, y). BBC BASIC has BASIC V's MODE 1, GCOL c, MOVE x, y,
+  DRAW x, y, PLOT k, x, y, CIRCLE x, y, r, RECTANGLE, ELLIPSE, FILL,
+  ORIGIN, CLG, COLOUR, VDU and POINT(x, y), in units from the bottom left
+  (1280 across). The canvas stays in front after a command until a key;
   Meta+M switches."""
 
 

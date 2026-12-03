@@ -632,7 +632,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   marks to show, colours refused); the smoke test's `koracli canvas`
   (drawn at the prompt in a screendump, in front until a key, `input()`,
   ESC and Ctrl+C through the canvas).
-- [ ] **5e. Classic BASIC's graphics:** `SCREEN`, `PSET`/`PRESET`, `LINE`,
+- [x] **5e. Classic BASIC's graphics:** `SCREEN`, `PSET`/`PRESET`, `LINE`,
   `CIRCLE`, `PAINT`, `POINT`, `COLOR`, `DRAW "..."`, `PALETTE`. (#145)
   Built: `user/koracli/classicgfx.py`, loaded when a program first draws,
   over the canvas (`canvas.py`, the one Python draws on), keeping what
@@ -651,7 +651,27 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
 - [ ] **5f. BBC BASIC's graphics:** `MODE`, `GCOL`, `CLG`, `MOVE`, `DRAW`,
   `PLOT`, `POINT`, `CIRCLE`, `ELLIPSE`, `RECTANGLE`, `FILL`, `LINE`,
   `ORIGIN`, `COLOUR l, r, g, b`, `VDU 19` and `VDU 5`, in 1280x1024
-  graphics units from the bottom left.
+  graphics units from the bottom left. (#146)
+  Built: `user/koracli/bbcgfx.py`, BBC BASIC's VDU driver over the canvas,
+  loaded when first used: each statement is the VDU sequence BBC BASIC
+  makes of it, the driver keeping the graphics cursor and the two points
+  before it, the origin, GCOL's actions and VDU 5. Units are 1280 across
+  any canvas, square, wrapping at 16 bits. The modes of BASIC V up to 28
+  (but 16, 17 and 22 to 24) as sizes with square pixels and the finer
+  resolution (`MODE 0` is 640x512), their 2, 4 or 16 colours the BBC's
+  first, 256 VGA's; 3, 6 and 7 close the canvas. All of PLOT's shapes up
+  to 200 (lines dotted or without end points, row fills, triangles,
+  parallelograms, floods, circles, arcs, segments, sectors, block copies
+  and moves, sheared ellipses drawn row by row); GCOL's eight actions
+  through a mask and `_canvas`'s `combine` (`palette_combine` in C), so
+  EOR plots each pixel once; `COLOUR c` as the canvas shows the colour
+  (24-bit escapes); VDU's text and cursor codes and `VDU 23, 1`; `VDU 5`
+  until `VDU 4`, `MODE` or the command's end.
+  Tests: `palette_test.c` (`palette_combine`), `koracli_bbc_graphics.py`
+  (unix port: each statement and PLOT code in pictures of the canvas's
+  corner, the actions, VDU, VDU 5, errors, a program, the keywords); the
+  smoke test's `koracli bbc graphics` (a picture drawn at the prompt in a
+  screendump, `POINT`, `MODE 7` closing it).
 - [ ] **5g. A sound device.** Circle's PWM sound on the audio jack, with its
   DMA (more of Circle vendored: ask first); a syscall writes samples.
 - [ ] **5h. The synthesizer and `sound()` in Python:** a few voices mixed in
