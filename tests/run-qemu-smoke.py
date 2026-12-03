@@ -2285,6 +2285,49 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
     yield ("koracli canvas: drawn from Python, in front until a key; keys, ESC and Ctrl+C "
            "through it"), canvas_koracli
 
+    def koracli_basic_graphics():
+        # Classic BASIC's graphics (KoraCLI 5e), typed at KoraCLI's prompt in
+        # BASIC mode: GW-BASIC's SCREEN, CIRCLE, PAINT, LINE and DRAW on the
+        # canvas, in front after the command (a screendump); POINT reads it
+        # back once a key has brought KoraCLI back, and SCREEN 0 closes it.
+        koracli_front = rb"screens: screen \d+ in front \(koracli\)"
+        q.key("f4")
+        q.expect(rb"READY\.\r?\n")
+        time.sleep(0.2)
+        q.send('SCREEN 13: CIRCLE (160, 100), 60, 4: PAINT (160, 100), 4: '
+               'LINE (0, 190)-(319, 199), 14, BF: DRAW "C15 BM150,20 R20 D20 L20 U20"\r')
+        q.expect(rb"screens: screen \d+ open for canvas \(pid \d+\), 320x200")
+        q.expect(rb"^READY\.\r?$")
+        time.sleep(0.3)
+        shot = q.screendump("koracli-basic-graphics")
+
+        def is_(x, y, want, what):
+            got = pixel(shot, 32 + 3 * x + 1, 84 + 3 * y + 1)  # 320x200, 3 times, at 32,84
+            if not near(got, want):
+                raise Failure("koracli basic graphics: %s: %d,%d is %s, not %s"
+                              % (what, x, y, got, want))
+
+        is_(160, 100, (170, 0, 0), "the circle, painted red")
+        is_(160, 45, (170, 0, 0), "the circle, near its top")
+        is_(100, 100, (170, 0, 0), "the circle's left")
+        is_(99, 100, (0, 0, 0), "outside the circle")
+        is_(5, 195, (255, 255, 85), "the filled box")
+        is_(150, 30, (255, 255, 255), "DRAW's square, its left side")
+        is_(170, 30, (255, 255, 255), "DRAW's square, its right side")
+        is_(160, 30, (0, 0, 0), "inside DRAW's square")
+        is_(5, 5, (0, 0, 0), "the background")
+        q.send("PRINT POINT(160, 100); POINT(0); POINT(1)\r")
+        q.expect(koracli_front)  # the first key brought KoraCLI back
+        q.expect(rb"^ 4  150  20 \r?$")
+        q.expect(rb"^READY\.\r?$")
+        q.send("SCREEN 0\r")
+        q.expect(rb"screens: screen \d+ closed \(canvas\), closed by its program")
+        q.expect(rb"^READY\.\r?$")
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+    yield ("koracli basic graphics: GW-BASIC's SCREEN, CIRCLE, PAINT, LINE and DRAW on "
+           "the canvas"), koracli_basic_graphics
+
     if keyboard:
         gap = 0.1 if keyboard == "USB" else 0.02
 

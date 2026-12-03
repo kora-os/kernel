@@ -6,7 +6,10 @@
 # additions (ELSE, WHILE/WEND, ' comments, INKEY$, &H, STRING$, SWAP, MOD).
 # PEEK, POKE, WAIT, USR and SYS with an address reach real memory and run
 # machine code (phase 4), through the runtime's `machine`; PIN reaches the
-# GPIO (step 4e), through the runtime's `pin`.
+# GPIO (step 4e), through the runtime's `pin`. The graphics are GW-BASIC's
+# (step 5e): SCREEN, PSET, LINE, CIRCLE, PAINT, DRAW and the rest, parsed
+# here and drawn on the canvas by classicgfx.py, through the runtime's
+# `graphics()`.
 #
 # A line is stored as typed and parsed the first time it runs, into a list of
 # Python closures, one per statement, kept until the line changes. A
@@ -55,10 +58,11 @@ except ImportError:
 # --- Words -------------------------------------------------------------------------
 
 STATEMENTS = (
-    "AUTO", "CLR", "CLS", "CONT", "DATA", "DEF", "DIM", "ELSE", "END", "FOR", "GET",
-    "GOSUB", "GOTO", "IF", "INPUT", "LET", "LIST", "LOAD", "NEW", "NEXT", "ON", "PIN", "POKE",
-    "PRINT", "RANDOMIZE", "READ", "REM", "RENUM", "RESTORE", "RETURN", "RUN", "SAVE",
-    "STOP", "SWAP", "SYS", "WAIT", "WEND", "WHILE",
+    "AUTO", "CIRCLE", "CLR", "CLS", "COLOR", "CONT", "DATA", "DEF", "DIM", "DRAW", "ELSE",
+    "END", "FOR", "GET", "GOSUB", "GOTO", "IF", "INPUT", "LET", "LINE", "LIST", "LOAD", "NEW",
+    "NEXT", "ON", "PAINT", "PALETTE", "PIN", "POKE", "PRESET", "PRINT", "PSET", "RANDOMIZE",
+    "READ", "REM", "RENUM", "RESTORE", "RETURN", "RUN", "SAVE", "SCREEN", "STOP", "SWAP",
+    "SYS", "WAIT", "WEND", "WHILE",
 )
 OPERATORS = ("AND", "OR", "XOR", "MOD", "NOT")
 CLAUSES = ("THEN", "TO", "STEP", "GOTO", "GOSUB", "ELSE")
@@ -73,7 +77,7 @@ FUNCTIONS = {
     "SPACE$": ("n", 1, "s"), "LEFT$": ("sn", 2, "s"), "RIGHT$": ("sn", 2, "s"),
     "MID$": ("snn", 2, "s"), "INSTR": ("nss", 2, "n"), "STRING$": ("n*", 2, "s"),
     "PEEK": ("n", 1, "n"), "USR": ("n" * 9, 1, "n"),  # USR: an address, 8 arguments
-    "PIN": ("n", 1, "n"),
+    "PIN": ("n", 1, "n"), "POINT": ("nn", 1, "n"),
 }
 KEYWORDS = set(STATEMENTS + OPERATORS + CLAUSES + tuple(FUNCTIONS) +
                ("FN", "INKEY$", "TAB", "SPC"))
@@ -1250,12 +1254,135 @@ class Compiler:
         out.append(rt.clear)
 
     def s_CLS(self, out, kinds, in_then):
+        # CLS clears the text and, while there is a canvas, the canvas;
+        # GW-BASIC's CLS 1 the canvas only, CLS 2 the text only.
+        which = None if self.at_end(in_then) else self.num()
         rt = self.rt
 
         def cls():
-            rt.out.write("\x1b[2J\x1b[H")
-            rt.out.col = 0
+            n = 0 if which is None else to_int(which())
+            if not 0 <= n <= 2:
+                raise BasicError(QUANTITY)
+            if n != 2 and (n == 1 or rt.has_canvas()):
+                rt.graphics().cls()
+            if n != 1:
+                rt.out.write("\x1b[2J\x1b[H")
+                rt.out.col = 0
         out.append(cls)
+
+    # Graphics (step 5e): GW-BASIC's, drawn by classicgfx.py.
+
+    def coords(self):
+        """[STEP](x, y): (step, x, y), the coordinates as closures."""
+        step = self.take_kw(("STEP",)) is not None
+        self.expect_op("(")
+        x = self.num()
+        self.expect_op(",")
+        y = self.num()
+        self.expect_op(")")
+        return step, x, y
+
+    def optional(self, in_then):
+        """An argument that may be left out (before a comma or the end)."""
+        if self.is_op(",") or self.at_end(in_then):
+            return None
+        return self.num()
+
+    def optionals(self, n, in_then):
+        """Up to `n` more arguments, after commas, each of which may be left
+        out: closures or None."""
+        out = []
+        while len(out) < n and self.is_op(","):
+            self.pos += 1
+            out.append(self.optional(in_then))
+        return out + [None] * (n - len(out))
+
+    def s_SCREEN(self, out, kinds, in_then):
+        n = self.num()
+        extra = self.optionals(3, in_then)  # colour burst, pages
+        rt = self.rt
+        out.append(lambda: rt.graphics().screen(n(), [_value(f) for f in extra]))
+
+    def s_PSET(self, out, kinds, in_then):
+        self.pset(out, in_then, False)
+
+    def s_PRESET(self, out, kinds, in_then):
+        self.pset(out, in_then, True)
+
+    def pset(self, out, in_then, reset):
+        step, x, y = self.coords()
+        c = self.optionals(1, in_then)[0]
+        rt = self.rt
+        out.append(lambda: rt.graphics().pset(step, x(), y(), _value(c), reset))
+
+    def s_LINE(self, out, kinds, in_then):
+        start = None if self.is_op("-") else self.coords()
+        self.expect_op("-")
+        end = self.coords()
+        c = box = style = None
+        if self.is_op(","):
+            self.pos += 1
+            c = self.optional(in_then)
+            if self.is_op(","):
+                self.pos += 1
+                t = self.peek()
+                if t is not None and t[0] == "W" and t[1].upper() in ("B", "BF"):
+                    box = t[1].upper()
+                    self.pos += 1
+                elif not (self.is_op(",") or self.at_end(in_then)):
+                    raise BasicError(SYNTAX)
+                if self.is_op(","):
+                    self.pos += 1
+                    style = self.num()
+        rt = self.rt
+
+        def line():
+            a = None if start is None else (start[0], start[1](), start[2]())
+            rt.graphics().line(a, (end[0], end[1](), end[2]()), _value(c), box, _value(style))
+        out.append(line)
+
+    def s_CIRCLE(self, out, kinds, in_then):
+        step, x, y = self.coords()
+        self.expect_op(",")
+        r = self.num()
+        c, start, end, aspect = self.optionals(4, in_then)
+        rt = self.rt
+        out.append(lambda: rt.graphics().circle(step, x(), y(), r(), _value(c), _value(start),
+                                                _value(end), _value(aspect)))
+
+    def s_PAINT(self, out, kinds, in_then):
+        step, x, y = self.coords()
+        c, border = self.optionals(2, in_then)  # a tile (a string) is TYPE MISMATCH
+        rt = self.rt
+        out.append(lambda: rt.graphics().paint(step, x(), y(), _value(c), _value(border)))
+
+    def s_COLOR(self, out, kinds, in_then):
+        f = self.optional(in_then)
+        b = self.optionals(1, in_then)[0]
+        rt = self.rt
+        if f is None and b is None:
+            return
+        out.append(lambda: rt.graphics().color(_value(f), _value(b)))
+
+    def s_PALETTE(self, out, kinds, in_then):
+        rt = self.rt
+        if self.at_end(in_then):
+            out.append(lambda: rt.graphics().palette(None, ()))
+            return
+        i = self.num()
+        self.expect_op(",")
+        rgb = [self.num()]
+        if self.is_op(","):  # PALETTE i, r, g, b
+            self.pos += 1
+            rgb.append(self.num())
+            self.expect_op(",")
+            rgb.append(self.num())
+        out.append(lambda: rt.graphics().palette(i(), [f() for f in rgb]))
+
+    def s_DRAW(self, out, kinds, in_then):
+        s = self.string()
+        rt = self.rt
+        out.append(lambda: rt.graphics().draw(s(), rt.scalar_get))
 
     def s_RANDOMIZE(self, out, kinds, in_then):
         seed = None if self.at_end(in_then) else self.num()
@@ -1447,6 +1574,11 @@ def _pin(v):
     return int(v)
 
 
+def _value(f):
+    """An argument that may have been left out: its value, or None."""
+    return None if f is None else f()
+
+
 def _byte(v):
     """POKE's and WAIT's byte: 0 to 255, toward zero."""
     if v != v or v < 0 or v >= 256:
@@ -1556,6 +1688,11 @@ def _builtin(name, fs, a, rt):
         return lambda: float(rt.machine("peek", to_address(f())))
     if name == "PIN":
         return lambda: float(rt.pin(_pin(f())))
+    if name == "POINT":
+        if len(fs) == 1:
+            return lambda: rt.graphics().point_n(f())
+        g = fs[1]
+        return lambda: rt.graphics().point(f(), g())
     if name == "USR":
         rest = fs[1:]
         return lambda: float(rt.machine("call", to_address(f()), *[to_word(g()) for g in rest]))
@@ -1657,6 +1794,23 @@ class Interpreter(basic.Runtime):
         super().__init__(write, readline, getkey, width, ns, command, normalize, ticks_ms())
         self.fns = {}
         self.ti_base = 0
+        self.gfx = None
+
+    def graphics(self):
+        """GW-BASIC's graphics (classicgfx.py), loaded when first used."""
+        if self.gfx is None:
+            import classicgfx
+            self.gfx = classicgfx.Graphics()
+        return self.gfx
+
+    def has_canvas(self):
+        if self.gfx is not None:
+            return self.gfx.open()
+        try:
+            import canvas
+        except ImportError:
+            return False
+        return canvas.size() is not None
 
     # What the runtime asks of the dialect.
 

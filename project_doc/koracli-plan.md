@@ -611,7 +611,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   fills with and without a border, a display-sized comb),
   `canvas_surface.py` (the unix port), `canvasprobe.py` (smoke: a
   screendump of a 320x200 surface scaled 3 times, resized and closed).
-- [ ] **5d. The canvas from Python.** (#144) `mode()`, `cls()`,
+- [x] **5d. The canvas from Python.** (#144) `mode()`, `cls()`,
   `colour()`, `plot()`, `line()`, `circle()`, `fill()`, `text()`,
   `point()`, `set_palette()`; keys and ESC through the canvas while it is
   in front; screendumps in the smoke test.
@@ -633,7 +633,21 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   (drawn at the prompt in a screendump, in front until a key, `input()`,
   ESC and Ctrl+C through the canvas).
 - [ ] **5e. Classic BASIC's graphics:** `SCREEN`, `PSET`/`PRESET`, `LINE`,
-  `CIRCLE`, `PAINT`, `POINT`, `COLOR`, `DRAW "..."`, `PALETTE`.
+  `CIRCLE`, `PAINT`, `POINT`, `COLOR`, `DRAW "..."`, `PALETTE`. (#145)
+  Built: `user/koracli/classicgfx.py`, loaded when a program first draws,
+  over the canvas (`canvas.py`, the one Python draws on), keeping what
+  GW-BASIC keeps besides: the last point (`STEP`, `POINT(n)`) and `DRAW`'s
+  angle, scale and colour. `SCREEN` 1, 2, 7 to 13 open the canvas at their
+  sizes (CGA's colours first in 1 and 2), 0 closes it; every mode has 256
+  colours and square pixels. `LINE` with `B`, `BF` and a style, `CIRCLE`'s
+  arcs (on the points of framebuf's ellipse) and aspect, `PAINT` up to a
+  border, `PALETTE i, r, g, b` and EGA's `PALETTE i, c`, all of `DRAW`
+  (`=name;` and `Xname;` too), `CLS 1` and `CLS 2`. Coordinates are
+  GW-BASIC's integers, which also keeps framebuf's line loops short.
+  Tests: `koracli_graphics.py` (unix port: each statement in pictures of
+  the canvas's corner, its errors, a program, the keywords); the smoke
+  test's `koracli basic graphics` (a picture drawn at the prompt in a
+  screendump, `SCREEN 0` bringing KoraCLI back).
 - [ ] **5f. BBC BASIC's graphics:** `MODE`, `GCOL`, `CLG`, `MOVE`, `DRAW`,
   `PLOT`, `POINT`, `CIRCLE`, `ELLIPSE`, `RECTANGLE`, `FILL`, `LINE`,
   `ORIGIN`, `COLOUR l, r, g, b`, `VDU 19` and `VDU 5`, in 1280x1024
