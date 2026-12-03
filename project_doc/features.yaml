@@ -339,7 +339,7 @@ categories:
         name: Graphics and sound
         status: in_progress
         description: One graphics and sound library for both languages, drawing on a screen of its own.
-        prs: [141, 142, 143, 144]
+        prs: [141, 142, 143, 144, 145]
       - id: koracli-screen-editor
         name: Full-screen editor
         status: planned

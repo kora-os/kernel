@@ -65,7 +65,10 @@ HELP = """KoraCLI: Python at the prompt.
   circle(x, y, r), ellipse(x, y, rx, ry) (fill=True fills them), fill(x, y)
   floods, text(s, x, y), point(x, y) reads, cls() clears, set_palette(i,
   r, g, b) and palette(i) change and read the 256 colours (VGA's at first).
-  The canvas stays in front after a command until a key; Meta+M switches."""
+  Classic BASIC has GW-BASIC's SCREEN 13, PSET (x, y), LINE (x1, y1)-
+  (x2, y2), CIRCLE (x, y), r, PAINT (x, y), DRAW "...", COLOR, PALETTE and
+  POINT(x, y). The canvas stays in front after a command until a key;
+  Meta+M switches."""
 
 
 def write(s):

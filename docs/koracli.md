@@ -347,12 +347,14 @@ Statements:
 | Data | `DATA`, `READ`, `RESTORE [line]` |
 | Python | `SYS "name", args` (see Calling Python from BASIC) |
 | Memory and GPIO | `POKE a, v`, `WAIT a, mask[, xor]`, `SYS a[, args]`, `PIN n = v`, `PIN n OUT`, `PIN n IN [UP \| DOWN]` (see Machine access) |
+| Graphics | `SCREEN`, `PSET`, `PRESET`, `LINE`, `CIRCLE`, `PAINT`, `DRAW`, `COLOR`, `PALETTE`, `CLS [n]` (see Graphics in Classic BASIC) |
 | Others | `REM` or `'`, `RANDOMIZE [n]` |
 
 Functions: `ABS`, `ATN`, `COS`, `EXP`, `INT`, `LOG`, `RND`, `SGN`, `SIN`,
 `SQR`, `TAN`; `ASC`, `CHR$`, `HEX$`, `INSTR([start,] s$, t$)`, `LEFT$`,
 `LEN`, `MID$`, `RIGHT$`, `SPACE$`, `STR$`, `STRING$(n, c)`, `VAL`; `FRE`,
-`POS`, `INKEY$`; `PEEK(a)`, `USR(a[, args])` and `PIN(n)`; and the clock
+`POS`, `INKEY$`; `PEEK(a)`, `USR(a[, args])` and `PIN(n)`; `POINT(x, y)`
+and `POINT(n)`; and the clock
 `TI` (sixtieths of a second) and `TI$` (`"HHMMSS"`, which can be set).
 
 Operators, from the tightest: `^`; unary `-`; `*` and `/`; `\` (integer
@@ -378,7 +380,8 @@ when the line runs: `?SYNTAX ERROR IN 10`.
 - The whole name counts, and keywords inside names are left alone (above).
 - From GW-BASIC and MSX: `ELSE`, `WHILE`/`WEND`, `'` remarks, `INKEY$`,
   `&H` hex numbers, `HEX$`, `INSTR`, `SPACE$`, `STRING$`, `SWAP`, `MOD`,
-  `\`, `XOR`, `CLS` and `RANDOMIZE`.
+  `\`, `XOR`, `CLS` and `RANDOMIZE`; GW-BASIC's graphics (see Graphics
+  in Classic BASIC).
 - Numbers are 64-bit floating point (16 digits inside, 9 printed), and
   whole numbers (`%`, `AND`, `OR`, `NOT`) 32 bits, not 16. Strings have no
   length limit, and `CHR$` takes any Unicode character.
@@ -1074,8 +1077,8 @@ canvas below sends them to KoraCLI instead.
 
 ### The canvas
 
-*Works (step 5d), in Python; Classic BASIC's and BBC BASIC's words for it
-come with steps 5e and 5f.*
+*Works (step 5d), in Python; Classic BASIC's words for it work (step 5e,
+Graphics in Classic BASIC), and BBC BASIC's come with step 5f.*
 
 The canvas is a screen of its own for graphics, 320x200 by default, scaled
 by the screen manager to the display. It keeps its picture between
@@ -1132,17 +1135,75 @@ file.py`) that uses the `canvas` module sends its canvas's keys to
 KoraCLI's console too, as if typed there; its canvas closes when the
 script ends, and KoraCLI comes back then.
 
+### Graphics in Classic BASIC
+
+*Works (step 5e).*
+
+Classic BASIC draws on the canvas with GW-BASIC's words. It is the same
+canvas as Python's, so a picture drawn in one language can be finished in
+the other, and it comes to front and goes back as it does for Python.
+
+| Statement | What it does |
+|---|---|
+| `SCREEN n` | A canvas of mode `n`'s size, cleared: 1, 7 and 13 are 320x200; 2 and 8 640x200; 9 and 10 640x350; 11 and 12 640x480. `SCREEN 0` closes it (text only) |
+| `PSET (x, y)[, c]` | A point, in the drawing colour or `c` |
+| `PRESET (x, y)[, c]` | A point, in the background colour or `c` |
+| `LINE (x1, y1)-(x2, y2)[, c]` | A line; `LINE -(x2, y2)` starts at the last point |
+| `LINE (x1, y1)-(x2, y2), [c], B` | A box; `BF` a filled box |
+| `LINE (x1, y1)-(x2, y2), [c], [B], style` | A dotted line or box: 16 bits, a point for each 1 (`&HF0F0`) |
+| `CIRCLE (x, y), r[, c]` | A circle |
+| `CIRCLE (x, y), r, [c], [start], [end], [aspect]` | An arc, counter-clockwise from `start` to `end` in radians (0 to the right; negative ones also draw the radius), and an ellipse: an aspect under 1 makes it flatter, over 1 taller |
+| `PAINT (x, y)[, c[, border]]` | Fills from (x, y) out to the border colour (`c` itself by default) |
+| `COLOR [f][, b]` | The drawing colour (15 at first) and the background (0, which `CLS` and `PRESET` use) |
+| `PALETTE i, r, g, b` | Colour `i` redefined (0 to 255 each); `PALETTE i, c` with EGA's 64 colours (0 to 63, -1 leaves it); `PALETTE` alone puts VGA's back |
+| `DRAW "..."` | GW-BASIC's drawing language (below) |
+| `CLS`, `CLS 1`, `CLS 2` | `CLS` clears the text and, while there is a canvas, the canvas; `CLS 1` the canvas only, `CLS 2` the text only |
+
+`POINT(x, y)` is a point's colour (-1 off the canvas, or with none), and
+`POINT(0)` and `POINT(1)` the last point's x and y (`POINT(2)` and
+`POINT(3)` too). A point may be written `STEP(dx, dy)`, from the last
+point: the end of the last `LINE`, a circle's centre, the last `PSET`,
+`PAINT` or `DRAW`, and the canvas's centre after `SCREEN` and `CLS`.
+
+`DRAW`'s letters, each followed by a number (or `=name;`, a variable's
+value): `U`, `D`, `L`, `R` and the diagonals `E`, `F`, `G`, `H` draw that
+many points up, down, left, right, up-right, down-right, down-left and
+up-left (1 without a number); `M x,y` draws to (x, y), and `M +x,-y` by
+that much; `B` before one moves without drawing, `N` draws and comes back;
+`A n` turns the directions by n times 90 degrees and `TA n` by n degrees,
+counter-clockwise; `S n` scales them by n/4; `C n` is the colour; `P c,b`
+paints; `Xname;` draws the string in `name$`'s variable. Spaces and `;`
+between them are ignored.
+
+```basic
+10 SCREEN 13
+20 CIRCLE (160, 100), 60, 4: PAINT (160, 100), 4
+30 LINE (40, 170)-(280, 190), 14, BF
+40 DRAW "C15 BM150,40 R20 D20 L20 U20"
+50 PRINT POINT(160, 100)
+```
+
+**Differences from GW-BASIC:**
+- Every mode has the canvas's 256 colours and square pixels, so 640x200
+  looks squashed. `SCREEN 1` and `SCREEN 2` start with CGA's colours in
+  their first four and two (and the drawing colour 3 and 1).
+- `SCREEN`'s pages must be 0. Not there: `WINDOW`, `VIEW`, `PMAP`, `GET`
+  and `PUT` of pictures, and `PAINT`'s tiles.
+- Drawing before `SCREEN` opens a 320x200 canvas, as Python's functions do,
+  instead of an error. `COLOR` is the canvas's, not the text's.
+- `PRINT` and `INPUT` stay on KoraCLI's screen, behind the canvas.
+- Coordinates are whole numbers from -32768 to 32767, as GW-BASIC's
+  integers; beyond is `?ILLEGAL QUANTITY ERROR`, as are colours outside 0
+  to 255 (GW-BASIC's Illegal function call).
+- The new keywords are no longer names: `LINE = 1` is an error (`LINES`
+  works).
+
 ### Drawing and sound
 
-*Planned (steps 5e to 5j).*
+*Planned (steps 5f to 5j).*
 
-The same graphics and sound functions exist in both languages: `CLS`,
-`MODE`, `PLOT`, `DRAW`, `CIRCLE`, `SOUND` and the rest in BASIC, spelled as
-each dialect spells them (Classic BASIC GW-BASIC's `PSET`, `LINE`,
-`CIRCLE`, `PAINT` and `DRAW`; BBC BASIC its own), and `cls()`, `mode()`,
-`plot()` in Python. Drawing happens on a screen of its own, which comes to
-the front while a program draws; KoraCLI's own screen comes back when the
-program ends, or with Meta+M.
+BBC BASIC's graphics (`MODE`, `GCOL`, `PLOT`, `DRAW`, `CIRCLE` and the
+rest) on the same canvas, then sound in both languages.
 
 ## Startup and configuration
 
