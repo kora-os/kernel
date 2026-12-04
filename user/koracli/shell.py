@@ -8,12 +8,15 @@
 # (KeyboardInterrupt).
 # The console stays in key-event mode, and input() reads the keys as bytes.
 # The canvas (sys:python/canvas.py) comes to front when a command draws on
-# it and stays there after it, until a key brings KoraCLI back.
+# it and stays there after it, until a key brings KoraCLI back. Ctrl+C, at
+# the prompt or in a command, also quiets the sound (sys:python/synth.py),
+# as Escape did on the BBC Micro.
 
 import sys
 
 import canvas
 import kora
+import synth
 
 import bang
 import commands
@@ -29,6 +32,7 @@ MACHINE_NAMES = ("peek", "peek16", "peek32", "peek64", "poke", "poke16", "poke32
                  "call", "pin", "IN", "OUT", "UP", "DOWN")
 CANVAS_NAMES = ("mode", "cls", "colour", "color", "plot", "point", "line", "rect", "circle",
                 "ellipse", "fill", "text", "set_palette", "palette", "show", "autoshow", "mouse")
+SOUND_NAMES = ("sound", "rest", "quiet")
 
 HELP = """KoraCLI: Python at the prompt.
   Enter runs a line; a block (def, for, if...) runs at the second blank line,
@@ -71,7 +75,10 @@ HELP = """KoraCLI: Python at the prompt.
   DRAW x, y, PLOT k, x, y, CIRCLE x, y, r, RECTANGLE, ELLIPSE, FILL,
   ORIGIN, CLG, COLOUR, VDU and POINT(x, y), in units from the bottom left
   (1280 across). The canvas stays in front after a command until a key;
-  Meta+M switches."""
+  Meta+M switches.
+  Sound: sound(440) plays a note (sound(hz, seconds, volume=0..15,
+  voice=0..3, wave="noise") the rest), rest(seconds) waits on a voice,
+  quiet() or Ctrl+C silences every voice; notes play on while you type."""
 
 
 def write(s):
@@ -117,6 +124,7 @@ def run_python(text, ns):
         exec(dispatch.compile_block(text), ns)
     except KeyboardInterrupt:
         print("KeyboardInterrupt")
+        quiet_sound()
     except SystemExit:
         raise
     except BaseException as e:
@@ -223,6 +231,7 @@ def run_basic(text, state):
     except KeyboardInterrupt:
         b.out.newline_if_needed()
         b.report_break(None, "BREAK")
+        quiet_sound()
     except Exception as e:  # a mistake in the interpreter, not the program
         sys.print_exception(e)
     finally:
@@ -351,13 +360,27 @@ def read_action(ed, state):
 
 def drop_line(ed):
     """Ctrl+C at the prompt: the line is dropped (^C), even if another Ctrl+C
-    comes meanwhile."""
+    comes meanwhile, and the sound quieted."""
     while True:
         try:
             ed.cancel()
+            break
+        except KeyboardInterrupt:
+            pass
+    quiet_sound()
+
+
+def quiet_sound():
+    """Every voice silenced (Ctrl+C), even if another Ctrl+C comes."""
+    for _ in range(3):
+        try:
+            synth.quiet()
             return
         except KeyboardInterrupt:
             pass
+        except Exception as e:
+            sys.print_exception(e)
+            return
 
 
 def follow_width(ed, state):
@@ -385,6 +408,10 @@ def main():
     ns["canvas"] = canvas
     for name in CANVAS_NAMES:
         ns[name] = getattr(canvas, name)
+    # Sound (step 5h), and the synth module for the rest.
+    ns["synth"] = synth
+    for name in SOUND_NAMES:
+        ns[name] = getattr(synth, name)
     ed = editor.Editor(write, width)
     commands.register()
     try:
@@ -419,6 +446,7 @@ def main():
                         print("KeyboardInterrupt")
                     except KeyboardInterrupt:
                         pass
+                    quiet_sound()
                 except Exception as e:  # the canvas's screen, say
                     sys.print_exception(e)
                 try:

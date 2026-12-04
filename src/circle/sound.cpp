@@ -2,9 +2,11 @@
 //
 // The Pi's audio jack: Circle's PWM sound (both PWM channels on GPIO 40 and
 // 41, fed by a DMA channel from two buffers in turn) as the sound device's
-// output (drivers/sound.h). It starts at boot and plays silence until a
-// program writes; Circle's queue holds what was written, converted to the
-// PWM's range, and its "need data" callback wakes the writers.
+// output (drivers/sound.h). It starts at boot and plays the sound device's
+// mix, silence until a program writes or plays a note. Each time the DMA
+// has moved a buffer, Circle's "need data" callback asks for the next
+// frames of the mix (sound_fill), which Circle's queue holds, converted to
+// the PWM's range, until a buffer takes them: one buffer's worth ahead.
 
 #include <circle/interrupt.h>
 #include <circle/sound/pwmsoundbasedevice.h>
@@ -39,11 +41,11 @@ bool jack_active(void) {
 }
 
 void jack_need_data(void *) {
-    sound_room();
+    sound_fill();
 }
 
 struct sound_backend jack_backend = {
-    SOUND_OUTPUT_JACK, 0, jack_write, jack_queued, jack_active,
+    SOUND_OUTPUT_JACK, SOUND_CHUNK / SOUND_CHANNELS, jack_write, jack_queued, jack_active,
 };
 
 }  // namespace
@@ -61,8 +63,6 @@ void circle_sound_init(void) {
         return;
     }
     jack = &Sound;
-    jack_backend.queue_frames = Sound.GetQueueSizeFrames();
     sound_register(&jack_backend);
-    tfp_printf("sound: audio jack, %u Hz, %u frames queued at most\n", SOUND_RATE,
-               jack_backend.queue_frames);
+    tfp_printf("sound: audio jack, %u Hz, %u voices\n", SOUND_RATE, SOUND_VOICES);
 }

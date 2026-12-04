@@ -73,6 +73,8 @@ SYSCALL machine_info, SYS_MACHINE_INFO
 SYSCALL display_edid, SYS_DISPLAY_EDID
 SYSCALL sound_info, SYS_SOUND_INFO
 SYSCALL sound_write, SYS_SOUND_WRITE
+SYSCALL sound_play, SYS_SOUND_PLAY
+SYSCALL sound_voice, SYS_SOUND_VOICE
 
 // exit(), rename() and the program entry point come from the libc (user/libc).
 

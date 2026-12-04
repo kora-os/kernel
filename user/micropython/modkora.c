@@ -26,9 +26,14 @@
 //   address(buf)                     where a buffer's bytes are
 //   machine()                        the board and the memory map
 //   Fault                            the exception a fault in them raises
+//   sound_info()                     the sound device: (rate, voices,
+//                                    notes, outputs), or None
+//   sound_play(voice, wave, pitch,   a note queued on a voice (the synth
+//              volume, ms, flags)    module's sound() wraps it)
+//   sound_voice(v)                   the notes on voice v
 //
 // The console parts are KoraCLI's (step 1b, on step 1a's console); running
-// programs is step 1c; memory and machine code are step 4b.
+// programs is step 1c; memory and machine code are step 4b; sound, 5h.
 #include <setjmp.h>
 #include <stdio.h>
 #include <string.h>
@@ -742,6 +747,57 @@ static mp_obj_t kora_machine(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(kora_machine_obj, kora_machine);
 
+// sound_info(): the sound device, (rate, voices, notes, outputs), or None
+// without one (QEMU, virt).
+static mp_obj_t kora_sound_info(void) {
+    struct sound_info in;
+    if (sound_info(&in) != 0) {
+        return mp_const_none;
+    }
+    mp_obj_t items[4] = {
+        mp_obj_new_int_from_uint(in.rate),
+        mp_obj_new_int_from_uint(in.voices),
+        mp_obj_new_int_from_uint(in.notes),
+        mp_obj_new_int_from_uint(in.outputs),
+    };
+    return mp_obj_new_tuple(4, items);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(kora_sound_info_obj, kora_sound_info);
+
+// sound_play(voice, wave, pitch, volume, ms, flags): a note queued on its
+// voice (pitch in millihertz, ms SOUND_FOREVER for ever), waiting while the
+// voice's queue is full. A break meanwhile is KeyboardInterrupt (the note
+// not queued); a bad note or no sound device, OSError.
+static mp_obj_t kora_sound_play(size_t n_args, const mp_obj_t *args) {
+    (void)n_args;
+    struct sound_note note = {
+        .voice = (unsigned int)mp_obj_get_int(args[0]),
+        .wave = (unsigned int)mp_obj_get_int(args[1]),
+        .pitch = (unsigned int)mp_obj_get_int_truncated(args[2]),
+        .volume = (unsigned int)mp_obj_get_int(args[3]),
+        .ms = (unsigned int)mp_obj_get_int_truncated(args[4]),
+        .flags = (unsigned int)mp_obj_get_int(args[5]),
+    };
+    int got = sound_play(&note);
+    if (got == 1) {
+        sig_set(0, SIG_MASK(SIG_BREAK));  // taken: the VM's hook would raise it again
+        mp_raise_type(&mp_type_KeyboardInterrupt);
+    }
+    check(got);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(kora_sound_play_obj, 6, 6, kora_sound_play);
+
+// sound_voice(v): the notes on voice v, the one playing among them.
+static mp_obj_t kora_sound_voice(mp_obj_t voice) {
+    int n = sound_voice((unsigned int)mp_obj_get_int(voice));
+    if (n < 0) {
+        mp_raise_OSError(MP_EINVAL);
+    }
+    return MP_OBJ_NEW_SMALL_INT(n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(kora_sound_voice_obj, kora_sound_voice);
+
 static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__kora) },
     { MP_ROM_QSTR(MP_QSTR_execute), MP_ROM_PTR(&kora_execute_obj) },
@@ -769,6 +825,9 @@ static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_call), MP_ROM_PTR(&kora_call_obj) },
     { MP_ROM_QSTR(MP_QSTR_address), MP_ROM_PTR(&kora_address_obj) },
     { MP_ROM_QSTR(MP_QSTR_machine), MP_ROM_PTR(&kora_machine_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sound_info), MP_ROM_PTR(&kora_sound_info_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sound_play), MP_ROM_PTR(&kora_sound_play_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sound_voice), MP_ROM_PTR(&kora_sound_voice_obj) },
     { MP_ROM_QSTR(MP_QSTR_Fault), MP_ROM_PTR(&mp_type_Fault) },
     { MP_ROM_QSTR(MP_QSTR_COOKED), MP_ROM_INT(CON_COOKED) },
     { MP_ROM_QSTR(MP_QSTR_RAW), MP_ROM_INT(CON_RAW) },

@@ -531,24 +531,49 @@ int machine_info(struct machine_info *out);
  * or -1 for a bad pointer. <libscreen/edid.h> decodes it. */
 long display_edid(void *buf, size_t size);
 
-/* The sound device: the Pi's audio jack (none under QEMU or on virt). A
- * program writes 16-bit signed stereo frames (left, then right) at `rate`;
- * they are queued and played in turn, silence when the queue runs dry.
+/* The sound device: the Pi's audio jack (none under QEMU or on virt). It
+ * plays one mix of what programs write and of the synthesizer's voices.
+ * A program writes 16-bit signed stereo frames (left, then right) at
+ * `rate`; they are queued and played in turn. Each voice plays the notes
+ * queued on it in turn (sound_play). Silence when nothing is left.
  * sound_info() returns 0, or -1 without a sound device or for a bad
  * pointer. sound_write() queues `count` frames, waiting while the queue is
  * full: it returns the frames queued, all of them unless a break (Ctrl+C)
- * stopped the wait, or -1 without a sound device or for a bad pointer. */
+ * stopped the wait, or -1 without a sound device or for a bad pointer.
+ * sound_play() queues a note on its voice, waiting while the voice's queue
+ * is full: 0 once queued, 1 when a break stopped the wait (not queued), -1
+ * for a bad note or without a sound device. sound_voice() is the notes on
+ * a voice (the one playing among them), or -1. */
 enum { SOUND_OUTPUT_JACK = 1 };
 struct sound_info {
     unsigned int rate;           /* frames a second: 48000 */
     unsigned int channels;       /* 2 */
-    unsigned int queue_frames;   /* the queue's size (100 ms) */
-    unsigned int queued_frames;  /* frames waiting to be played */
+    unsigned int queue_frames;   /* the written frames' queue (100 ms) */
+    unsigned int queued_frames;  /* written frames waiting to be played */
     unsigned int outputs;        /* SOUND_OUTPUT_ */
-    unsigned int reserved[3];
+    unsigned int voices;         /* the synthesizer's voices: 4 */
+    unsigned int notes;          /* the notes a voice's queue holds: 16 */
+    unsigned int reserved;
+};
+enum { SOUND_SQUARE = 0, SOUND_NOISE = 1 };  /* a note's wave */
+enum { SOUND_FLUSH = 1 };  /* the voice emptied and silenced first */
+#define SOUND_VOLUME_MAX 15         /* 2 dB a step; 0 is a rest */
+#define SOUND_PITCH_MAX 24000000u   /* millihertz */
+#define SOUND_FOREVER 0xFFFFFFFFu   /* a length: until the voice is flushed */
+struct sound_note {
+    unsigned int voice;        /* 0 to voices - 1 */
+    unsigned int wave;         /* SOUND_SQUARE or SOUND_NOISE (a new value
+                                  `pitch` times a second) */
+    unsigned int pitch;        /* millihertz, 0 to SOUND_PITCH_MAX */
+    unsigned int volume;       /* 0 (a rest) to SOUND_VOLUME_MAX */
+    unsigned int ms;           /* its length, or SOUND_FOREVER */
+    unsigned int flags;        /* SOUND_FLUSH */
+    unsigned int reserved[2];  /* 0 */
 };
 int sound_info(struct sound_info *out);
 long sound_write(const short *frames, size_t count);
+int sound_play(const struct sound_note *note);
+int sound_voice(unsigned int voice);
 
 /* One task (a thread of a program), as task_info() reports it (`ps`). */
 #define TASK_NAME_MAX 16

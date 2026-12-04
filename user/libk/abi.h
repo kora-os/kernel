@@ -80,3 +80,5 @@
 #define SYS_DISPLAY_EDID  72
 #define SYS_SOUND_INFO    73
 #define SYS_SOUND_WRITE   74
+#define SYS_SOUND_PLAY    75
+#define SYS_SOUND_VOICE   76

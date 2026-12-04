@@ -672,7 +672,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   corner, the actions, VDU, VDU 5, errors, a program, the keywords); the
   smoke test's `koracli bbc graphics` (a picture drawn at the prompt in a
   screendump, `POINT`, `MODE 7` closing it).
-- [ ] **5g. A sound device.** Circle's PWM sound on the audio jack, with its
+- [x] **5g. A sound device.** Circle's PWM sound on the audio jack, with its
   DMA (more of Circle vendored: ask first); a syscall writes samples. (#147)
   Built: Circle's `pwmsoundbasedevice`, `soundbasedevice`,
   `dmasoundbuffers`, `gpioclock` and `gpiopin` vendored (the clock's
@@ -687,7 +687,25 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   device, usage, `tone info`); the smoke test's `sound` step (no device
   under QEMU); on a Pi 3 and a Pi 4, `tone` on headphones.
 - [ ] **5h. The synthesizer and `sound()` in Python:** a few voices mixed in
-  C, square waves and noise, a queue so that a sound does not wait.
+  C, square waves and noise, a queue so that a sound does not wait. (#148)
+  Built: the kernel's synthesizer (`src/drivers/synth.c`): four voices,
+  each with a queue of 16 notes (a square wave or the BBC Micro's white
+  noise, a volume 0 to 15 in 2 dB steps, a length or for ever, a flush),
+  mixed with the frames `sound_write` queues (now a queue of the kernel's)
+  in the jack's DMA interrupt, one buffer ahead of what plays; syscalls
+  75 (`sound_play`, waiting while the voice is full, stopped by a break)
+  and 76 (`sound_voice`). Notes outlive their program. `_kora`'s
+  `sound_info`, `sound_play` and `sound_voice`; `user/python/synth.py`
+  (`sound()`, `rest()`, `quiet()` in KoraCLI's namespace, `notes()` and
+  `info()`), silent without a device; Ctrl+C in KoraCLI quiets every
+  voice.
+  Tests: `synth_test.c` (host: notes checked, square waves and noise frame
+  by frame, lengths, rests, full queues, flushes, notes for ever, voices
+  added, volumes), `tone_test.c` (`tone info`'s voices),
+  `synth_sound.py` (unix port: the notes queued over a stand-in, refused
+  arguments, no device), `soundprobe.py` (smoke: no device under QEMU;
+  on a Pi a scale with a beat, a full queue, quiet); on a Pi 3 and a Pi
+  4, `sound()` on headphones.
 - [ ] **5i. `SOUND` in both BASICs:** BBC BASIC's four channels, Classic
   BASIC's `SOUND` and `BEEP`.
 - [ ] **5j. HDMI sound,** fed the same mix as the jack.

@@ -256,3 +256,11 @@ int sound_info(struct sound_info *out) {
 long sound_write(const short *frames, size_t count) {
     return CALL(SYS_SOUND_WRITE, frames, count, 0, 0);
 }
+
+int sound_play(const struct sound_note *note) {
+    return (int)CALL(SYS_SOUND_PLAY, note, 0, 0, 0);
+}
+
+int sound_voice(unsigned int voice) {
+    return (int)CALL(SYS_SOUND_VOICE, voice, 0, 0, 0);
+}

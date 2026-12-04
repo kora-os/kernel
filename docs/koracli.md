@@ -984,7 +984,7 @@ exception, MicroPython's own REPL takes over (Ctrl+D ends it).
 *In progress (phase 5): the display's size (step 5a), screens of their own
 size (5b), the palette surface (5c), the canvas from Python (5d), Classic
 BASIC's graphics (5e) and BBC BASIC's (5f) work; of sound, the device
-(5g).*
+(5g) and `sound()` in Python (5h).*
 
 ### The display
 
@@ -1318,27 +1318,67 @@ colour and action; it lasts until `VDU 4`, `MODE` or the command's end.
 
 ### Sound
 
-*In progress: the sound device works (step 5g); the synthesizer,
-`sound()` in Python and `SOUND` in both BASICs are planned (5h and 5i),
+*In progress: the sound device (step 5g) and the synthesizer with
+`sound()` in Python (5h) work; `SOUND` in both BASICs is planned (5i),
 then HDMI (5j).*
 
 Sound in both languages: a software synthesizer on the audio jack, then
-HDMI.
+HDMI. The synthesizer is the kernel's (`docs/syscalls.md`): four voices,
+each playing the notes queued on it one after the other, mixed together
+on the Pi's 3.5 mm audio jack (16-bit stereo at 48000 Hz).
 
-The device is the Pi's 3.5 mm audio jack, which plays 16-bit stereo at
-48000 Hz from a queue that programs write (`sound_write`, see
-`docs/syscalls.md`). For now only the OS tool `tone` uses it, so in
-KoraCLI it is a command: `tone` in OS mode (F2), `!tone` in Python or
-BASIC mode:
+**Python** has these at the prompt, and the rest in the `synth` module
+(`sys:python/synth.py`, `import synth` in a program):
+
+```
+sound(pitch[, length][, volume=15][, voice=0][, wave="square"][, flush=False])
+rest(length[, voice=0])
+quiet([voice])
+```
+
+- `sound()` queues a note and returns at once: the program carries on
+  while it plays. `pitch` is in hertz (0 to 24000), `length` in seconds
+  (a quarter of a second unless given; `None` plays until the voice is
+  quieted), `volume` 0 to 15 (2 dB a step; 0 is a rest), `voice` 0 to 3.
+- `wave` is `"square"` or `"noise"`: white noise, the BBC Micro's, a new
+  random value `pitch` times a second (a few thousand hertz hisses, a few
+  hundred rumbles).
+- A voice holds 16 notes waiting; a 17th waits for room, which a program
+  can use to keep in time with its music. `synth.notes(v)` is the notes
+  on voice `v`, the one playing among them.
+- `flush=True` empties the voice's queue and plays the note at once.
+- `rest(length)` is silence on a voice, after its notes; `quiet()`
+  silences every voice and empties their queues (`quiet(v)` one).
+- `synth.info()` is the device (its rate, voices, notes and outputs), or
+  `None` without one.
+- Notes play on after the command or program that queued them; Ctrl+C,
+  at the prompt or during a command, quiets every voice (as Escape did on
+  the BBC Micro).
+
+```
+>>> for hz in (262, 294, 330, 349, 392, 440, 494, 523):
+...     sound(hz, 0.2)
+...
+>>> sound(110, None, 6, voice=1)       # a drone until quiet()
+>>> sound(3000, 0.05, wave="noise", voice=3)
+```
+
+**BASIC** gets `SOUND` in step 5i: BBC BASIC's four channels (0 the
+noise), Classic BASIC's `SOUND` and `BEEP`.
+
+**The OS tool `tone`** writes samples to the device itself
+(`sound_write`), mixed with the voices: `tone` in OS mode (F2), `!tone`
+in Python or BASIC mode:
 
 ```
 tone              440 Hz for half a second
 tone 880 250      880 Hz for a quarter of a second
-tone info         the device's rate, queue and outputs
+tone info         the device's rate, queue, voices and outputs
 ```
 
-QEMU and virt have no sound device: `tone` says so. The same in every
-mode and dialect.
+QEMU and virt have no sound device: `tone` says so, and `sound()` is
+silent (its arguments still checked), so a program with sound runs
+there without it. The same in every mode and dialect.
 
 ## Startup and configuration
 
