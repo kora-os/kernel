@@ -76,6 +76,7 @@ run_test elf src/user/elf.c
 run_test virt src/platform/virt.c
 run_test placement src/proc/placement.c
 run_test sd src/drivers/sd.c
+run_test synth src/drivers/synth.c
 run_test readahead src/drivers/readahead.c
 run_test ramdisk_image src/fs/ramdisk_image.c
 run_test fault src/proc/fault.c

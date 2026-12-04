@@ -1152,13 +1152,23 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
 
     def sound():
         # The sound device (KoraCLI 5g) is the Pi's audio jack, started on
-        # hardware only: under QEMU both syscalls answer that there is none.
+        # hardware only: under QEMU its syscalls answer that there is none.
         for command in ("tone", "tone info"):
             q.send(command + "\r")
             q.expect(rb"^tone: no sound device \(QEMU and virt have none\)\r?$")
             q.expect(rb"\] exited with 1")
             q.expect(PROMPT)
-    yield "sound: no sound device under QEMU", sound
+        # soundprobe.py: the synthesizer from Python (step 5h); with no
+        # device, sound() is silent and _kora's calls are refused.
+        q.send("micropython sys:tests/soundprobe.py\r")
+        for case in (rb"device none, sound\(\) silent", rb"refused out of range",
+                     rb"all passed"):
+            m = q.expect(rb"^soundprobe: (?:(" + case + rb")|FAILED ([^\r\n]*))\r?\n", timeout=60)
+            if m.group(2) is not None:
+                raise Failure("soundprobe: %s" % m.group(2).decode(errors="replace"))
+        q.expect(rb"\] exited with 0")
+        q.expect(PROMPT)
+    yield "sound: no sound device under QEMU, sound() silent", sound
 
     def screen_manager_claims():
         # inputprobe: what a screen manager takes from the kernel. A signal at

@@ -75,6 +75,8 @@
 #define SYS_display_edid 72
 #define SYS_sound_info 73
 #define SYS_sound_write 74
+#define SYS_sound_play 75
+#define SYS_sound_voice 76
 
 // Dispatch a syscall described by a trap frame from EL0. The return value is
 // written back into the frame's x0.

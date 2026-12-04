@@ -145,7 +145,13 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   (its DMA would loop on the circular control blocks). Programs write
   16-bit stereo frames at 48000 Hz to a 100 ms queue (`sound_write`,
   syscall 74, waiting while it is full; `src/drivers/sound.c`); the `tone`
-  tool plays a square wave (`user/tests/tone_test.c`).
+  tool plays a square wave (`user/tests/tone_test.c`). The kernel's
+  synthesizer (`src/drivers/synth.c`, `tests/host/synth_test.c`) has four
+  voices, each a queue of notes (`sound_play`, 75; `sound_voice`, 76),
+  mixed with that queue in the jack's DMA interrupt (`sound_fill`).
+  Python's `sound()`, `rest()` and `quiet()` are `user/python/synth.py`
+  over `_kora` (`tests/micropython/synth_sound.py`,
+  `tests/user/soundprobe.py`), silent without a device.
 - Keyboards post key events, and mice (USB through Circle, VirtIO mouse and
   tablet, the debug console's `mouse`) mouse events, to the input event queue
   (`src/input`, `include/input/input.h`); only input that is bytes already

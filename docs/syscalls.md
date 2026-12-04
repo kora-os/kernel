@@ -82,6 +82,8 @@ kernel dispatches them in [`src/sys/syscall.c`](../src/sys/syscall.c).
 | 72 | `display_edid` | `long display_edid(void *buf, size_t size)` | the EDID's length (`0`: none), or `-1` bad pointer |
 | 73 | `sound_info` | `int sound_info(struct sound_info *out)` | `0`, or `-1` no sound device or bad pointer |
 | 74 | `sound_write` | `long sound_write(const short *frames, size_t count)` | frames queued (all unless a break), or `-1` no sound device or bad pointer |
+| 75 | `sound_play` | `int sound_play(const struct sound_note *note)` | `0` queued, `1` a break stopped the wait, or `-1` bad note, no sound device or bad pointer |
+| 76 | `sound_voice` | `int sound_voice(unsigned int voice)` | the notes on the voice, or `-1` no such voice or no sound device |
 
 ## Notes per call
 
@@ -516,24 +518,47 @@ as it was read at boot:
   program decodes them with `user/libscreen/edid.c` (`edid_decode`), as
   the `display` tool does.
 
-### Sound (73 and 74)
+### Sound (73 to 76)
 
 The sound device is the Pi's 3.5 mm audio jack: Circle's PWM sound
 (`third_party/circle/lib/sound`), both PWM channels fed by a DMA channel,
 started at boot by `src/circle/sound.cpp` over `src/drivers/sound.c`.
 QEMU and virt have none (QEMU's DMA would run the sound's circular
-control blocks for ever, with no PWM to pace it), and both calls answer
+control blocks for ever, with no PWM to pace it), and every call answers
 `-1` there.
+
+The jack plays one mix: the frames programs write (`sound_write`) added
+to the synthesizer's four voices (`src/drivers/synth.c`), each playing
+the notes queued on it (`sound_play`). Each time the DMA has moved a
+buffer (1024 frames, 21 ms), its interrupt mixes the next 1024 frames,
+which wait in Circle's queue for the buffer after: a note or a frame
+written is heard 40 to 85 ms later.
 
 ```c
 enum { SOUND_OUTPUT_JACK = 1 };
 struct sound_info {
     unsigned int rate;           /* frames a second: 48000 */
     unsigned int channels;       /* 2 */
-    unsigned int queue_frames;   /* the queue's size (100 ms) */
-    unsigned int queued_frames;  /* frames waiting to be played */
+    unsigned int queue_frames;   /* the written frames' queue (100 ms) */
+    unsigned int queued_frames;  /* written frames waiting to be played */
     unsigned int outputs;        /* SOUND_OUTPUT_ */
-    unsigned int reserved[3];
+    unsigned int voices;         /* the synthesizer's voices: 4 */
+    unsigned int notes;          /* the notes a voice's queue holds: 16 */
+    unsigned int reserved;
+};
+enum { SOUND_SQUARE = 0, SOUND_NOISE = 1 };
+enum { SOUND_FLUSH = 1 };
+#define SOUND_VOLUME_MAX 15
+#define SOUND_PITCH_MAX 24000000u   /* millihertz */
+#define SOUND_FOREVER 0xFFFFFFFFu
+struct sound_note {
+    unsigned int voice;        /* 0 to 3 */
+    unsigned int wave;         /* SOUND_SQUARE or SOUND_NOISE */
+    unsigned int pitch;        /* millihertz, 0 to SOUND_PITCH_MAX */
+    unsigned int volume;       /* 0 (a rest) to SOUND_VOLUME_MAX */
+    unsigned int ms;           /* its length, or SOUND_FOREVER */
+    unsigned int flags;        /* SOUND_FLUSH */
+    unsigned int reserved[2];  /* 0 */
 };
 ```
 
@@ -541,16 +566,30 @@ struct sound_info {
   first, at 48000 frames a second. The PWM plays them with 5208 steps
   on a Pi 3 (about 12 bits) and 2604 on a Pi 4 (about 11).
 - **`sound_write`** queues `count` frames (at most a minute's), waiting
-  while the queue is full: the DMA's interrupt, every 1024 frames (21
-  ms), wakes the writer once the queue is half empty. It returns `count`,
-  or fewer when a break (Ctrl+C) stopped the wait: a program that
-  allocated `SIG_BREAK` (MicroPython) gets the frames queued so far and
-  the break, any other one is ended.
+  while the queue is full: the mix wakes the writer each time it takes
+  frames. It returns `count`, or fewer when a break (Ctrl+C) stopped the
+  wait: a program that allocated `SIG_BREAK` (MicroPython) gets the
+  frames queued so far and the break, any other one is ended.
 - **The queue is everyone's:** two programs writing at once interleave
-  their frames. When it runs dry the jack plays silence; it keeps running
-  from boot, so writing starts without a click.
-- **What was written plays out** for up to the queue's length (100 ms)
-  plus the two DMA buffers (43 ms) after the call returns.
+  their frames. When nothing is left the jack plays silence; it keeps
+  running from boot, so sound starts without a click.
+- **`sound_play`** queues a note on its voice, which plays its notes one
+  after the other: a square wave, or white noise (a 15-bit shift
+  register, the BBC Micro's, shifted `pitch` times a second), at
+  `volume` (15 is a quarter of the full scale, so four voices never
+  clip; 2 dB a step down; 0 is a rest, silence for the note's length),
+  for `ms` milliseconds or, with `SOUND_FOREVER`, until the voice is
+  flushed. A voice holds 16 notes besides the one playing; when it is
+  full the call waits for room (a break stops the wait: `1`, the note
+  not queued). With `SOUND_FLUSH` the voice's queue is emptied and its
+  note stopped first, and the note plays at once: a flushed note of no
+  length silences the voice. It returns `0`, or `-1` for a bad note
+  (fields out of range, reserved words not 0).
+- **Notes outlive their program:** what is queued plays on after the
+  program ends, as on the BBC Micro. The phase carries over from one
+  note to the next, so notes of the same pitch join without a seam.
+- **`sound_voice`** is the number of notes on a voice, the one playing
+  among them (BBC BASIC's `ADVAL` gives the room left from it).
 
 ## Structs and constants
 

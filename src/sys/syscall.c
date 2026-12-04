@@ -831,6 +831,17 @@ void syscall_handle(struct trapframe *tf) {
             ret = sound_write((const int16_t *)a0, (size_t)a1);
         }
         break;
+    case SYS_sound_play:
+        if (uptr_ok(a0, sizeof(struct ksound_note))) {
+            struct ksound_note note = *(const struct ksound_note *)a0;
+            ret = sound_play(&note);
+        } else {
+            ret = -1;
+        }
+        break;
+    case SYS_sound_voice:
+        ret = sound_voice((uint32_t)a0 == a0 ? (uint32_t)a0 : SOUND_VOICES);
+        break;
     default:
         ret = -1;
         break;
