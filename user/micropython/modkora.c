@@ -29,7 +29,8 @@
 //   sound_info()                     the sound device: (rate, voices,
 //                                    notes, outputs), or None
 //   sound_play(voice, wave, pitch,   a note queued on a voice (the synth
-//              volume, ms, flags)    module's sound() wraps it)
+//              volume, ms, flags     module's sound() wraps it)
+//              [, sync])
 //   sound_voice(v)                   the notes on voice v
 //
 // The console parts are KoraCLI's (step 1b, on step 1a's console); running
@@ -764,12 +765,11 @@ static mp_obj_t kora_sound_info(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(kora_sound_info_obj, kora_sound_info);
 
-// sound_play(voice, wave, pitch, volume, ms, flags): a note queued on its
-// voice (pitch in millihertz, ms SOUND_FOREVER for ever), waiting while the
-// voice's queue is full. A break meanwhile is KeyboardInterrupt (the note
+// sound_play(voice, wave, pitch, volume, ms, flags[, sync]): a note queued
+// on its voice (pitch in millihertz, ms SOUND_FOREVER for ever, sync the
+// other voices it starts with), waiting while the voice's queue is full. A break meanwhile is KeyboardInterrupt (the note
 // not queued); a bad note or no sound device, OSError.
 static mp_obj_t kora_sound_play(size_t n_args, const mp_obj_t *args) {
-    (void)n_args;
     struct sound_note note = {
         .voice = (unsigned int)mp_obj_get_int(args[0]),
         .wave = (unsigned int)mp_obj_get_int(args[1]),
@@ -777,6 +777,7 @@ static mp_obj_t kora_sound_play(size_t n_args, const mp_obj_t *args) {
         .volume = (unsigned int)mp_obj_get_int(args[3]),
         .ms = (unsigned int)mp_obj_get_int_truncated(args[4]),
         .flags = (unsigned int)mp_obj_get_int(args[5]),
+        .sync = n_args > 6 ? (unsigned int)mp_obj_get_int(args[6]) : 0,
     };
     int got = sound_play(&note);
     if (got == 1) {
@@ -786,7 +787,7 @@ static mp_obj_t kora_sound_play(size_t n_args, const mp_obj_t *args) {
     check(got);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(kora_sound_play_obj, 6, 6, kora_sound_play);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(kora_sound_play_obj, 6, 7, kora_sound_play);
 
 // sound_voice(v): the notes on voice v, the one playing among them.
 static mp_obj_t kora_sound_voice(mp_obj_t voice) {

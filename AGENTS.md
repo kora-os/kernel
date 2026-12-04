@@ -151,7 +151,9 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   mixed with that queue in the jack's DMA interrupt (`sound_fill`).
   Python's `sound()`, `rest()` and `quiet()` are `user/python/synth.py`
   over `_kora` (`tests/micropython/synth_sound.py`,
-  `tests/user/soundprobe.py`), silent without a device.
+  `tests/user/soundprobe.py`), silent without a device. Both BASICs'
+  `SOUND` (BBC's `ADVAL`, Classic's `BEEP`) go through
+  `basic.Runtime.synth` (`tests/micropython/koracli_sound.py`).
 - Keyboards post key events, and mice (USB through Circle, VirtIO mouse and
   tablet, the debug console's `mouse`) mouse events, to the input event queue
   (`src/input`, `include/input/input.h`); only input that is bytes already

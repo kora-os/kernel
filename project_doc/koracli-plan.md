@@ -686,7 +686,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   Tests: `tone_test.c` (user tests: the waves frame by frame, a break, no
   device, usage, `tone info`); the smoke test's `sound` step (no device
   under QEMU); on a Pi 3 and a Pi 4, `tone` on headphones.
-- [ ] **5h. The synthesizer and `sound()` in Python:** a few voices mixed in
+- [x] **5h. The synthesizer and `sound()` in Python:** a few voices mixed in
   C, square waves and noise, a queue so that a sound does not wait. (#148)
   Built: the kernel's synthesizer (`src/drivers/synth.c`): four voices,
   each with a queue of 16 notes (a square wave or the BBC Micro's white
@@ -707,7 +707,26 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   on a Pi a scale with a beat, a full queue, quiet); on a Pi 3 and a Pi
   4, `sound()` on headphones.
 - [ ] **5i. `SOUND` in both BASICs:** BBC BASIC's four channels, Classic
-  BASIC's `SOUND` and `BEEP`.
+  BASIC's `SOUND` and `BEEP`. (#149)
+  Built: BBC BASIC's `SOUND C, A, P, D` as the BBC Micro's (channel 0 the
+  noise and its eight kinds, quarter-semitone pitches with 53 middle C,
+  twentieths of a second and 255 for ever; the flush, sync and hold
+  digits; values taken as bytes, never refused; an envelope's number
+  loud), `SOUND ON` and `OFF`, and `ADVAL(-5)` to `ADVAL(-8)`, the room
+  in a channel's queue; Classic BASIC's GW-BASIC `SOUND hz, ticks` (the
+  next waiting until the one before is the last left, 32767 a rest, 0
+  stopping it) and `BEEP`; both over `basic.Runtime.synth`. The kernel's
+  notes gain a sync (the reserved word): a note waits at the front of its
+  voice until that many others wait with the same sync, then all start
+  on the same frame (looked at every millisecond of the mix); Python's
+  `sound(..., sync=n)`.
+  Tests: `synth_test.c` (host: chords in step, a voice waiting for
+  another to finish, too few voices, a waiting note flushed),
+  `synth_sound.py` (sync passed on and refused), `koracli_sound.py` (unix
+  port: both BASICs' statements as notes over a stand-in, errors, the
+  keywords, Classic's wait, programs), `soundprobe.py` (a chord in step
+  on a Pi) and the smoke test's SOUND in both BASICs at KoraCLI's prompt;
+  on a Pi 3 and a Pi 4, BASIC music on headphones.
 - [ ] **5j. HDMI sound,** fed the same mix as the jack.
 
 Not in phase 5: `ENVELOPE`, `PLAY`, sound on virt (virtio-sound),

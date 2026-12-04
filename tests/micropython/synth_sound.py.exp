@@ -8,6 +8,8 @@
 (0, 0, 24000000, 15, 2, 0)
 (0, 0, 0, 0, 500, 0)
 (2, 0, 0, 0, 4294967295, 0)
+(0, 0, 262000, 15, 1000, 0, 2)
+(1, 0, 330000, 15, 1000, 0, 2)
 == quiet
 (2, 0, 0, 0, 0, 1)
 (0, 0, 0, 0, 0, 1)
@@ -27,6 +29,7 @@
 (440,) {'voice': 4} ValueError: voice 4: not from 0 to 3
 (440,) {'voice': -1} ValueError: voice -1: not from 0 to 3
 (440,) {'wave': 'sine'} ValueError: wave 'sine': not 'square' or 'noise'
+(440,) {'sync': 4} ValueError: sync 4: not from 0 to 3
 ('440',) {} TypeError: unsupported types for __le__: 'int', 'str'
 (440, '1') {} TypeError: unsupported types for __add__: 'str', 'float'
 ValueError: voice 4: not from 0 to 3 ValueError: voice 9: not from 0 to 3 ValueError: length -1: not from 0 to 4294967 seconds

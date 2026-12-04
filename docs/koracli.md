@@ -532,8 +532,7 @@ line 20`), with its numbers; ESC stops a program with `Escape at line 20`,
   `File not found` (`ERR` 214).
 - `LISTO` has KoraCLI's two options; BASIC V's others (splitting at
   colons and the like) are not there.
-- Not there yet: `MODE`, `PLOT`, `VDU` and the rest of the graphics and
-  sound (phase 5), and the inline assembler.
+- Not there yet: `ENVELOPE` and the inline assembler.
 
 ### Files
 
@@ -984,7 +983,7 @@ exception, MicroPython's own REPL takes over (Ctrl+D ends it).
 *In progress (phase 5): the display's size (step 5a), screens of their own
 size (5b), the palette surface (5c), the canvas from Python (5d), Classic
 BASIC's graphics (5e) and BBC BASIC's (5f) work; of sound, the device
-(5g) and `sound()` in Python (5h).*
+(5g), `sound()` in Python (5h) and `SOUND` in both BASICs (5i).*
 
 ### The display
 
@@ -1318,9 +1317,9 @@ colour and action; it lasts until `VDU 4`, `MODE` or the command's end.
 
 ### Sound
 
-*In progress: the sound device (step 5g) and the synthesizer with
-`sound()` in Python (5h) work; `SOUND` in both BASICs is planned (5i),
-then HDMI (5j).*
+*In progress: the sound device (step 5g), the synthesizer with `sound()`
+in Python (5h) and `SOUND` in both BASICs (5i) work; HDMI is planned
+(5j).*
 
 Sound in both languages: a software synthesizer on the audio jack, then
 HDMI. The synthesizer is the kernel's (`docs/syscalls.md`): four voices,
@@ -1331,7 +1330,7 @@ on the Pi's 3.5 mm audio jack (16-bit stereo at 48000 Hz).
 (`sys:python/synth.py`, `import synth` in a program):
 
 ```
-sound(pitch[, length][, volume=15][, voice=0][, wave="square"][, flush=False])
+sound(pitch[, length][, volume=15][, voice=0][, wave="square"][, flush=False][, sync=0])
 rest(length[, voice=0])
 quiet([voice])
 ```
@@ -1347,6 +1346,10 @@ quiet([voice])
   can use to keep in time with its music. `synth.notes(v)` is the notes
   on voice `v`, the one playing among them.
 - `flush=True` empties the voice's queue and plays the note at once.
+- `sync=n` (1 to 3) makes the note wait at the front of its voice until
+  `n` other voices wait with a note of the same `sync`; then they start
+  together, a chord in step: `sound(262, 1, voice=1, sync=2);
+  sound(330, 1, voice=2, sync=2); sound(392, 1, voice=3, sync=2)`.
 - `rest(length)` is silence on a voice, after its notes; `quiet()`
   silences every voice and empties their queues (`quiet(v)` one).
 - `synth.info()` is the device (its rate, voices, notes and outputs), or
@@ -1363,8 +1366,58 @@ quiet([voice])
 >>> sound(3000, 0.05, wave="noise", voice=3)
 ```
 
-**BASIC** gets `SOUND` in step 5i: BBC BASIC's four channels (0 the
-noise), Classic BASIC's `SOUND` and `BEEP`.
+**Classic BASIC** has GW-BASIC's `SOUND` and `BEEP`, on voice 0:
+
+```
+SOUND 440, 18.2           440 Hz for 18.2 ticks of the PC's clock: a second
+SOUND 32767, 9.1          silence for half a second
+SOUND 440, 0              the sound stopped
+BEEP                      800 Hz for a quarter of a second
+```
+
+- The frequency is 37 to 32767 Hz (32767 is silence; above 24000 Hz the
+  synthesizer's top, inaudible anyway), the duration 0 to 65535 ticks,
+  18.2 a second; anything else is `ILLEGAL QUANTITY`.
+- The program carries on while a sound plays; the next `SOUND` waits
+  until the one before is the last left, so notes follow without a gap,
+  as in GW-BASIC's foreground music.
+- Not there: `PLAY` and its music language (not in phase 5), and
+  GW-BASIC's background music (`MB`).
+
+**BBC BASIC** has the BBC Micro's `SOUND channel, amplitude, pitch,
+duration`:
+
+```
+SOUND 1, -15, 53, 20      middle C, loud, for a second (20 twentieths)
+SOUND 2, -7, 89, 10       the A above (440 Hz), quieter, half a second
+SOUND 0, -15, 6, 10       white noise, low, half a second
+SOUND &201, -15, 53, 20 : SOUND &202, -15, 69, 20 : SOUND &203, -15, 81, 20
+                          a C major chord, the three in step
+```
+
+- **Channels** 1 to 3 are tones and 0 is noise, on the synthesizer's four
+  voices. The channel's other hex digits are the BBC's: `&10` flushes the
+  channel (the note plays at once), `&100` to `&300` start it with that
+  many other channels waiting with the same digit (a chord), `&1000`
+  holds (silence for the duration: with no envelopes there is nothing to
+  hold).
+- **Amplitude** -15 (loud) to 0 (a rest), 2 dB a step as on the BBC;
+  1 to 16, an envelope's number, plays loud, since there is no
+  `ENVELOPE` (not in phase 5).
+- **Pitch** 0 to 255 in quarter semitones: 53 is middle C, 89 the A above
+  (440 Hz), 48 an octave. On channel 0 it is the noise's kind: 0 to 2 a
+  periodic buzz (high, middle, low), 4 to 6 white noise, 3 and 7 the same
+  at a rate set by channel 1's pitch.
+- **Duration** in twentieths of a second, 255 until the channel is
+  flushed.
+- The values are the BBC's bytes: nothing is refused, out of range wraps
+  (`SOUND 5, ...` is channel 1).
+- A channel queues 16 notes (the BBC queued 4), then `SOUND` waits for
+  room. `ADVAL(-5)` to `ADVAL(-8)` are the free places in channels 0 to
+  3's queues; the BBC's other `ADVAL` numbers (the keyboard buffer, the
+  analogue port) are 0.
+- `SOUND OFF` quiets every channel and drops later `SOUND`s until `SOUND
+  ON`, as in BASIC V.
 
 **The OS tool `tone`** writes samples to the device itself
 (`sound_write`), mixed with the voices: `tone` in OS mode (F2), `!tone`

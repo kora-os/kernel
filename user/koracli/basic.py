@@ -32,6 +32,7 @@ except ImportError:  # the host tests: they give the runtime a stand-in
 
 import gpio
 import kora
+import synth
 
 MAX_LINE = 63999
 
@@ -359,6 +360,7 @@ class Runtime:
         self.auto = None  # AUTO's [next line, step]: KoraCLI types the number
         self.memory = _kora  # peek, poke, call and Fault (phase 4)
         self.pins = kora.pins  # GPIO (step 4e)
+        self.synth = synth  # sound (step 5i): sound(), notes(), quiet()
 
     def announce(self, what, name):
         pass

@@ -30,6 +30,13 @@
 # on the canvas Python draws on. With VDU 5, what BASIC prints is drawn at
 # the graphics cursor (write_text), until VDU 4, MODE or the command's end.
 #
+# Step 5i, sound: SOUND channel, amplitude, pitch, duration as the BBC
+# Micro's (four channels, 0 the noise; flush, sync and hold in the
+# channel's &HSF0), SOUND ON and OFF, and ADVAL(-5) to ADVAL(-8), the
+# room in a channel's queue, on the synthesizer's voices through the
+# runtime's `synth` (synth.py). No ENVELOPE: an envelope's number plays
+# loud.
+#
 # A star command is an OS command, as `!` is: the host's `oscli(line)` runs
 # it (KoraCLI's OS mode), a few BBC names mapped to KoraOS's (STAR_NAMES).
 #
@@ -89,7 +96,7 @@ STATEMENTS = (
     "SWAP", "UNTIL", "WHEN", "WHILE", "DEF", "ENDPROC", "ERROR", "LOCAL", "REPORT",
     "OSCLI", "SAVE", "LOAD", "CHAIN", "RENUMBER", "AUTO", "LISTO", "CALL", "SYS", "PIN",
     "MODE", "GCOL", "COLOUR", "CLG", "ORIGIN", "PLOT", "MOVE", "DRAW", "POINT", "FILL", "LINE",
-    "CIRCLE", "ELLIPSE", "RECTANGLE", "VDU",
+    "CIRCLE", "ELLIPSE", "RECTANGLE", "VDU", "SOUND",
 )
 # Star commands' BBC names (any case) and KoraOS's command for each; `*.`
 # is *CAT, as on a BBC. Other names run as they are typed.
@@ -106,7 +113,7 @@ UNARY = {
     "SIN": ("n", "n"), "SQR": ("n", "n"), "TAN": ("n", "n"), "ASC": ("s", "n"),
     "LEN": ("s", "n"), "VAL": ("s", "n"), "CHR$": ("n", "s"), "STR$": ("n", "s"),
     "EVAL": ("s", "n"), "INKEY": ("n", "n"), "INKEY$": ("n", "s"), "USR": ("n", "n"),
-    "PIN": ("n", "n"),
+    "PIN": ("n", "n"), "ADVAL": ("n", "n"),
 }
 # Functions with their arguments in brackets: name -> (kinds, how many are
 # needed, result kind).
@@ -1038,6 +1045,8 @@ class Compiler:
             return (lambda: rt.eval(f())), "n"
         if name == "PIN":
             return (lambda: rt.pin(_int(f()))), "n"
+        if name == "ADVAL":
+            return (lambda: _adval(rt, _int(f()))), "n"
         if name == "USR":  # x0 back, 32 bits as BBC BASIC's integers
             return (lambda: _int32(rt.machine("call", _address(f()), *_registers(rt)))), "n"
         return _unary(name, f, rt), result
@@ -1525,6 +1534,18 @@ class Compiler:
         def setup():
             rt.pin(_int(n()), *args)
         out.append(setup)
+
+    def s_SOUND(self, out, kinds, in_then):
+        # SOUND ON, SOUND OFF, SOUND channel, amplitude, pitch, duration
+        # (step 5i, _sound).
+        rt = self.rt
+        if self.is_word("ON") or self.is_word("OFF"):
+            on = self.peek()[1] == "ON"
+            self.pos += 1
+            out.append(lambda: _sound_switch(rt, on))
+            return
+        c, a, p, d = self.nums(4)
+        out.append(lambda: _sound(rt, c(), a(), p(), d()))
 
     # Graphics (step 5f): each statement as BBC BASIC makes it VDU codes,
     # through the VDU driver (bbcgfx.py).
@@ -2060,6 +2081,69 @@ MIDDLE = ("ELSE", "WHEN", "OTHERWISE")
 
 
 # --- Closures -------------------------------------------------------------------------
+
+# --- Sound (step 5i) ---------------------------------------------------------------
+
+# Channel 0's noise: P AND 3 picks the rate its shift register runs at (the
+# BBC Micro's 4 MHz divided by 512, 1024 and 2048), or 3 channel 1's pitch;
+# P AND 4 white noise, else periodic (a pulse every 15 shifts: a buzz).
+NOISE_RATES = (7812.5, 3906.25, 1953.125)
+
+
+def _pitch_hz(p):
+    """A pitch, 0 to 255 in quarter semitones, as hertz: 53 is middle C,
+    89 the A above it (440 Hz)."""
+    return 440 * 2 ** ((p - 89) / 48)
+
+
+def _sound(rt, c, a, p, d):
+    """SOUND &HSFC, A, P, D as the BBC Micro takes it: C the channel (0 the
+    noise, 1 to 3 tones), F a flush, S the other channels it starts with, H
+    a hold (silence for the duration, no envelope to hold); A -15 (loud) to
+    0 (a rest), or an envelope's number (1 to 16: no envelopes, so loud);
+    P the pitch; D the duration in twentieths of a second, 255 for ever.
+    The values are taken as the BBC's bytes, never refused."""
+    if getattr(rt, "sound_off", False):
+        return
+    voice = c & 3
+    volume = 15 if a > 0 else min(-a, 15)
+    if c & 0x1000:
+        volume = 0
+    p &= 255
+    d &= 255
+    length = None if d == 255 else d / 20
+    wave = "square"
+    if voice == 0:
+        n = p & 7
+        rate = NOISE_RATES[n & 3] if n & 3 != 3 else 2 * getattr(rt, "channel1_hz", _pitch_hz(0))
+        if n & 4:
+            wave, hz = "noise", rate
+        else:
+            hz = rate / 15
+    else:
+        hz = _pitch_hz(p)
+        if voice == 1:
+            rt.channel1_hz = hz
+    rt.synth.sound(hz, length, volume, voice, wave, flush=bool(c & 0x10), sync=(c >> 8) & 3)
+
+
+def _sound_switch(rt, on):
+    """SOUND ON, SOUND OFF: OFF quiets every channel, and later SOUNDs are
+    dropped until ON."""
+    rt.sound_off = not on
+    if not on:
+        rt.synth.quiet()
+
+
+def _adval(rt, n):
+    """ADVAL(-5) to ADVAL(-8): the free spaces in channel 0's to 3's queue
+    (of the synthesizer's 16, the note playing not counted). The BBC's
+    other buffers and its analogue port are not there: 0."""
+    if -8 <= n <= -5:
+        s = rt.synth
+        return s.NOTES - max(s.notes(-5 - n) - 1, 0)
+    return 0
+
 
 def _unary(name, f, rt):
     if name == "ABS":

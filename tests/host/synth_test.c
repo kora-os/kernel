@@ -55,8 +55,13 @@ static void checking(void) {
     n.flags = 2;
     CHECK(!synth_note_ok(&n), "no such flag");
     n = note(0, 440, 15, 100);
-    n.reserved[1] = 1;
-    CHECK(!synth_note_ok(&n), "reserved words not 0");
+    n.reserved = 1;
+    CHECK(!synth_note_ok(&n), "the reserved word not 0");
+    n = note(0, 440, 15, 100);
+    n.sync = 3;
+    CHECK(synth_note_ok(&n), "in step with three others");
+    n.sync = 4;
+    CHECK(!synth_note_ok(&n), "in step with four others");
     n = note(0, 0, 0, SOUND_FOREVER);
     CHECK(synth_note_ok(&n), "a rest for ever");
 }
@@ -225,4 +230,56 @@ static void zero_length(void) {
     CHECK(synth_notes(&s, 1) == 0, "both done");
 }
 
-TEST_MAIN(checking, volumes, square, sequence, full, flush, voices, noise, zero_length)
+static struct ksound_note synced(uint32_t voice, uint32_t hz, uint32_t ms, uint32_t sync) {
+    struct ksound_note n = note(voice, hz, 15, ms);
+    n.sync = sync;
+    return n;
+}
+
+static void sync(void) {
+    synth_init(&s);
+    // A chord on voices 1 and 2 (sync 1): the first waits for the second.
+    struct ksound_note a = synced(1, 1000, 10, 1);
+    CHECK(synth_queue(&s, &a), "the chord's first note");
+    CHECK(!mixed(480) && all(0, 480, 0), "it waits, silent");
+    CHECK(synth_notes(&s, 1) == 1, "still waiting");
+    struct ksound_note b = synced(2, 1000, 10, 1);
+    synth_queue(&s, &b);
+    CHECK(mixed(48) && all(0, 24, 16384) && all(24, 48, -16384), "both start together");
+    CHECK(synth_notes(&s, 1) == 1 && synth_notes(&s, 2) == 1, "both playing");
+
+    // Voice 0 plays 2 ms first; voice 3's note waits for it, then they
+    // start in step on the next block (1 ms).
+    synth_init(&s);
+    struct ksound_note first = note(0, 1000, 12, 2), c = synced(0, 1000, 10, 1),
+                       d = synced(3, 1000, 10, 1);
+    synth_queue(&s, &first);
+    synth_queue(&s, &c);
+    synth_queue(&s, &d);
+    mixed(144);
+    CHECK(all(0, 24, 4106) && all(24, 48, -4106) && all(48, 72, 4106) && all(72, 96, -4106),
+          "voice 0's first note, alone");
+    CHECK(all(96, 120, 16384) && all(120, 144, -16384), "then both in step");
+
+    // Sync 2 needs three voices: two are not enough.
+    synth_init(&s);
+    struct ksound_note e = synced(0, 1000, 10, 2), f = synced(1, 1000, 10, 2),
+                       g = synced(2, 1000, 10, 2);
+    synth_queue(&s, &e);
+    synth_queue(&s, &f);
+    CHECK(!mixed(96) && all(0, 96, 0), "two of three wait");
+    synth_queue(&s, &g);
+    mixed(24);
+    CHECK(all(0, 24, 3 * 8192), "the three start");
+
+    // A flush takes a waiting note away.
+    synth_init(&s);
+    synth_queue(&s, &a);
+    struct ksound_note quiet = note(1, 0, 0, 0);
+    quiet.flags = SOUND_FLUSH;
+    synth_queue(&s, &quiet);
+    mixed(48);
+    CHECK(synth_notes(&s, 1) == 0, "the waiting note flushed");
+}
+
+TEST_MAIN(checking, volumes, square, sequence, full, flush, voices, noise, zero_length, sync)

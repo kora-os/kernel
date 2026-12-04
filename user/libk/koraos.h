@@ -568,7 +568,10 @@ struct sound_note {
     unsigned int volume;       /* 0 (a rest) to SOUND_VOLUME_MAX */
     unsigned int ms;           /* its length, or SOUND_FOREVER */
     unsigned int flags;        /* SOUND_FLUSH */
-    unsigned int reserved[2];  /* 0 */
+    unsigned int sync;         /* 0, or the other voices (1 to 3) it starts
+                                  with, waiting until they have a note of
+                                  the same sync */
+    unsigned int reserved;     /* 0 */
 };
 int sound_info(struct sound_info *out);
 long sound_write(const short *frames, size_t count);

@@ -24,7 +24,7 @@ void synth_init(struct synth *s) {
 bool synth_note_ok(const struct ksound_note *n) {
     return n->voice < SOUND_VOICES && (n->wave == SOUND_SQUARE || n->wave == SOUND_NOISE) &&
            n->pitch <= SOUND_PITCH_MAX && n->volume <= SOUND_VOLUME_MAX &&
-           (n->flags & ~SOUND_FLUSH) == 0 && n->reserved[0] == 0 && n->reserved[1] == 0;
+           (n->flags & ~SOUND_FLUSH) == 0 && n->sync < SOUND_VOICES && n->reserved == 0;
 }
 
 bool synth_queue(struct synth *s, const struct ksound_note *n) {
@@ -46,12 +46,18 @@ uint32_t synth_notes(const struct synth *s, uint32_t voice) {
     return v->count + (v->playing ? 1 : 0);
 }
 
-// The next note on a voice started: false when its queue is empty.
-static bool start_note(struct synth_voice *v) {
-    if (v->count == 0) {
+// The note at the front of a voice's queue, or NULL.
+static const struct ksound_note *next_note(const struct synth_voice *v) {
+    return v->count > 0 ? &v->queue[v->head] : NULL;
+}
+
+// The next note on a voice started: false when its queue is empty, or when
+// that note waits to start with other voices (unless `synced`).
+static bool start_note(struct synth_voice *v, bool synced) {
+    const struct ksound_note *n = next_note(v);
+    if (n == NULL || (n->sync != 0 && !synced)) {
         return false;
     }
-    const struct ksound_note *n = &v->queue[v->head];
     v->head = (v->head + 1) % SOUND_NOTES;
     v->count--;
     v->playing = true;
@@ -99,30 +105,67 @@ static void render(struct synth_voice *v, int32_t *mix, size_t count) {
     }
 }
 
+// The voices waiting to start together: each idle voice whose next note has
+// a sync of S starts once S others wait with the same sync. Returns whether
+// any started.
+static bool start_synced(struct synth *s) {
+    bool started = false;
+    for (uint32_t sync = 1; sync < SOUND_VOICES; sync++) {
+        unsigned waiting = 0;
+        for (unsigned i = 0; i < SOUND_VOICES; i++) {
+            const struct synth_voice *v = &s->voices[i];
+            const struct ksound_note *n = next_note(v);
+            waiting += !v->playing && n != NULL && n->sync == sync;
+        }
+        if (waiting < sync + 1) {
+            continue;
+        }
+        for (unsigned i = 0; i < SOUND_VOICES; i++) {
+            struct synth_voice *v = &s->voices[i];
+            const struct ksound_note *n = next_note(v);
+            if (!v->playing && n != NULL && n->sync == sync) {
+                started |= start_note(v, true);
+            }
+        }
+    }
+    return started;
+}
+
+// `count` frames of a voice: its notes in turn, until one waits to start
+// with others. Returns whether it started a note.
+static bool mix_voice(struct synth_voice *v, int32_t *mix, size_t count) {
+    bool started = false;
+    size_t done = 0;
+    while (done < count) {
+        if (!v->playing) {
+            if (!start_note(v, false)) {
+                break;
+            }
+            started = true;
+        }
+        size_t n = count - done;
+        if (!v->forever && v->left < n) {
+            n = v->left;
+        }
+        render(v, mix + 2 * done, n);
+        done += n;
+        if (!v->forever) {
+            v->left -= (uint32_t)n;
+            if (v->left == 0) {
+                v->playing = false;
+            }
+        }
+    }
+    return started;
+}
+
 bool synth_mix(struct synth *s, int32_t *mix, size_t count) {
     bool room = false;
-    for (unsigned i = 0; i < SOUND_VOICES; i++) {
-        struct synth_voice *v = &s->voices[i];
-        size_t done = 0;
-        while (done < count) {
-            if (!v->playing) {
-                if (!start_note(v)) {
-                    break;
-                }
-                room = true;
-            }
-            size_t n = count - done;
-            if (!v->forever && v->left < n) {
-                n = v->left;
-            }
-            render(v, mix + 2 * done, n);
-            done += n;
-            if (!v->forever) {
-                v->left -= (uint32_t)n;
-                if (v->left == 0) {
-                    v->playing = false;
-                }
-            }
+    for (size_t done = 0; done < count; done += SYNTH_BLOCK) {
+        size_t n = count - done < SYNTH_BLOCK ? count - done : SYNTH_BLOCK;
+        room |= start_synced(s);
+        for (unsigned i = 0; i < SOUND_VOICES; i++) {
+            room |= mix_voice(&s->voices[i], mix + 2 * done, n);
         }
     }
     return room;

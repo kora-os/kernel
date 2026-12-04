@@ -558,7 +558,8 @@ struct sound_note {
     unsigned int volume;       /* 0 (a rest) to SOUND_VOLUME_MAX */
     unsigned int ms;           /* its length, or SOUND_FOREVER */
     unsigned int flags;        /* SOUND_FLUSH */
-    unsigned int reserved[2];  /* 0 */
+    unsigned int sync;         /* 0, or the other voices (1 to 3) it starts with */
+    unsigned int reserved;     /* 0 */
 };
 ```
 
@@ -584,7 +585,12 @@ struct sound_note {
   not queued). With `SOUND_FLUSH` the voice's queue is emptied and its
   note stopped first, and the note plays at once: a flushed note of no
   length silences the voice. It returns `0`, or `-1` for a bad note
-  (fields out of range, reserved words not 0).
+  (fields out of range, the reserved word not 0).
+- **Voices start together with `sync`** (BBC BASIC's `SOUND &S00`): a
+  note with a sync of S waits, silent, at the front of its voice until S
+  other voices wait with a note of the same sync, and then they all
+  start on the same frame. The waiting voices are looked at every
+  millisecond (48 frames) of the mix.
 - **Notes outlive their program:** what is queued plays on after the
   program ends, as on the BBC Micro. The phase carries over from one
   note to the next, so notes of the same pitch join without a seam.

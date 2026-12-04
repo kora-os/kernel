@@ -1,0 +1,101 @@
+== Classic BASIC
+> SOUND 440, 18.2
+  sound 440.00 1.000 v15 0 square
+> SOUND 261.63, 9.1: SOUND 32767, 4.55: SOUND 37, 1
+  sound 261.63 0.500 v15 0 square
+  rest 0.250 0
+  sound 37.00 0.055 v15 0 square
+> BEEP
+  sound 800.00 0.250 v15 0 square
+> SOUND 30000, 18.2
+  sound 24000.00 1.000 v15 0 square
+> SOUND 440, 0
+  quiet 0
+> SOUND 36, 1
+?ILLEGAL QUANTITY ERROR
+> SOUND 32768, 1
+?ILLEGAL QUANTITY ERROR
+> SOUND 440, -1
+?ILLEGAL QUANTITY ERROR
+> SOUND 440, 65536
+?ILLEGAL QUANTITY ERROR
+> SOUND "A", 1
+?TYPE MISMATCH ERROR
+> SOUND 440
+?SYNTAX ERROR
+> SOUNDS = 3: PRINT SOUNDS
+ 3 
+> BEEPER = 1
+> SOUND 880, 2
+  sound 880.00 0.110 v15 0 square
+> RUN
+  sound 200.00 0.165 v15 0 square
+  sound 400.00 0.165 v15 0 square
+  sound 600.00 0.165 v15 0 square
+  sound 800.00 0.250 v15 0 square
+== BBC BASIC
+>SOUND 1, -15, 53, 20
+  sound 261.63 1.000 v15 1 square
+>SOUND 2, -7, 89, 10
+  sound 440.00 0.500 v7 2 square
+>SOUND 3, 0, 100, 5
+  sound 515.75 0.250 v0 3 square
+>SOUND 1, -15, 0, 1: SOUND 1, -15, 255, 254
+  sound 121.70 0.050 v15 1 square
+  sound 4836.32 12.700 v15 1 square
+>SOUND 1, 3, 101, 20
+  sound 523.25 1.000 v15 1 square
+>SOUND 1, -15, 53, 255
+  sound 261.63 - v15 1 square
+>SOUND &11, -15, 89, 2
+  sound 440.00 0.100 v15 1 square flush
+>SOUND &201, -15, 53, 20: SOUND &202, -15, 69, 20: SOUND &203, -15, 81, 20
+  sound 261.63 1.000 v15 1 square sync 2
+  sound 329.63 1.000 v15 2 square sync 2
+  sound 392.00 1.000 v15 3 square sync 2
+>SOUND &1001, -15, 53, 20
+  sound 261.63 1.000 v0 1 square
+>SOUND 0, -15, 0, 10
+  sound 520.83 0.500 v15 0 square
+>SOUND 0, -15, 1, 10
+  sound 260.42 0.500 v15 0 square
+>SOUND 0, -15, 2, 10
+  sound 130.21 0.500 v15 0 square
+>SOUND 0, -15, 3, 10
+  sound 34.88 0.500 v15 0 square
+>SOUND 0, -15, 4, 10
+  sound 7812.50 0.500 v15 0 noise
+>SOUND 0, -15, 5, 10
+  sound 3906.25 0.500 v15 0 noise
+>SOUND 0, -15, 6, 10
+  sound 1953.13 0.500 v15 0 noise
+>SOUND 0, -15, 7, 10
+  sound 523.25 0.500 v15 0 noise
+>SOUND 1, -15, 89, 1: SOUND 0, -15, 7, 1
+  sound 440.00 0.050 v15 1 square
+  sound 880.00 0.050 v15 0 noise
+>SOUND 5, -20, 300, 276
+  sound 229.74 1.000 v15 1 square
+>SOUND OFF: SOUND 1, -15, 53, 20
+  quiet all
+>SOUND ON: SOUND 1, -15, 53, 20
+  sound 261.63 1.000 v15 1 square
+>PRINT ADVAL(-5), ADVAL(-6), ADVAL(-7), ADVAL(-8)
+        16        16        12         0
+>PRINT ADVAL(0), ADVAL(-1), ADVAL 1
+         0         0         0
+>SOUND 1, -15, 53
+Missing ,
+>SOUND 1, -15, "A", 20
+Type mismatch
+>SOUND ON OFF
+Syntax error
+>sound 1, -15, 53, 20
+Mistake
+>RUN
+played
+  sound 261.63 0.250 v12 1 square
+  sound 311.13 0.250 v12 1 square
+  sound 369.99 0.250 v12 1 square
+  sound 440.00 0.250 v12 1 square
+koracli sound: all passed
