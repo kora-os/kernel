@@ -4,10 +4,13 @@
 // The sound device: what plays is one mix (sound_mix), of the samples
 // programs write (sound_write, syscall 74) and of the synthesizer's voices
 // (drivers/synth.h), which play the notes programs queue (sound_play,
-// syscall 75). An output, the Pi's audio jack (Circle's PWM sound,
-// src/circle/sound.cpp), asks for the mix from its interrupt. Without one
-// (QEMU, virt) the syscalls answer -1. The format is the same for every
-// output: 16-bit signed stereo frames (left, then right) at SOUND_RATE.
+// syscall 75). It plays on every output there is: the Pi's audio jack
+// (Circle's PWM sound, src/circle/sound.cpp) and HDMI when the display
+// takes sound (Circle's HDMI sound). The first output registered leads: its
+// interrupt asks for the mix, and the others follow, fed the same frames
+// (drivers/sound_follow.h). Without an output (QEMU, virt) the syscalls
+// answer -1. The format is the same for every output: 16-bit signed stereo
+// frames (left, then right) at SOUND_RATE.
 
 #include "common.h"
 
@@ -32,6 +35,8 @@
 
 // The outputs that play the queue (sound_info's `outputs`).
 #define SOUND_OUTPUT_JACK 1u  // the 3.5 mm jack (Pi 3 and Pi 4)
+#define SOUND_OUTPUT_HDMI 2u  // the display, over HDMI (HDMI0 on a Pi 4)
+#define SOUND_OUTPUTS_MAX 2   // outputs registered at most
 
 // What sound_info (syscall 73) reports; mirrored in user/libk/koraos.h.
 struct ksound_info {
@@ -65,7 +70,8 @@ struct ksound_note {
 struct sound_backend {
     uint32_t outputs;
     // The frames it keeps queued ahead of what it plays: sound_fill tops its
-    // queue up to that many.
+    // queue up to that many when it leads; following, its queue is held
+    // near that many on average.
     uint32_t ahead_frames;
     // Queue up to `count` frames; returns how many it took. Called with the
     // sound lock held and interrupts off.
@@ -76,12 +82,16 @@ struct sound_backend {
     bool (*active)(void);
 };
 
+// The first one registered leads; the others follow. At most
+// SOUND_OUTPUTS_MAX.
 void sound_register(const struct sound_backend *backend);
 
-// From the output's interrupt, when its queue runs low: the mix of the next
-// frames, up to its ahead_frames, written to it. Wakes the programs waiting
-// for room in the written samples' queue or in a voice's.
-void sound_fill(void);
+// From an output's interrupt, when its queue runs low. For the output that
+// leads (the first registered that is still active), the mix of the next
+// frames, up to its ahead_frames, written to it and to the outputs that
+// follow; for the others nothing. Wakes the programs waiting for room in
+// the written samples' queue or in a voice's.
+void sound_fill(const struct sound_backend *from);
 
 // 0 and the device's state, or -1 without a sound device.
 int sound_info(struct ksound_info *out);

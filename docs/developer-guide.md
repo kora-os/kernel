@@ -186,6 +186,10 @@ The firmware also reads the monitor's EDID, what it says about itself, which the
 
 The display's size never changes while KoraOS runs. A screen can still have a size of its own (`display 1280x720` for the console it runs in, `screen_open_size` and `screen_resize` for a program): the screen manager scales it to the display, its aspect kept and centred between black bands, by a whole factor when it fits twice or more. `display full` makes the console's screen as large as the display again.
 
+### Sound
+
+Sound plays on the audio jack and, when the display takes sound, on HDMI (`src/circle/sound.cpp`; `docs/syscalls.md`). The firmware decides at boot whether the display gets HDMI with sound or DVI without, from its EDID (`display` shows whether it claims audio). **`hdmi_drive=2`** in `config.txt` forces HDMI with sound, for a display the firmware drives as DVI; `hdmi_drive=1` forces DVI, which leaves HDMI silent. On a Pi 4 only HDMI0 carries sound, the micro HDMI port next to the power input. The boot log says what plays: `sound: audio jack and HDMI, 48000 Hz, 4 voices`, or `audio jack` alone, after Circle's `sndhdmi: Requires HDMI display with audio support` when the display takes none. A display plugged in after boot stays silent until the next boot. `tone info` lists the outputs too.
+
 ## Tests
 
 Pure-logic kernel code has host-side unit tests that run on your machine under AddressSanitizer/UndefinedBehaviorSanitizer, with no QEMU or hardware:
