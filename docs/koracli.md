@@ -980,10 +980,10 @@ exception, MicroPython's own REPL takes over (Ctrl+D ends it).
 
 ## Graphics and sound
 
-*In progress (phase 5): the display's size (step 5a), screens of their own
+*Works (phase 5): the display's size (step 5a), screens of their own
 size (5b), the palette surface (5c), the canvas from Python (5d), Classic
-BASIC's graphics (5e) and BBC BASIC's (5f) work; of sound, the device
-(5g), `sound()` in Python (5h) and `SOUND` in both BASICs (5i).*
+BASIC's graphics (5e) and BBC BASIC's (5f); of sound, the device (5g),
+`sound()` in Python (5h), `SOUND` in both BASICs (5i) and HDMI (5j).*
 
 ### The display
 
@@ -1317,14 +1317,22 @@ colour and action; it lasts until `VDU 4`, `MODE` or the command's end.
 
 ### Sound
 
-*In progress: the sound device (step 5g), the synthesizer with `sound()`
-in Python (5h) and `SOUND` in both BASICs (5i) work; HDMI is planned
-(5j).*
+*Works: the sound device (step 5g), the synthesizer with `sound()` in
+Python (5h), `SOUND` in both BASICs (5i) and HDMI (5j).*
 
-Sound in both languages: a software synthesizer on the audio jack, then
-HDMI. The synthesizer is the kernel's (`docs/syscalls.md`): four voices,
-each playing the notes queued on it one after the other, mixed together
-on the Pi's 3.5 mm audio jack (16-bit stereo at 48000 Hz).
+Sound in both languages: a software synthesizer, heard on the audio jack
+and on HDMI. The synthesizer is the kernel's (`docs/syscalls.md`): four
+voices, each playing the notes queued on it one after the other, mixed
+together at 16-bit stereo, 48000 Hz.
+
+**Where it plays:** the Pi's 3.5 mm audio jack, and the display's
+speakers when it takes sound over HDMI (a television, or a monitor with
+speakers; on a Pi 4 the HDMI0 port, next to the power input). Both play
+the same sound, HDMI a little later. `synth.info()` lists the outputs
+(`["audio jack", "HDMI"]`), and so does `!tone info`. A display that
+gets no sound may be driven as DVI: `hdmi_drive=2` in `config.txt`
+gives it HDMI with sound (`docs/developer-guide.md`). QEMU has no sound:
+everything here is silent there, without errors.
 
 **Python** has these at the prompt, and the rest in the `synth` module
 (`sys:python/synth.py`, `import synth` in a program):

@@ -337,9 +337,10 @@ categories:
         prs: [136, 137, 138, 139, 140]
       - id: koracli-graphics
         name: Graphics and sound
-        status: in_progress
-        description: One graphics and sound library for both languages, drawing on a screen of its own.
-        prs: [141, 142, 143, 144, 145, 146, 147, 148, 149]
+        status: completed
+        completed: 2026-12-04
+        description: One graphics and sound library for both languages, drawing on a screen of its own and playing on the audio jack and HDMI.
+        prs: [141, 142, 143, 144, 145, 146, 147, 148, 149, 150]
       - id: koracli-screen-editor
         name: Full-screen editor
         status: planned
@@ -488,10 +489,18 @@ categories:
         prs: [147]
       - id: synthesizer
         name: Sound synthesizer
-        status: in_progress
-        description: Four voices in the kernel, each playing a queue of notes (square waves or noise, started together for chords), mixed on the audio jack; sound() in Python, SOUND in both BASICs.
+        status: completed
+        description: Four voices in the kernel, each playing a queue of notes (square waves or noise, started together for chords), mixed on the audio jack and HDMI; sound() in Python, SOUND in both BASICs.
         platforms: [rpi3, rpi4]
+        completed: 2026-12-04
         prs: [148, 149]
+      - id: hdmi-sound
+        name: Sound over HDMI
+        status: completed
+        description: The same mix as the audio jack on a display that takes sound (Circle's HDMI sound; HDMI0 on a Pi 4), kept in step with the jack's clock.
+        platforms: [rpi3, rpi4]
+        completed: 2026-12-04
+        prs: [150]
       - id: hdmi-hotplug
         name: HDMI hotplug
         status: planned

@@ -413,7 +413,8 @@ list(JOIN enabled_variants ", " enabled_variants_str)
 # the host controller behind CUSBHCIDevice: DWC2 on the Pi 3, xHCI (the VL805
 # behind PCIe) on the Pi 4. Circle's USB core is compiled for one controller
 # family or the other, so each board's build leaves the other's sources out:
-# the Pi 3 skips xHCI/PCIe/device tree, the Pi 4 skips DWC2 (so its USB-C port,
+# the Pi 3 skips xHCI/PCIe/device tree and the DMA4 channels (the Pi 4's large
+# address DMA engines, behind HDMI sound's DMA channel there), the Pi 4 skips DWC2 (so its USB-C port,
 # a DWC2, is not supported; it is normally the power input anyway).
 # ---------------------------------------------------------------------------
 set(CIRCLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/circle")
@@ -425,7 +426,7 @@ set(KORAOS_KEYMAP "US" CACHE STRING "USB keyboard layout: US, UK, DE, FR, IT, ES
 function(add_circle_library NAME BOARD)
     set(circle_sources ${CIRCLE_ALL_SOURCES})
     if(BOARD LESS 4)
-        list(FILTER circle_sources EXCLUDE REGEX "/(usb/xhci[a-z]*|bcmpciehostbridge|devicetreeblob)\\.cpp$")
+        list(FILTER circle_sources EXCLUDE REGEX "/(usb/xhci[a-z]*|bcmpciehostbridge|devicetreeblob|dma4channel)\\.cpp$")
     else()
         list(FILTER circle_sources EXCLUDE REGEX "/usb/dwhci[a-z]*\\.cpp$")
     endif()

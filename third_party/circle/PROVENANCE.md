@@ -66,6 +66,16 @@ Added for sound on the audio jack (KoraCLI step 5g), again as the
   is not needed, and KoraOS stubs the GPIO manager's two interrupt calls
   in `src/circle/gpiomanager.cpp`, since it asks for no pin interrupts).
 
+Added for sound on HDMI (KoraCLI step 5j), again as the `#include`
+closure of the HDMI sound device:
+
+- `lib/sound/`: `hdmisoundbasedevice` (the HDMI block's audio FIFO, fed
+  in IEC958 frames; HDMI0 only on a Pi 4).
+- `lib/`: `dmachannel` (the DMA channel it runs, until now headers only)
+  and `dma4channel` (the Pi 4's large-address DMA engines, behind a DMA
+  channel there; left out of the Pi 3's build).
+- `include/circle/`: `sound/hdmisoundbasedevice.h`.
+
 ## What was NOT vendored
 
 Circle's HAL that KoraOS replaces with its own is **not** used: Circle's boot,
@@ -74,8 +84,8 @@ and scheduler. KoraOS bridges its own interrupt controller, generic timer, frame
 allocator, and console to Circle's `CInterruptSystem` / `CTimer` / memory /
 `CLogger` interfaces via adapters in `src/circle/` (added in step 3b-ii). Also
 excluded: gadget mode and the net/graphics/filesystem/scheduler
-subsystems, and of sound all but the PWM device (no HDMI, I2S or USB
-sound yet).
+subsystems, and of sound all but the PWM and HDMI devices (no I2S,
+VCHIQ or USB sound yet).
 
 ## Build configuration
 
@@ -120,6 +130,16 @@ interrupt handlers that can interrupt any task.
   conversions are wrapped in `#ifndef KORAOS_INTEGER_ONLY`. KoraOS writes
   16-bit samples, so the float format is never asked for. Re-apply when
   updating the pin.
+
+- `lib/sound/hdmisoundbasedevice.cpp`: upstream's
+  `rational_best_approximation` is Linux's `lib/math/rational.c`, which is
+  GPL-2.0-only and so cannot be combined with KoraOS (GPL-3.0-or-later).
+  It is replaced by KoraOS's own: every denominator up to the limit tried,
+  the closest fraction kept. Same declaration; on the clocks tried (the
+  Pi 4's 108 MHz audio clock and nine pixel and HSM clocks, over 48000)
+  it gives Linux's fractions. The rest of the file,
+  including the portions from Linux's `clk-bcm2835.c` (GPL-2.0-or-later),
+  is unchanged. Re-apply when updating the pin.
 
 ## Updating the pin
 
