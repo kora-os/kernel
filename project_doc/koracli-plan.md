@@ -648,7 +648,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   the canvas's corner, its errors, a program, the keywords); the smoke
   test's `koracli basic graphics` (a picture drawn at the prompt in a
   screendump, `SCREEN 0` bringing KoraCLI back).
-- [ ] **5f. BBC BASIC's graphics:** `MODE`, `GCOL`, `CLG`, `MOVE`, `DRAW`,
+- [x] **5f. BBC BASIC's graphics:** `MODE`, `GCOL`, `CLG`, `MOVE`, `DRAW`,
   `PLOT`, `POINT`, `CIRCLE`, `ELLIPSE`, `RECTANGLE`, `FILL`, `LINE`,
   `ORIGIN`, `COLOUR l, r, g, b`, `VDU 19` and `VDU 5`, in 1280x1024
   graphics units from the bottom left. (#146)
@@ -673,7 +673,19 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   smoke test's `koracli bbc graphics` (a picture drawn at the prompt in a
   screendump, `POINT`, `MODE 7` closing it).
 - [ ] **5g. A sound device.** Circle's PWM sound on the audio jack, with its
-  DMA (more of Circle vendored: ask first); a syscall writes samples.
+  DMA (more of Circle vendored: ask first); a syscall writes samples. (#147)
+  Built: Circle's `pwmsoundbasedevice`, `soundbasedevice`,
+  `dmasoundbuffers`, `gpioclock` and `gpiopin` vendored (the clock's
+  divider in integers, the float format left out); `src/circle/sound.cpp`
+  starts the jack at boot on a Pi (not under QEMU, whose DMA would loop on
+  the circular control blocks) and plays silence until written;
+  `src/drivers/sound.c` and syscalls 73 (`sound_info`) and 74
+  (`sound_write`): 16-bit stereo frames at 48000 Hz into a 100 ms queue,
+  the writer waiting while it is full and stopped by a break; the `tone`
+  tool (a square wave, `tone info`).
+  Tests: `tone_test.c` (user tests: the waves frame by frame, a break, no
+  device, usage, `tone info`); the smoke test's `sound` step (no device
+  under QEMU); on a Pi 3 and a Pi 4, `tone` on headphones.
 - [ ] **5h. The synthesizer and `sound()` in Python:** a few voices mixed in
   C, square waves and noise, a queue so that a sound does not wait.
 - [ ] **5i. `SOUND` in both BASICs:** BBC BASIC's four channels, Classic

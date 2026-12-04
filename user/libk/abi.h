@@ -78,3 +78,5 @@
 #define SYS_FAULT_HANDLER 70
 #define SYS_MACHINE_INFO  71
 #define SYS_DISPLAY_EDID  72
+#define SYS_SOUND_INFO    73
+#define SYS_SOUND_WRITE   74

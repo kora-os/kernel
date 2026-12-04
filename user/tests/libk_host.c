@@ -248,3 +248,11 @@ int machine_info(struct machine_info *out) {
 long display_edid(void *buf, size_t size) {
     return CALL(SYS_DISPLAY_EDID, buf, size, 0, 0);
 }
+
+int sound_info(struct sound_info *out) {
+    return (int)CALL(SYS_SOUND_INFO, out, 0, 0, 0);
+}
+
+long sound_write(const short *frames, size_t count) {
+    return CALL(SYS_SOUND_WRITE, frames, count, 0, 0);
+}

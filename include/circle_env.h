@@ -17,6 +17,12 @@ extern "C" {
 // its raspi4b has no PCIe for the Pi 4's xHCI: callers pass 0 there.
 void circle_usb_init(int enumerate);
 
+// Start the Pi's audio jack as the sound device's output (drivers/sound.h):
+// Circle's PWM sound, after circle_usb_init (which sets up what it uses).
+// Not under QEMU, whose DMA would run the sound's circular control blocks
+// for ever, with no PWM to pace it.
+void circle_sound_init(void);
+
 #ifdef __cplusplus
 }
 #endif

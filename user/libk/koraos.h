@@ -531,6 +531,25 @@ int machine_info(struct machine_info *out);
  * or -1 for a bad pointer. <libscreen/edid.h> decodes it. */
 long display_edid(void *buf, size_t size);
 
+/* The sound device: the Pi's audio jack (none under QEMU or on virt). A
+ * program writes 16-bit signed stereo frames (left, then right) at `rate`;
+ * they are queued and played in turn, silence when the queue runs dry.
+ * sound_info() returns 0, or -1 without a sound device or for a bad
+ * pointer. sound_write() queues `count` frames, waiting while the queue is
+ * full: it returns the frames queued, all of them unless a break (Ctrl+C)
+ * stopped the wait, or -1 without a sound device or for a bad pointer. */
+enum { SOUND_OUTPUT_JACK = 1 };
+struct sound_info {
+    unsigned int rate;           /* frames a second: 48000 */
+    unsigned int channels;       /* 2 */
+    unsigned int queue_frames;   /* the queue's size (100 ms) */
+    unsigned int queued_frames;  /* frames waiting to be played */
+    unsigned int outputs;        /* SOUND_OUTPUT_ */
+    unsigned int reserved[3];
+};
+int sound_info(struct sound_info *out);
+long sound_write(const short *frames, size_t count);
+
 /* One task (a thread of a program), as task_info() reports it (`ps`). */
 #define TASK_NAME_MAX 16
 enum { TASK_RUNNING = 0, TASK_READY, TASK_SLEEPING, TASK_ZOMBIE };

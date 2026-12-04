@@ -983,7 +983,8 @@ exception, MicroPython's own REPL takes over (Ctrl+D ends it).
 
 *In progress (phase 5): the display's size (step 5a), screens of their own
 size (5b), the palette surface (5c), the canvas from Python (5d), Classic
-BASIC's graphics (5e) and BBC BASIC's (5f) work; sound is planned.*
+BASIC's graphics (5e) and BBC BASIC's (5f) work; of sound, the device
+(5g).*
 
 ### The display
 
@@ -1317,10 +1318,27 @@ colour and action; it lasts until `VDU 4`, `MODE` or the command's end.
 
 ### Sound
 
-*Planned (steps 5g to 5j).*
+*In progress: the sound device works (step 5g); the synthesizer,
+`sound()` in Python and `SOUND` in both BASICs are planned (5h and 5i),
+then HDMI (5j).*
 
 Sound in both languages: a software synthesizer on the audio jack, then
 HDMI.
+
+The device is the Pi's 3.5 mm audio jack, which plays 16-bit stereo at
+48000 Hz from a queue that programs write (`sound_write`, see
+`docs/syscalls.md`). For now only the OS tool `tone` uses it, so in
+KoraCLI it is a command: `tone` in OS mode (F2), `!tone` in Python or
+BASIC mode:
+
+```
+tone              440 Hz for half a second
+tone 880 250      880 Hz for a quarter of a second
+tone info         the device's rate, queue and outputs
+```
+
+QEMU and virt have no sound device: `tone` says so. The same in every
+mode and dialect.
 
 ## Startup and configuration
 

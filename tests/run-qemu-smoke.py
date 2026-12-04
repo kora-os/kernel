@@ -1150,6 +1150,16 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(PROMPT)
     yield "display: the display's size, no EDID under QEMU", display
 
+    def sound():
+        # The sound device (KoraCLI 5g) is the Pi's audio jack, started on
+        # hardware only: under QEMU both syscalls answer that there is none.
+        for command in ("tone", "tone info"):
+            q.send(command + "\r")
+            q.expect(rb"^tone: no sound device \(QEMU and virt have none\)\r?$")
+            q.expect(rb"\] exited with 1")
+            q.expect(PROMPT)
+    yield "sound: no sound device under QEMU", sound
+
     def screen_manager_claims():
         # inputprobe: what a screen manager takes from the kernel. A signal at
         # any process's end, the input queue and the screen, each claimed,

@@ -80,6 +80,8 @@ kernel dispatches them in [`src/sys/syscall.c`](../src/sys/syscall.c).
 | 70 | `fault_handler` | `int fault_handler(fault_fn fn)` | `0` |
 | 71 | `machine_info` | `int machine_info(struct machine_info *out)` | `0`, or `-1` bad pointer |
 | 72 | `display_edid` | `long display_edid(void *buf, size_t size)` | the EDID's length (`0`: none), or `-1` bad pointer |
+| 73 | `sound_info` | `int sound_info(struct sound_info *out)` | `0`, or `-1` no sound device or bad pointer |
+| 74 | `sound_write` | `long sound_write(const short *frames, size_t count)` | frames queued (all unless a break), or `-1` no sound device or bad pointer |
 
 ## Notes per call
 
@@ -513,6 +515,42 @@ as it was read at boot:
   are the monitor's, unchecked but for the base block's header; a
   program decodes them with `user/libscreen/edid.c` (`edid_decode`), as
   the `display` tool does.
+
+### Sound (73 and 74)
+
+The sound device is the Pi's 3.5 mm audio jack: Circle's PWM sound
+(`third_party/circle/lib/sound`), both PWM channels fed by a DMA channel,
+started at boot by `src/circle/sound.cpp` over `src/drivers/sound.c`.
+QEMU and virt have none (QEMU's DMA would run the sound's circular
+control blocks for ever, with no PWM to pace it), and both calls answer
+`-1` there.
+
+```c
+enum { SOUND_OUTPUT_JACK = 1 };
+struct sound_info {
+    unsigned int rate;           /* frames a second: 48000 */
+    unsigned int channels;       /* 2 */
+    unsigned int queue_frames;   /* the queue's size (100 ms) */
+    unsigned int queued_frames;  /* frames waiting to be played */
+    unsigned int outputs;        /* SOUND_OUTPUT_ */
+    unsigned int reserved[3];
+};
+```
+
+- **The format is fixed:** 16-bit signed stereo frames, the left sample
+  first, at 48000 frames a second. The PWM plays them with 5208 steps
+  on a Pi 3 (about 12 bits) and 2604 on a Pi 4 (about 11).
+- **`sound_write`** queues `count` frames (at most a minute's), waiting
+  while the queue is full: the DMA's interrupt, every 1024 frames (21
+  ms), wakes the writer once the queue is half empty. It returns `count`,
+  or fewer when a break (Ctrl+C) stopped the wait: a program that
+  allocated `SIG_BREAK` (MicroPython) gets the frames queued so far and
+  the break, any other one is ended.
+- **The queue is everyone's:** two programs writing at once interleave
+  their frames. When it runs dry the jack plays silence; it keeps running
+  from boot, so writing starts without a click.
+- **What was written plays out** for up to the queue's length (100 ms)
+  plus the two DMA buffers (43 ms) after the call returns.
 
 ## Structs and constants
 

@@ -77,6 +77,7 @@ function(koraos_add_userfs SOURCE_ROOT IMAGE_PATH)
     koraos_add_user_program(gfxdemo "${USER_DIR}/gfxdemo.c" ${LIBSCREEN_SOURCES})
     koraos_add_user_program(display "${USER_DIR}/display.c" "${USER_DIR}/libscreen/edid.c"
         FLAGS -Wextra -Werror)
+    koraos_add_user_program(tone "${USER_DIR}/tone.c" FLAGS -Wextra -Werror)
     koraos_add_user_program(jobdemo "${USER_DIR}/jobdemo.c" ${LIBSCREEN_SOURCES})
     koraos_add_user_program(condemo "${USER_DIR}/condemo.c" ${LIBCONSOLE_SOURCES}
         ${LIBSCREEN_SOURCES} FLAGS -Wextra -Werror)

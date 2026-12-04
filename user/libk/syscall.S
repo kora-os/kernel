@@ -71,6 +71,8 @@ SYSCALL conlog, SYS_CONLOG
 SYSCALL fault_handler, SYS_FAULT_HANDLER
 SYSCALL machine_info, SYS_MACHINE_INFO
 SYSCALL display_edid, SYS_DISPLAY_EDID
+SYSCALL sound_info, SYS_SOUND_INFO
+SYSCALL sound_write, SYS_SOUND_WRITE
 
 // exit(), rename() and the program entry point come from the libc (user/libc).
 

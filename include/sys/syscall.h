@@ -73,6 +73,8 @@
 #define SYS_fault_handler 70
 #define SYS_machine_info 71
 #define SYS_display_edid 72
+#define SYS_sound_info 73
+#define SYS_sound_write 74
 
 // Dispatch a syscall described by a trap frame from EL0. The return value is
 // written back into the frame's x0.
