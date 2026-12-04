@@ -30,8 +30,8 @@ struct synth {
 
 void synth_init(struct synth *s);
 
-// Whether a note is one sound_play takes: its voice, wave, pitch, volume and
-// flags in range, the reserved words 0.
+// Whether a note is one sound_play takes: its voice, wave, pitch, volume,
+// flags and sync in range, the reserved word 0.
 bool synth_note_ok(const struct ksound_note *note);
 
 // Queue a (good) note on its voice: false when its queue is full. A
@@ -44,7 +44,9 @@ uint32_t synth_notes(const struct synth *s, uint32_t voice);
 
 // Add the next `count` frames of every voice into `mix` (left and right in
 // turn, the same value in both). Returns whether a voice started a note
-// from its queue, making room in it.
+// from its queue, making room in it. Voices waiting to start together are
+// looked at every SYNTH_BLOCK frames.
+#define SYNTH_BLOCK 48  // 1 ms
 bool synth_mix(struct synth *s, int32_t *mix, size_t count);
 
 // The amplitude of a volume (0 to SOUND_VOLUME_MAX), 2 dB a step.

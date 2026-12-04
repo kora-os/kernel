@@ -2388,13 +2388,21 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.send("MODE 7\r")
         q.expect(rb"screens: screen \d+ closed \(canvas\), closed by its program")
         time.sleep(0.3)
+        # SOUND (step 5i): silent with no sound device, the queue empty.
+        q.send("SOUND 1, -15, 53, 20: SOUND &201, -15, 69, 20: PRINT ADVAL(-6)\r")
+        q.expect(rb"^        16\r?$")
+        time.sleep(0.2)
         q.key("f4")
         q.expect(rb"^Classic BASIC\r?$")
+        q.expect(rb"^READY\.\r?$")
+        time.sleep(0.2)
+        q.send("SOUND 440, 9: BEEP: PRINT \"BEEPED\"\r")
+        q.expect(rb"^BEEPED\r?$")
         q.expect(rb"^READY\.\r?$")
         q.key("f2")
         q.expect(rb"\x1b\[J\$ ")
     yield ("koracli bbc graphics: BBC BASIC's MODE, GCOL, CIRCLE, RECTANGLE and PLOT on the "
-           "canvas"), koracli_bbc_graphics
+           "canvas, then SOUND in both BASICs"), koracli_bbc_graphics
 
     if keyboard:
         gap = 0.1 if keyboard == "USB" else 0.02

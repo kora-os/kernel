@@ -53,7 +53,12 @@ struct ksound_note {
     uint32_t volume;       // 0 (a rest: silence for its length) to 15
     uint32_t ms;           // its length, or SOUND_FOREVER
     uint32_t flags;        // SOUND_FLUSH
-    uint32_t reserved[2];  // 0
+    // 0, or the number of other voices (1 to 3) it starts with: it waits,
+    // silent, at the front of its voice until that many others wait with
+    // a note of the same `sync`, then they all start together (BBC BASIC's
+    // SOUND &S00).
+    uint32_t sync;
+    uint32_t reserved;     // 0
 };
 
 // An output, registered once at boot. Its calls may come from any core.

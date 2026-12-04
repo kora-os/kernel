@@ -8,7 +8,7 @@
 # and quiet() in its namespace, and this module as `synth`:
 #
 #   sound(pitch[, length][, volume=15][, voice=0][, wave="square"]
-#         [, flush=False])
+#         [, flush=False][, sync=0])
 #                       a note queued on a voice: pitch in hertz (0 to
 #                       24000), length in seconds (a quarter of a second
 #                       by default; None plays until the voice is quieted),
@@ -16,7 +16,10 @@
 #                       2 dB a step; wave "square" or "noise" (a new
 #                       random value `pitch` times a second). With
 #                       flush=True the voice's queue is emptied and the note
-#                       plays at once. When the voice's queue is full
+#                       plays at once. With sync=n (1 to 3) it waits at
+#                       the front of its voice until n other voices wait
+#                       with a note of the same sync, and they start
+#                       together: a chord. When the voice's queue is full
 #                       (NOTES waiting) sound() waits for room.
 #   rest(length[, voice=0])  silence on a voice for a time
 #   quiet([voice])      a voice, or all of them, silenced and emptied
@@ -66,14 +69,18 @@ def _ms(length):
     return ms
 
 
-def _play(voice, wave, pitch, volume, ms, flags):
+def _play(voice, wave, pitch, volume, ms, flags, sync=0):
     if _info() is not None:
-        _kora.sound_play(voice, wave, pitch, volume, ms, flags)
+        if sync:
+            _kora.sound_play(voice, wave, pitch, volume, ms, flags, sync)
+        else:
+            _kora.sound_play(voice, wave, pitch, volume, ms, flags)
 
 
-def sound(pitch, length=0.25, volume=VOLUME_MAX, voice=0, wave="square", flush=False):
+def sound(pitch, length=0.25, volume=VOLUME_MAX, voice=0, wave="square", flush=False, sync=0):
     """Queue a note on a voice: pitch in hertz, length in seconds (None:
-    until quieted), volume 0 to 15, wave "square" or "noise"."""
+    until quieted), volume 0 to 15, wave "square" or "noise", sync the
+    other voices (1 to 3) it starts with."""
     if not 0 <= pitch <= PITCH_MAX:
         raise ValueError("pitch %s: not from 0 to %d Hz" % (pitch, PITCH_MAX))
     volume = int(volume)
@@ -81,8 +88,11 @@ def sound(pitch, length=0.25, volume=VOLUME_MAX, voice=0, wave="square", flush=F
         raise ValueError("volume %d: not from 0 to %d" % (volume, VOLUME_MAX))
     if wave not in WAVES:
         raise ValueError("wave %r: not 'square' or 'noise'" % (wave,))
+    sync = int(sync)
+    if not 0 <= sync < VOICES:
+        raise ValueError("sync %d: not from 0 to %d" % (sync, VOICES - 1))
     _play(_voice(voice), WAVES[wave], int(pitch * 1000 + 0.5), volume, _ms(length),
-          _FLUSH if flush else 0)
+          _FLUSH if flush else 0, sync)
 
 
 def rest(length, voice=0):

@@ -9,7 +9,8 @@
 # GPIO (step 4e), through the runtime's `pin`. The graphics are GW-BASIC's
 # (step 5e): SCREEN, PSET, LINE, CIRCLE, PAINT, DRAW and the rest, parsed
 # here and drawn on the canvas by classicgfx.py, through the runtime's
-# `graphics()`.
+# `graphics()`. SOUND and BEEP are GW-BASIC's (step 5i), on the
+# synthesizer's voice 0 through the runtime's `synth` (synth.py).
 #
 # A line is stored as typed and parsed the first time it runs, into a list of
 # Python closures, one per statement, kept until the line changes. A
@@ -44,11 +45,14 @@ import gpio
 from basic import BasicError
 
 try:
-    from time import ticks_ms
+    from time import ticks_ms, sleep_ms
 except ImportError:  # the host tests' MicroPython has no time module
 
     def ticks_ms():
         return 0
+
+    def sleep_ms(ms):
+        pass
 
 try:
     import gc
@@ -58,10 +62,10 @@ except ImportError:
 # --- Words -------------------------------------------------------------------------
 
 STATEMENTS = (
-    "AUTO", "CIRCLE", "CLR", "CLS", "COLOR", "CONT", "DATA", "DEF", "DIM", "DRAW", "ELSE",
+    "AUTO", "BEEP", "CIRCLE", "CLR", "CLS", "COLOR", "CONT", "DATA", "DEF", "DIM", "DRAW", "ELSE",
     "END", "FOR", "GET", "GOSUB", "GOTO", "IF", "INPUT", "LET", "LINE", "LIST", "LOAD", "NEW",
     "NEXT", "ON", "PAINT", "PALETTE", "PIN", "POKE", "PRESET", "PRINT", "PSET", "RANDOMIZE",
-    "READ", "REM", "RENUM", "RESTORE", "RETURN", "RUN", "SAVE", "SCREEN", "STOP", "SWAP",
+    "READ", "REM", "RENUM", "RESTORE", "RETURN", "RUN", "SAVE", "SCREEN", "SOUND", "STOP", "SWAP",
     "SYS", "WAIT", "WEND", "WHILE",
 )
 OPERATORS = ("AND", "OR", "XOR", "MOD", "NOT")
@@ -1234,6 +1238,19 @@ class Compiler:
             rt.pin(_pin(n()), *args)
         out.append(setup)
 
+    def s_SOUND(self, out, kinds, in_then):
+        # SOUND frequency, duration (step 5i, _sound).
+        freq = self.num()
+        self.expect_op(",")
+        ticks = self.num()
+        rt = self.rt
+        out.append(lambda: _sound(rt, freq(), ticks()))
+
+    def s_BEEP(self, out, kinds, in_then):
+        # BEEP: GW-BASIC's 800 Hz for a quarter of a second.
+        rt = self.rt
+        out.append(lambda: _sound(rt, 800, 18.2 / 4))
+
     def pin_word(self, words):
         """One of `words` (PIN's OUT, IN, UP and DOWN, names elsewhere) as
         the next word or its start (split off), or None."""
@@ -1565,6 +1582,26 @@ def _element(rt, key, base, spelling, suffix, idx, conv):
         lst, i = where()
         lst[i] = v if conv is None else conv(v)
     return get, set_
+
+
+def _sound(rt, freq, ticks):
+    """SOUND as GW-BASIC's: `freq` 37 to 32767 Hz (32767 silence; above
+    the synthesizer's 24000 inaudible anyway), `ticks` 0 to 65535 of the
+    PC's clock, 18.2 a second, on voice 0. The program carries on while it
+    sounds; the next SOUND waits until this one is the last left, so notes
+    follow without a gap. A duration of 0 stops the sound."""
+    if not 37 <= freq <= 32767 or not 0 <= ticks <= 65535:
+        raise BasicError(QUANTITY)
+    s = rt.synth
+    if ticks == 0:
+        s.quiet(0)
+        return
+    while s.notes(0) > 1:
+        sleep_ms(1)
+    if freq == 32767:
+        s.rest(ticks / 18.2)
+    else:
+        s.sound(min(freq, s.PITCH_MAX), ticks / 18.2)
 
 
 def _pin(v):

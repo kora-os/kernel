@@ -63,6 +63,8 @@ synth.sound(0, 0)
 synth.sound(24000, 0.002)
 synth.rest(0.5)
 synth.rest(None, 2)
+synth.sound(262, 1, sync=2)
+synth.sound(330, 1, voice=1, sync=2)
 for n in k.played:
     print(n)
 
@@ -81,7 +83,8 @@ print("== refused")
 k = device()
 for args, kw in (((-1,), {}), ((24001,), {}), ((440, -0.1), {}), ((440, 4294967.3), {}),
                  ((440,), {"volume": 16}), ((440,), {"volume": -1}), ((440,), {"voice": 4}),
-                 ((440,), {"voice": -1}), ((440,), {"wave": "sine"}), (("440",), {}),
+                 ((440,), {"voice": -1}), ((440,), {"wave": "sine"}), ((440,), {"sync": 4}),
+                 (("440",), {}),
                  ((440, "1"), {})):
     print(args, kw, tried(synth.sound, *args, **kw))
 print(tried(synth.quiet, 4), tried(synth.notes, 9), tried(synth.rest, -1))

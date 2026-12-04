@@ -78,7 +78,9 @@ HELP = """KoraCLI: Python at the prompt.
   Meta+M switches.
   Sound: sound(440) plays a note (sound(hz, seconds, volume=0..15,
   voice=0..3, wave="noise") the rest), rest(seconds) waits on a voice,
-  quiet() or Ctrl+C silences every voice; notes play on while you type."""
+  quiet() or Ctrl+C silences every voice; notes play on while you type.
+  Classic BASIC has SOUND hz, ticks (18.2 a second) and BEEP; BBC BASIC
+  SOUND channel, -15..0, pitch (53 middle C), twentieths, and ADVAL(-6)."""
 
 
 def write(s):
