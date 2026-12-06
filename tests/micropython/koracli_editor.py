@@ -156,6 +156,12 @@ press(ed, keys.HOME)
 check(press(ed, 0x07, 0x01, "d") is None and ed.lines == ["b"], "elsewhere it deletes")
 check(press(ed, keys.F1) == ("key", "F1") and press(ed, keys.F2) == ("key", "F2") and
       press(ed, keys.F3) == ("key", "F3") and press(ed, keys.F4) == ("key", "F4"), "F1 to F4")
+check(press(ed, keys.F9) == ("key", "F9") and press(ed, keys.F12) == ("key", "F12"),
+      "F9 to F12")
+ed, screen = new()
+ed.start(">>> ", "... ", None, "for x in y:\n    pass")
+check(ed.lines == ["for x in y:", "    pass"] and ed.row == 1 and ed.col == 8 and
+      ed.text() == "for x in y:\n    pass", "a block typed already, kept by a function key")
 check(all(press(ed, k) == ("key", n) for k, n in ((keys.F5, "F5"), (keys.F6, "F6"),
                                                    (keys.F7, "F7"), (keys.F8, "F8"))),
       "F5 to F8")
@@ -208,16 +214,16 @@ check(dispatch.classify("10 PRINT", "BAS") == (dispatch.PROGRAM_LINE, "10 PRINT"
 check(dispatch.classify("print(1)", "OS") == (dispatch.OS_COMMAND, "print(1)"),
       "OS mode has no prefixes")
 
-# The mode keys: F3 Python, F4 BASIC, F2 OS mode and back to the language.
-check(dispatch.switch("PY", "PY", "F4") == ("BAS", "BAS") and
-      dispatch.switch("BAS", "BAS", "F3") == ("PY", "PY"), "F3 and F4 between the languages")
-check(dispatch.switch("PY", "PY", "F3") == ("PY", "PY") and
-      dispatch.switch("BAS", "BAS", "F4") == ("BAS", "BAS"), "a language's own key stays")
-check(dispatch.switch("BAS", "BAS", "F2") == ("OS", "BAS") and
-      dispatch.switch("OS", "BAS", "F2") == ("BAS", "BAS") and
-      dispatch.switch("OS", "PY", "F2") == ("PY", "PY"), "F2 to OS mode and back")
-check(dispatch.switch("OS", "BAS", "F3") == ("PY", "PY") and
-      dispatch.switch("OS", "PY", "F4") == ("BAS", "BAS"), "a language's key from OS mode")
+# The mode keys (config's PY, BAS and OS): Python, BASIC, OS mode and back.
+check(dispatch.switch("PY", "PY", "BAS") == ("BAS", "BAS") and
+      dispatch.switch("BAS", "BAS", "PY") == ("PY", "PY"), "F3 and F4 between the languages")
+check(dispatch.switch("PY", "PY", "PY") == ("PY", "PY") and
+      dispatch.switch("BAS", "BAS", "BAS") == ("BAS", "BAS"), "a language's own key stays")
+check(dispatch.switch("BAS", "BAS", "OS") == ("OS", "BAS") and
+      dispatch.switch("OS", "BAS", "OS") == ("BAS", "BAS") and
+      dispatch.switch("OS", "PY", "OS") == ("PY", "PY"), "F2 to OS mode and back")
+check(dispatch.switch("OS", "BAS", "PY") == ("PY", "PY") and
+      dispatch.switch("OS", "PY", "BAS") == ("BAS", "BAS"), "a language's key from OS mode")
 check(editor.is_compound("  for x in y:") and editor.is_compound("@deco") and
       not editor.is_compound("format = 1"), "compound statements")
 

@@ -1,0 +1,32 @@
+== the default keys
+Classic PY line READY. None None
+== keys changed
+F1 Help  F2 OS  F3 PY  F4 BAS  F6 Save  F7 Load  F8 List  F9 Dir  F10 Time  F12 Run
+F1 Help  F2 Back  F3 PY  F4 BAS  F9 Dir  F10 Time
+== bad settings
+config.dialect: not 'Classic' or 'BBC', so 'Classic'
+config.mode: not 'PY', 'BAS' or 'OS', so 'PY'
+config.editor: only 'line' for now, so 'line'
+config.ready: not a str, so 'READY.'
+config.font: not None or a str, so None
+config.display: not None or a str, so None
+config.keys['F2']: not None, a config action or (label, text or function), so config.OS
+config.keys['F3']: its second item is neither text nor a function, so config.PY
+config.keys['F13']: no such key (F1 to F12)
+['config.keys: not a dict, so the default keys']
+== saving and reading back
+# KoraCLI's settings, written by config.save() (docs/koracli.md).
+# KoraCLI reads this file, then s:startup.py, at every start.
+config.dialect = 'BBC'
+config.mode = 'BAS'
+config.ready = 'Ok'
+config.font = 'spleen-8x16'
+config.display = '640x480'
+config.keys['F5'] = None
+config.keys['F9'] = ('Dir', '!ls\n')
+config.keys['F12'] = config.RUN
+skipped: ['F10']
+config.save: F10 calls a function, which is not saved: set it in s:startup.py
+config.save: cannot write /tmp/koracli-config-test/no/such/dir/config.py (a read-only volume?)
+== the startup file
+koracli config: all passed

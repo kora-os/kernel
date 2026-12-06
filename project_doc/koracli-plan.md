@@ -100,7 +100,7 @@ From the spec's §17, with the PRs of phases 0 and 1:
 | 3 | BBC BASIC | 3a to 3e (done) |
 | 4 | Machine access: PEEK/POKE, indirection, `SYS`, GPIO | 4a to 4e (done) |
 | 5 | The display's resolution; graphics and sound on a canvas screen | 5a to 5j (done) |
-| 6 | Full-screen editor, help, F-key configuration, startup file | later |
+| 6 | Startup file and configuration, full-screen editor, help | 6a to 6d |
 | 7 | Job objects, `jobs`, `fg`, background output above the prompt | later |
 | 8 | BASIC transpiler, F1 help panel, extras | later |
 
@@ -751,11 +751,46 @@ Not in phase 5: `ENVELOPE`, `PLAY`, sound on virt (virtio-sound),
 changing the monitor's mode while running, the graphics layer over the
 console (§10.2).
 
+Phase 6, editing and help, split on 2026-12-06. The configuration comes
+first, since the editor's style and the function keys need a place to be
+set.
+
+- [ ] **6a. The startup file and the configuration.** (#152)
+  Built: `config` (`sys:koracli/config.py`, in KoraCLI's namespace): the
+  mode and the dialect KoraCLI starts in, the editor's style (`"line"`
+  only, until 6c), Classic BASIC's prompt (`config.ready`), the font and
+  the screen's size (applied through the `font` and `display` tools), and
+  the function keys F1 to F12 (`config.keys`: one of KoraCLI's own keys,
+  `config.RUN` and so on, a label with text to type or a function to call,
+  or `None`; the bar lists what each mode has). Bad values reported and
+  their defaults used; looked at again after each command. KoraCLI reads
+  `s:config.py` (what `config.save()` wrote: the settings not at their
+  default, keys calling functions left out) and then the startup file
+  `s:startup.py`, run in its namespace; an exception, ESC or `exit()`
+  stops only the file. init assigns `s:` to `sys:s`, which ships with a
+  `README.TXT` only, so a new install leaves the user's files alone. The
+  mode keys go by action (`dispatch.switch`), not by F-key.
+  Not in 6a: the scrollback's size as a setting (the console fixes it when
+  it starts).
+  Tests: `koracli_config.py` (unix port: the default bars, keys moved,
+  taken away, with text and a function, hidden in OS mode, bad settings,
+  saving and reading back, the startup file), `koracli_editor.py` (F9 to
+  F12, the mode keys by action); the smoke step `koracli config` (`s:`,
+  F9 with text, F10 with a function, a bad setting, `config.ready`; on the
+  ramdisk the settings saved and a startup file, read at the restart of
+  the last step).
+- [ ] **6b. A screen row read back.** A console packet giving a row of
+  the grid as text, which the full-screen editor needs: text on the
+  screen may come from a program KoraCLI never saw.
+- [ ] **6c. The full-screen editor,** as on a C64: the cursor anywhere,
+  Enter on any line enters it again, a listed BASIC line changed in place;
+  `config.editor = "full"`; the default style decided once both can be
+  tried.
+- [ ] **6d. Help from one source:** `HELP PLOT`, `help(plot)` and `plot?`,
+  and F1 on the word at the cursor; the side panel stays in phase 8.
+
 Later phases, in a line each, to be split into PRs when they come up:
 
-- **6. Editing and help.** The full-screen editor (needs a packet to read a
-  screen row back), the default editor style confirmed, `HELP`, `help()` and
-  `?` from one source, F-key configuration, the startup file.
 - **7. Jobs.** Job objects, `jobs` and `fg`; the interpreter serves
   background output and prints it above the prompt.
 - **8. Performance and extras.** The BASIC transpiler, the F1 help panel,
