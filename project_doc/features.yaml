@@ -343,8 +343,9 @@ categories:
         prs: [141, 142, 143, 144, 145, 146, 147, 148, 149, 150]
       - id: koracli-screen-editor
         name: Full-screen editor
-        status: planned
+        status: in_progress
         description: A C64-style editor where Enter on any line on the screen enters it again.
+        prs: [153]
       - id: koracli-help
         name: Help
         status: planned

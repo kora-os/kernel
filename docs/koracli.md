@@ -959,7 +959,8 @@ for ESC as a break (step 1a).
 
 ## Editing
 
-*The line editor works (step 1b); the full-screen editor comes in phase 6.*
+*The line editor works (step 1b); the screen can be read back (step 6b);
+the full-screen editor comes in step 6c.*
 
 Today's line editor: Left and Right, Home and End (Ctrl+A, Ctrl+E),
 Backspace and Delete, Ctrl+K and Ctrl+U, Tab (spaces to the next multiple
@@ -984,6 +985,39 @@ KoraCLI falls back to a plain line editor, so there is always a prompt.
 *Works (step 1b):* KoraCLI's Python side is in `sys:koracli` (`main.py`,
 `shell.py`, `editor.py`, `dispatch.py`, `keys.py`); if it raises an
 exception, MicroPython's own REPL takes over (Ctrl+D ends it).
+
+### Reading the screen back
+
+*Works (step 6b).* What the screen shows can be read back as text, whoever
+wrote it: KoraCLI, your code, or a program run from it. The full-screen
+editor (6c) builds on this, since the line you press Enter on may be one a
+program printed.
+
+| In Python | What it gives |
+|---|---|
+| `kora.row(n)` | The text of row `n` (0 at the top of the text, below the top bar), the blanks at its end left out; `kora.row()` is the cursor's row |
+| `kora.cursor()` | Where the cursor is: `(column, row)`, from 0 |
+| `kora.screen_line(n)` | The line row `n` is part of (the cursor's with no `n`): `(first row, last row, text)` |
+
+Text printed past the end of a row goes on in the next one, and the screen
+remembers that those rows are one line, as a C64 does: `screen_line` joins
+them, with any blanks at the end of a full row kept. A line ended by a
+new line, even one exactly as wide as the screen, is a line of its own.
+Erasing the end of a row, or writing its last column again without going
+past it, makes it a line of its own again; a new font or screen size does
+too.
+
+```python
+>>> print("x" * (kora.size()[0] + 3))   # one row and three characters more
+>>> kora.screen_line(kora.cursor()[1] - 2)   # above this command's row
+(20, 21, 'xxxx...xxx')
+```
+
+Rows are what the screen shows now, not the scrollback (Shift+PgUp), and
+`None` comes back without a console of KoraCLI's (in a program run with its
+output to a file, say). BASIC has no word for it yet.
+
+**Differences:** none: it is the console's, the same in every mode.
 
 ## Graphics and sound
 

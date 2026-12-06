@@ -544,6 +544,26 @@ static void packets(console_t *c) {
             answer(packet, result);
             break;
         }
+        case CON_ROW: {
+            struct con_row *row = packet->buf;
+            long result = -1;
+            if (packet->length == sizeof *row) {
+                term_t *t = &c->term;
+                int asked = row->row == -1 ? (int)t->row : row->row;
+                row->wrapped = 0;
+                row->length = 0;
+                if (asked >= 0 && (uint32_t)asked < t->rows &&
+                    (row->text != NULL || row->size == 0)) {
+                    row->length = term_row_text(t, (uint32_t)asked, row->text, row->size);
+                    row->wrapped = term_row_wrapped(t, (uint32_t)asked);
+                    result = 0;
+                }
+                row->cursor_col = (int)t->col;
+                row->cursor_row = (int)t->row;
+            }
+            answer(packet, result);
+            break;
+        }
         default:
             answer(packet, -1);
             break;

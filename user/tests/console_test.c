@@ -734,6 +734,58 @@ static void test_sizes(void) {
           "back to 320x96, 40x12, the text still there");
 }
 
+// CON_ROW: a row of the grid read back, the cursor's (-1) or another, with
+// whether it wrapped into the next and where the cursor is.
+static void test_rows(void) {
+    char text[64];
+    console_write(c, "\n  row text  \n", 14);
+    struct con_row row = {-1, 9, -9, -9, text, sizeof text, 99};
+    struct con_packet cursor = {CON_ROW, -9, &row, sizeof row};
+    put(&cursor, 50);
+    service(SIG_MASK(PORT_BIT));
+    uint32_t at = c->term.row;
+    CHECK(cursor.result == 0 && row.length == 0 && row.wrapped == 0 && row.cursor_col == 0 &&
+              row.cursor_row == (int)at,
+          "-1: the cursor's row, empty, and the cursor at its start");
+
+    row = (struct con_row){(int)at - 1, 9, 0, 0, text, sizeof text, 0};
+    struct con_packet above = {CON_ROW, -9, &row, sizeof row};
+    put(&above, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(above.result == 0 && row.length == 10 && memcmp(text, "  row text", 10) == 0 &&
+              row.wrapped == 0,
+          "the row above: its text, the blanks at its end left out");
+
+    // 40 columns: 45 characters wrap into the next row.
+    console_write(c, "0123456789012345678901234567890123456789wrap!", 45);
+    row = (struct con_row){(int)c->term.row - 1, 0, 0, 0, text, sizeof text, 0};
+    struct con_packet wrapped = {CON_ROW, -9, &row, sizeof row};
+    put(&wrapped, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(wrapped.result == 0 && row.wrapped == 1 && row.length == 40 &&
+              memcmp(text, "0123456789", 10) == 0 && row.cursor_col == 5,
+          "a row written past its end wrapped; the cursor after the next row's text");
+    row = (struct con_row){-1, 0, 0, 0, text, 3, 0};
+    struct con_packet small = {CON_ROW, -9, &row, sizeof row};
+    put(&small, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(small.result == 0 && row.wrapped == 0 && row.length == 3 && memcmp(text, "wra", 3) == 0,
+          "cut at the room given");
+
+    row = (struct con_row){12, 0, 0, 0, text, sizeof text, 0};
+    struct con_packet off = {CON_ROW, -9, &row, sizeof row};
+    put(&off, 50);
+    struct con_row other = {-2, 0, 0, 0, text, sizeof text, 0};
+    struct con_packet negative = {CON_ROW, -9, &other, sizeof other};
+    put(&negative, 50);
+    struct con_packet short_packet = {CON_ROW, -9, &row, 4};
+    put(&short_packet, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(off.result == -1 && negative.result == -1 && short_packet.result == -1 &&
+              row.cursor_row == (int)c->term.row,
+          "a row off the grid, below -1, a short packet: refused (the cursor still answered)");
+}
+
 static void test_run(void) {
     int code = 0;
     CHECK(console_run(c, "nosuch", 1, (char *[]){"nosuch", NULL}, CONSOLE_BREAK_KILL, &code) == -1,
@@ -785,6 +837,6 @@ static void test_close(void) {
 }
 
 TEST_MAIN(setup, test_writes, test_reads, test_modes_and_keys, test_events_and_bars, test_fonts,
-          test_sizes, test_run,
+          test_sizes, test_rows, test_run,
           test_manager_ends,
           test_close)

@@ -409,8 +409,14 @@ are in [`<_libc/console.h>`](../user/libc/includes/_libc/console.h), which
   manager scales to the display, and lays its grid out again (both 0 only
   asks); the handler writes back the screen's size, the grid's columns
   and rows, and the screen's id with the screen manager, which KoraCLI's
-  canvas sends its keys to (`screen_keys`, step 5d). The protocol is in
-  `<_libc/console.h>`.
+  canvas sends its keys to (`screen_keys`, step 5d). `CON_ROW` (`buf` a
+  `struct con_row`), for stdout (`console_row()`, KoraCLI step 6b), reads a
+  row of the grid back as the screen shows it (-1: the cursor's row): the
+  handler writes its text as UTF-8 into the sender's buffer (whole
+  characters, no NUL, the blanks at its end left out unless the row
+  wrapped) and answers its length, whether text written past the row's end
+  went on into the next row (so the two are one line), and the cursor's
+  column and row. The protocol is in `<_libc/console.h>`.
 
 ### Machine access (70 and 71)
 
@@ -688,6 +694,7 @@ struct spawn_request {     /* spawn_std()'s one argument */
 #define CON_BAR 5          /* buf: a struct con_bar */
 #define CON_ESC_BREAK 6    /* length: 1 or 0 */
 #define CON_SIZE 7         /* buf: a struct con_size, written back */
+#define CON_ROW 8          /* buf: a struct con_row, written back */
 
 struct con_size {          /* CON_SIZE */
     int width, height;     /* the screen's pixels: asked for (0, 0: just ask), answered */
@@ -695,8 +702,17 @@ struct con_size {          /* CON_SIZE */
     int screen;            /* the screen's id with the screen manager, answered */
 };
 
+struct con_row {           /* CON_ROW */
+    int row;               /* asked: 0 for the top row, -1 for the cursor's */
+    int wrapped;           /* answered: 1 if the row goes on in the next */
+    int cursor_col, cursor_row;  /* answered: the cursor's position */
+    char *text;            /* asked: where the row's text goes (UTF-8, no NUL) */
+    unsigned long size;    /* asked: room there, in bytes */
+    unsigned long length;  /* answered: the text's length */
+};
+
 struct con_packet {        /* the libc to a console handler */
-    int op;                /* CON_WRITE, CON_READ, CON_MODE or CON_FONT */
+    int op;                /* CON_WRITE, CON_READ... (above) */
     long result;           /* the handler's answer: bytes, 0 at end, or -1 */
     void *buf;
     unsigned long length;

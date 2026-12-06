@@ -390,6 +390,7 @@ static void restore_cursor(term_t *t) {
 
 static void put_glyph(term_t *t, uint32_t glyph) {
     if (t->wrap_pending) {
+        line(t, t->row)[t->cols - 1].attr |= TERM_ATTR_WRAPPED;  // one line, two rows
         t->col = 0;
         index_down(t);
     }
@@ -1222,6 +1223,9 @@ static void move_lines(const term_t *t, term_buffer_t *fresh, const term_buffer_
             const term_cell_t *from = ring_line(old, t->cols, from_row);
             for (; c < keep; c++) {
                 to[c] = from[c];
+                if (cols != t->cols) {
+                    to[c].attr &= ~TERM_ATTR_WRAPPED;  // the rows' ends moved
+                }
             }
         }
         for (; c < cols; c++) {
@@ -1318,6 +1322,56 @@ void term_scroll_view(term_t *t, int delta) {
 
 const term_cell_t *term_view_cell(const term_t *t, uint32_t row, uint32_t col) {
     return buffer_line(t, t->buf, (int32_t)row - (int32_t)t->view_offset) + col;
+}
+
+bool term_row_wrapped(const term_t *t, uint32_t row) {
+    return row < t->rows &&
+           (buffer_line(t, t->buf, (int32_t)row)[t->cols - 1].attr & TERM_ATTR_WRAPPED) != 0;
+}
+
+size_t term_row_text(const term_t *t, uint32_t row, char *out, size_t size) {
+    if (row >= t->rows) {
+        return 0;
+    }
+    const term_cell_t *l = buffer_line(t, t->buf, (int32_t)row);
+    uint32_t end = t->cols;
+    if (!term_row_wrapped(t, row)) {
+        while (end > 0 && (l[end - 1].ch == ' ' || l[end - 1].ch == 0)) {
+            end--;
+        }
+    }
+    size_t n = 0;
+    for (uint32_t c = 0; c < end; c++) {
+        uint32_t cp = l[c].ch != 0 ? l[c].ch : ' ';
+        char bytes[4];
+        size_t length;
+        if (cp < 0x80) {
+            bytes[0] = (char)cp;
+            length = 1;
+        } else if (cp < 0x800) {
+            bytes[0] = (char)(0xC0 | (cp >> 6));
+            bytes[1] = (char)(0x80 | (cp & 0x3F));
+            length = 2;
+        } else if (cp < 0x10000) {
+            bytes[0] = (char)(0xE0 | (cp >> 12));
+            bytes[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            bytes[2] = (char)(0x80 | (cp & 0x3F));
+            length = 3;
+        } else {
+            bytes[0] = (char)(0xF0 | (cp >> 18));
+            bytes[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+            bytes[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            bytes[3] = (char)(0x80 | (cp & 0x3F));
+            length = 4;
+        }
+        if (n + length > size) {
+            break;
+        }
+        for (size_t i = 0; i < length; i++) {
+            out[n++] = bytes[i];
+        }
+    }
+    return n;
 }
 
 bool term_cursor_shown(const term_t *t) {

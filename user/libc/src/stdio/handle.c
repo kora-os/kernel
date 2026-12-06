@@ -147,6 +147,23 @@ int __con_size(struct con_size *size) {
     return 0;
 }
 
+int __con_row(struct con_row *row) {
+    __stdio_std_init();
+    if (stdout->port == 0) {
+        return -1;
+    }
+    struct con_row asked = {row->row, 0, 0, 0, row->text, row->size, 0};
+    fflush(stdout);  // what was written is on the grid before it is read
+    __lock(&stdout->lock);
+    long result = transact(stdout, CON_ROW, &asked, sizeof asked);
+    __unlock(&stdout->lock);
+    if (result != 0) {
+        return -1;
+    }
+    *row = asked;
+    return 0;
+}
+
 int __con_esc_break(int on) {
     __stdio_std_init();
     if (stdin->port == 0) {

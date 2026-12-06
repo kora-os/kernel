@@ -225,6 +225,27 @@ static mp_obj_t kora_console_screen(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(kora_console_screen_obj, kora_console_screen);
 
+// row(n): row n of the grid of stdout's console handler read back
+// (CON_ROW; -1: the cursor's row) as (text, wrapped, cursor column, cursor
+// row), or None: no such row, or no handler. A row is at most 240 cells
+// (libconsole's TERM_MAX_COLS), each at most 4 bytes of UTF-8.
+#define ROW_BYTES (240 * 4)
+static mp_obj_t kora_row(mp_obj_t n) {
+    vstr_t text;
+    vstr_init(&text, ROW_BYTES);
+    struct con_row info;
+    if (console_row(mp_obj_get_int(n), text.buf, ROW_BYTES, &info) != 0) {
+        vstr_clear(&text);
+        return mp_const_none;
+    }
+    text.len = info.length;
+    mp_obj_t items[4] = {mp_obj_new_str_from_vstr(&text), mp_obj_new_bool(info.wrapped),
+                         MP_OBJ_NEW_SMALL_INT(info.cursor_col),
+                         MP_OBJ_NEW_SMALL_INT(info.cursor_row)};
+    return mp_obj_new_tuple(4, items);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(kora_row_obj, kora_row);
+
 // repl(): MicroPython's own line editor and REPL, KoraCLI's fallback, until
 // Ctrl+D (or sys.exit()).
 static mp_obj_t kora_repl(void) {
@@ -814,6 +835,7 @@ static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_esc_break), MP_ROM_PTR(&kora_esc_break_obj) },
     { MP_ROM_QSTR(MP_QSTR_size), MP_ROM_PTR(&kora_size_obj) },
     { MP_ROM_QSTR(MP_QSTR_console_screen), MP_ROM_PTR(&kora_console_screen_obj) },
+    { MP_ROM_QSTR(MP_QSTR_row), MP_ROM_PTR(&kora_row_obj) },
     { MP_ROM_QSTR(MP_QSTR_repl), MP_ROM_PTR(&kora_repl_obj) },
     { MP_ROM_QSTR(MP_QSTR_peek), MP_ROM_PTR(&kora_peek_obj) },
     { MP_ROM_QSTR(MP_QSTR_peek16), MP_ROM_PTR(&kora_peek16_obj) },

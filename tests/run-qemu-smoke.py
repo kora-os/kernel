@@ -2627,6 +2627,32 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
     yield ("koracli config: s: assigned, function keys with text and a function, a bad "
            "setting, Classic's prompt, the settings saved"), koracli_config
 
+    def koracli_screen():
+        # The console's text read back (step 6b, CON_ROW): a line printed
+        # past the grid's width is one line of two rows; a program's output,
+        # which KoraCLI never saw, is on the screen to read.
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("w = kora.size()[0]\r")
+        q.send('print("x" * (w + 3) + "END"); c = kora.cursor(); '
+               'line = kora.screen_line(c[1] - 1); '
+               'print("screen:", line[1] - line[0], len(line[2]) - w, line[2][-3:], c[0], '
+               'repr(kora.row()))\r')
+        q.expect(rb"^screen: 1 6 END 0 ''\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("!echo from a program\r")
+        q.expect(rb"^from a program\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("print(repr(kora.row(kora.cursor()[1] - 2)))\r")
+        q.expect(rb"^'from a program'\r?$")
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+    yield ("koracli screen: rows read back, a wrapped line joined, a program's output read"), \
+        koracli_screen
+
     def shell_restart():
         # The last step: exit ends the shell and its screen, so screens ends
         # and the kernel's console has the display back; init starts them

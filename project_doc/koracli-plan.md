@@ -755,7 +755,7 @@ Phase 6, editing and help, split on 2026-12-06. The configuration comes
 first, since the editor's style and the function keys need a place to be
 set.
 
-- [ ] **6a. The startup file and the configuration.** (#152)
+- [x] **6a. The startup file and the configuration.** (#152)
   Built: `config` (`sys:koracli/config.py`, in KoraCLI's namespace): the
   mode and the dialect KoraCLI starts in, the editor's style (`"line"`
   only, until 6c), Classic BASIC's prompt (`config.ready`), the font and
@@ -779,9 +779,27 @@ set.
   F9 with text, F10 with a function, a bad setting, `config.ready`; on the
   ramdisk the settings saved and a startup file, read at the restart of
   the last step).
-- [ ] **6b. A screen row read back.** A console packet giving a row of
-  the grid as text, which the full-screen editor needs: text on the
+- [ ] **6b. A screen row read back.** (#153) A console packet giving a
+  row of the grid as text, which the full-screen editor needs: text on the
   screen may come from a program KoraCLI never saw.
+  Built: the terminal marks a row whose text went on past its end into
+  the next (`TERM_ATTR_WRAPPED` on its last cell, not drawn): set when a
+  glyph wraps, gone when the cell is erased or written again, or the width
+  changes; `term_row_wrapped` and `term_row_text` (the live grid, UTF-8,
+  the end's blanks left out unless the row wrapped). `CON_ROW` (8) with a
+  `struct con_row`: a row's text (-1: the cursor's), whether it wrapped,
+  the cursor's position; libc `__con_row`, libk `console_row`. Python:
+  `_kora.row(n)`, and in `kora` `row(n)`, `cursor()` and `screen_line(n)`
+  (the rows of a wrapped line joined: first, last, text).
+  Not in 6b: a word for it in BASIC; the bars and the scrollback (only the
+  live grid is read); colours and attributes.
+  Tests: `term_test.c` (host: the text, UTF-8 cut whole, the mark set,
+  scrolled, cleared, kept or not by a resize, the view), `console_test.c`
+  (`CON_ROW`: the cursor's row, a wrapped row, a short buffer, refusals),
+  `stdio_handles_test.c` (`__con_row` after what was written),
+  `kora_screen.py` (unix port: `screen_line` over a stand-in grid); the
+  smoke step `koracli screen` (a printed line wider than the grid read
+  back as one, an OS command's output read back).
 - [ ] **6c. The full-screen editor,** as on a C64: the cursor anywhere,
   Enter on any line enters it again, a listed BASIC line changed in place;
   `config.editor = "full"`; the default style decided once both can be
