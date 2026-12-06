@@ -338,7 +338,7 @@ categories:
       - id: koracli-graphics
         name: Graphics and sound
         status: completed
-        completed: 2026-12-04
+        completed: 2026-12-06
         description: One graphics and sound library for both languages, drawing on a screen of its own and playing on the audio jack and HDMI.
         prs: [141, 142, 143, 144, 145, 146, 147, 148, 149, 150]
       - id: koracli-screen-editor
@@ -499,7 +499,7 @@ categories:
         status: completed
         description: The same mix as the audio jack on a display that takes sound (Circle's HDMI sound; HDMI0 on a Pi 4), kept in step with the jack's clock.
         platforms: [rpi3, rpi4]
-        completed: 2026-12-04
+        completed: 2026-12-06
         prs: [150]
       - id: hdmi-hotplug
         name: HDMI hotplug
