@@ -99,7 +99,7 @@ From the spec's §17, with the PRs of phases 0 and 1:
 | 2 | Classic BASIC | 2a, 2b, 2c |
 | 3 | BBC BASIC | 3a to 3e (done) |
 | 4 | Machine access: PEEK/POKE, indirection, `SYS`, GPIO | 4a to 4e (done) |
-| 5 | The display's resolution; graphics and sound on a canvas screen | 5a to 5j |
+| 5 | The display's resolution; graphics and sound on a canvas screen | 5a to 5j (done) |
 | 6 | Full-screen editor, help, F-key configuration, startup file | later |
 | 7 | Job objects, `jobs`, `fg`, background output above the prompt | later |
 | 8 | BASIC transpiler, F1 help panel, extras | later |
@@ -423,7 +423,7 @@ Phase 3, BBC BASIC. Decided 2026-11-26 (spec §6.2, §6.3):
   ERROR, ERR, ERL, REPORT, ERROR, ON ERROR LOCAL with LOCAL ERROR, ESC
   caught once (`koracli_bbc.py`); the smoke step runs an FN and a PROC
   that is Python's.
-- [ ] **3e. Star commands, files and switching on LOAD.** `*` commands and
+- [x] **3e. Star commands, files and switching on LOAD.** (#135) `*` commands and
   OSCLI; SAVE, LOAD and CHAIN with the BBC header; RENUMBER, AUTO, LISTO;
   F5 to F8 in BBC BASIC; LOAD of a file in the other dialect asking first.
   *Built:* a `*` that starts a line takes the rest as an OS command, run
@@ -727,7 +727,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   keywords, Classic's wait, programs), `soundprobe.py` (a chord in step
   on a Pi) and the smoke test's SOUND in both BASICs at KoraCLI's prompt;
   on a Pi 3 and a Pi 4, BASIC music on headphones.
-- [ ] **5j. HDMI sound,** fed the same mix as the jack. (#150)
+- [x] **5j. HDMI sound,** fed the same mix as the jack. (#150)
   Built: Circle's HDMI sound device vendored with its DMA channel (and the
   Pi 4's DMA4 engines), its Linux-derived fraction helper (GPL-2.0-only)
   replaced by KoraOS's own; started at boot after the jack when the
