@@ -82,7 +82,12 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   BASIC's graphics are BASIC V's, parsed in `bbc.py` as VDU codes and drawn
   by `user/koracli/bbcgfx.py` (the VDU driver: graphics units, PLOT codes,
   GCOL actions through `_canvas`'s `combine`, VDU 5), tested in
-  `koracli_bbc_graphics.py`. Every KoraCLI PR
+  `koracli_bbc_graphics.py`. KoraCLI's settings are `config`
+  (`user/koracli/config.py`, no kernel calls, tested on the unix port in
+  `koracli_config.py`; `shell.py` applies them): read at start from
+  `s:config.py` (`config.save()`) and the startup file `s:startup.py`, run
+  in KoraCLI's namespace; `s:` is `sys:s`, assigned by init, shipped with a
+  `README.TXT` only. The function keys are `config.keys`, F1 to F12. Every KoraCLI PR
   updates `docs/koracli.md` and the `koracli` category of `features.yaml`.
 - Message ports (`src/ipc/port.c`, syscalls 48 to 54) carry pointers to the
   sender's memory; the kernel never touches a message and keeps an ended

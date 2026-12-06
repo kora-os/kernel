@@ -145,7 +145,8 @@ build roots and configuration flags.
 
 All selected builds must succeed before installation starts. Only selected
 hardware targets are installed, with firmware, DTBs, config and licence, plus
-the user programs and files (`bin/`, `docs/`, `README.TXT`): a kernel built
+the user programs and files (`bin/`, `docs/`, `s/`, `README.TXT`; the
+user's own `s/config.py` and `s/startup.py` are not KoraOS's, so they stay): a kernel built
 without `--ramdisk` boots from the card's volume that has `/bin/init`.
 `create-sd-image.sh` puts them in its image too. Existing
 boot filenames remain `kernel8-rpi3.img` and `kernel8-rpi4.img`. Building alone

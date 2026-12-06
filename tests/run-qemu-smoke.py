@@ -215,13 +215,19 @@ PROMPT = rb"^\$ "
 SHELL_TASK = "micropython"
 
 
-def koracli_os_mode(q, timeout=60):
+def koracli_os_mode(q, timeout=60, startup=None, at_python=None):
     """KoraCLI has started (in Python mode): to its OS mode, where the steps
     type their commands, and its prompt. F4 goes through BASIC mode on the
-    way, which says READY., and F2 from there to OS mode."""
+    way, which says READY., and F2 from there to OS mode. `startup`, what
+    the startup file prints, comes before Python's prompt; `at_python` runs
+    at it."""
     q.expect(rb"KoraCLI on MicroPython [0-9.]+\. F1 for help\.", timeout=timeout)
+    if startup is not None:
+        q.expect(startup)
     q.expect(rb">>> ")
     time.sleep(0.3)
+    if at_python is not None:
+        at_python()
     q.key("f4")
     q.expect(rb"READY\.\r?\n")
     q.key("f2")
@@ -2573,17 +2579,76 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
     yield ("a killed screen manager: its programs end, and init starts the shell again"), \
         manager_crash
 
+    config_saved = []
+
+    def koracli_config():
+        # KoraCLI's configuration (step 6a): s: assigned by init, a function
+        # key's text and a function, a bad setting reported, Classic BASIC's
+        # prompt; with a writable boot volume (the ramdisk) the settings
+        # saved and a startup file, which the next step's restart reads.
+        q.send("assign\r")
+        q.expect(rb"^s: = \S+")
+        q.expect(PROMPT)
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send('config.keys["F9"] = ("Echo", "!echo f9 key\\n")\r')
+        q.send('config.keys["F10"] = ("Fn", lambda: 6 * 7)\r')
+        time.sleep(0.3)
+        q.key("f9")
+        q.expect(rb"^f9 key\r?$")
+        q.expect(rb">>> ")  # echo has ended: a key now is the prompt's
+        time.sleep(0.3)
+        q.key("f10")
+        q.expect(rb"^42\r?$")
+        q.send('config.mode = "X"\r')
+        q.expect(rb"^koracli: config\.mode: not 'PY', 'BAS' or 'OS', so 'PY'")
+        q.send('config.ready = "Ok"\r')
+        time.sleep(0.3)
+        q.key("f4")
+        q.expect(rb"\x1b\[KOk\r?\n")  # BASIC says it is ready, its own way
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send('config.ready = "READY."\r')
+        q.send("boot = [v for v in kora.volumes() if v[2]][0]\r")
+        q.send('print("writable:", not boot[3])\r')
+        m = q.expect(rb"^writable: (True|False)\r?$")
+        if m.group(1) == b"True":
+            q.send('f = open("s:startup.py", "w")\r')
+            q.send('f.write("print(\'startup: ran\')\\n")\r')
+            q.send("f.close()\r")
+            q.send("config.save()\r")
+            q.expect(rb"^config\.save: F10 calls a function, which is not saved")
+            config_saved.append(True)
+        time.sleep(0.3)
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+    yield ("koracli config: s: assigned, function keys with text and a function, a bad "
+           "setting, Classic's prompt, the settings saved"), koracli_config
+
     def shell_restart():
         # The last step: exit ends the shell and its screen, so screens ends
         # and the kernel's console has the display back; init starts them
-        # again, and the new shell runs programs.
+        # again, and the new shell runs programs. With the settings and a
+        # startup file saved (koracli_config), it reads both.
         q.send("exit\r")
         q.expect(rb"^bye")
         q.expect(rb"screens: screen \d+ closed \(koracli\), closed by its program")
         q.expect(LINE + rb"screens: done")
         q.expect(LINE + rb"init: the shell ended \(exit 0\); starting it again")
         q.expect(LINE + rb"init: starting the shell \(screens koracli\)")
-        koracli_os_mode(q)
+
+        def saved_key():
+            q.key("f9")
+            q.expect(rb"^f9 key\r?$")
+            q.expect(rb">>> ")
+            time.sleep(0.3)
+
+        if config_saved:
+            koracli_os_mode(q, startup=rb"^startup: ran\r?$", at_python=saved_key)
+        else:
+            koracli_os_mode(q)
         q.send("hello\r")
         q.expect(rb"^Hello from userland \(ELF\)")
         q.expect(rb"exited with 0")

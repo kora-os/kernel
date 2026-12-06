@@ -11,6 +11,10 @@
 # it and stays there after it, until a key brings KoraCLI back. Ctrl+C, at
 # the prompt or in a command, also quiets the sound (sys:python/synth.py),
 # as Escape did on the BBC Micro.
+# The configuration (config.py) is read at start, from s:config.py and the
+# startup file s:startup.py; it gives the mode and the dialect KoraCLI starts
+# in, the function keys, Classic BASIC's prompt, the font and the screen's
+# size, and is looked at again after each command.
 
 import sys
 
@@ -20,6 +24,7 @@ import synth
 
 import bang
 import commands
+import config
 import dispatch
 import editor
 import keys
@@ -80,7 +85,11 @@ HELP = """KoraCLI: Python at the prompt.
   voice=0..3, wave="noise") the rest), rest(seconds) waits on a voice,
   quiet() or Ctrl+C silences every voice; notes play on while you type.
   Classic BASIC has SOUND hz, ticks (18.2 a second) and BEEP; BBC BASIC
-  SOUND channel, -15..0, pitch (53 middle C), twentieths, and ADVAL(-6)."""
+  SOUND channel, -15..0, pitch (53 middle C), twentieths, and ADVAL(-6).
+  Settings: config.mode and config.dialect (where KoraCLI starts),
+  config.keys["F9"] = ("Dir", "!ls\n") (F1 to F12), config.ready, config.font,
+  config.display; config.save() keeps them in s:config.py. s:startup.py
+  runs at every start, in this namespace."""
 
 
 def write(s):
@@ -95,15 +104,7 @@ def shown(state):
 
 def bars(state):
     kora.bar(kora.TOP, " KoraCLI")
-    mode = state["mode"]
-    if mode == "OS":
-        keys_ = "F1 Help  F2 Back  F3 PY  F4 BAS"
-    elif mode == "BAS" and state["dialect"] == "BBC":
-        keys_ = "F1 Help  F2 OS  F3 PY  F4 Classic  F5 Run  F6 Save  F7 Load  F8 List"
-    elif mode == "BAS":
-        keys_ = "F1 Help  F2 OS  F3 PY  F4 BBC  F5 Run  F6 Save  F7 Load  F8 List"
-    else:
-        keys_ = "F1 Help  F2 OS  F3 PY  F4 BAS  F5 Run  F6 Save  F7 Load  F8 List"
+    keys_ = config.bar(state["mode"], state["dialect"])
     kora.bar(kora.BOTTOM, " %s | %s" % (shown(state), keys_))
 
 
@@ -254,7 +255,7 @@ def ready(state):
         if b is not None:
             b.out.newline_if_needed()
     else:
-        print("READY.")
+        print(config.ready)
 
 
 def switch_dialect(ed, state):
@@ -270,7 +271,7 @@ def switch_dialect(ed, state):
     bars(state)
     print("%s BASIC" % other)
     if other == "Classic":
-        print("READY.")
+        print(config.ready)
 
 
 def run(text, mode, ns, state):
@@ -313,51 +314,97 @@ def read_action(ed, state):
     report_jobs()
     b = current(state)
     auto = b.auto_text() if b is not None and state["mode"] != "OS" else None
-    prompts(ed, state, text=auto or "")
+    text, state["typed"] = state.get("typed", ""), ""
+    prompts(ed, state, text=text or auto or "")
     while True:
         action = ed.feed(*kora.key())
         if action is None:
             continue
-        if action[0] == "key" and action[1] in ("F5", "F6", "F7", "F8"):
-            if state["mode"] == "OS":
+        if action[0] != "key":
+            return action
+        # A function key: what the configuration has on it (config.keys).
+        what = config.key(action[1], state["mode"])
+        if what is None:
+            continue
+        if isinstance(what, tuple):
+            if isinstance(what[1], str):
+                action = type_key_text(ed, what[1])
+                if action is not None:
+                    return action
                 continue
+            # A function: called as a command is run, the line typed kept.
+            state["typed"] = ed.text()
+            ed.cancel(mark=False)
+            return ("call", what[1])
+        name = what.name
+        if name in ("RUN", "SAVE", "LOAD", "LIST"):
             # The program's keys type their command at the cursor (with % in
-            # Python mode), as GW-BASIC's do; F5 and F8 press Enter too.
+            # Python mode), as GW-BASIC's do; Run and List press Enter too.
             text = "%" if state["mode"] == "PY" and ed.at_start() else ""
-            if action[1] == "F5":
+            if name == "RUN":
                 ed.type_text(text + "RUN")
                 return ed.submit()
-            if action[1] == "F8":
+            if name == "LIST":
                 ed.type_text(text + "LIST")
                 return ed.submit()
-            if action[1] == "F6":
-                name = b.file if b is not None else None
-                ed.type_text(text + ('SAVE "%s"' % name if name else 'SAVE "'))
+            if name == "SAVE":
+                file = b.file if b is not None else None
+                ed.type_text(text + ('SAVE "%s"' % file if file else 'SAVE "'))
             else:
                 ed.type_text(text + 'LOAD "')
             continue
-        if action[0] == "key" and action[1] == "F4" and state["mode"] == "BAS":
+        if name == "BAS" and state["mode"] == "BAS":
             switch_dialect(ed, state)
             return ("help",)  # a new prompt, in the dialect now in use
-        if action[0] == "key" and action[1] != "F1":
-            mode, state["language"] = dispatch.switch(state["mode"], state["language"],
-                                                      action[1])
+        if name != "HELP":
+            mode, state["language"] = dispatch.switch(state["mode"], state["language"], name)
             if mode == state["mode"]:
                 continue  # F3 in Python mode
             state["mode"] = mode
             bars(state)
             if mode == "BAS" and state["dialect"] == "Classic" and not ed.text():
                 # On an empty line, BASIC says it is ready, as a C64 does.
-                write("\r\x1b[KREADY.\n")
+                write("\r\x1b[K%s\n" % config.ready)
                 prompts(ed, state)
             else:
                 prompts(ed, state, start=False)
             continue
-        if action[0] == "key":  # F1
-            ed.cancel(mark=False)
-            print(HELP)
-            return ("help",)
-        return action
+        ed.cancel(mark=False)
+        print(HELP)
+        return ("help",)
+
+
+def type_key_text(ed, text):
+    """A function key's text typed at the cursor, each newline in it an
+    Enter: what the editor does then, or None to go on."""
+    parts = text.split("\n")
+    for i, part in enumerate(parts):
+        if part:
+            ed.type_text(part)
+        if i < len(parts) - 1:
+            action = ed.feed("\r", keys.ENTER, 0)
+            if action is not None:
+                return action  # the rest of the text is dropped
+    return None
+
+
+def call_key(fn):
+    """A function on a function key, run as a command at the prompt is:
+    ESC stops it, its value (unless None) and its exceptions are shown."""
+    kora.esc_break(True)
+    try:
+        value = fn()
+        if value is not None:
+            print(repr(value))
+    except KeyboardInterrupt:
+        print("KeyboardInterrupt")
+        quiet_sound()
+    except SystemExit:
+        raise
+    except BaseException as e:
+        sys.print_exception(e)
+    finally:
+        kora.esc_break(False)
 
 
 def drop_line(ed):
@@ -398,6 +445,44 @@ def follow_width(ed, state):
         b.out.width = max(width, 8)
 
 
+def start_files(ns):
+    """s:config.py, then the startup file s:startup.py: an exception, ESC
+    or exit() stops only the file; the settings' problems are reported."""
+    for path, run_file in ((config.S_CONFIG, config.load),
+                           (config.S_STARTUP, lambda: config.startup(ns))):
+        kora.esc_break(True)
+        try:
+            run_file()
+        except KeyboardInterrupt:
+            print("koracli: %s stopped" % path)
+        except SystemExit:
+            print("koracli: %s ended" % path)
+        except BaseException as e:
+            print("koracli: %s failed:" % path)
+            sys.print_exception(e)
+        finally:
+            kora.esc_break(False)
+
+
+def follow_config(ed, state):
+    """The configuration as it is now: bad settings reported (and back to
+    their default), a new font or screen size put to use, the bars drawn
+    again if the keys changed; then the console's width followed."""
+    for problem in config.check():
+        print("koracli: %s" % problem)
+    for name in ("font", "display"):
+        value = getattr(config, name)
+        if value != state[name]:
+            state[name] = value
+            if value is not None:
+                kora.run(name, value)  # the font and display tools
+    snapshot = config.snapshot()
+    if snapshot != state["config"]:
+        state["config"] = snapshot
+        bars(state)
+    follow_width(ed, state)
+
+
 def main():
     size = kora.size()
     width = size[0] if size else 80
@@ -414,6 +499,7 @@ def main():
     ns["synth"] = synth
     for name in SOUND_NAMES:
         ns[name] = getattr(synth, name)
+    ns["config"] = config  # the settings (step 6a)
     ed = editor.Editor(write, width)
     commands.register()
     try:
@@ -422,9 +508,22 @@ def main():
         version = ""
     print("KoraCLI on MicroPython%s. F1 for help." % version)
     kora.mode(kora.EVENTS)
-    state = {"mode": "PY", "language": "PY", "dialect": "Classic", "basics": {},
-             "width": width, "ns": ns}
-    bars(state)
+    start_files(ns)
+    for problem in config.check():
+        print("koracli: %s" % problem)
+    # The mode and the dialect KoraCLI starts in; F2 from OS mode goes to
+    # Python.
+    language = config.mode if config.mode != "OS" else "PY"
+    state = {"mode": config.mode, "language": language, "dialect": config.dialect,
+             "basics": {}, "width": width, "ns": ns, "font": None, "display": None,
+             "config": None}
+    try:
+        follow_config(ed, state)  # the font, the screen's size and the bars
+    except Exception as e:
+        sys.print_exception(e)
+        bars(state)
+    if state["mode"] == "BAS" and state["dialect"] == "Classic":
+        print(config.ready)
     try:
         while True:
             # A Ctrl+C may come at any moment, also while the editor works on
@@ -439,10 +538,13 @@ def main():
             if action[0] == "eof":
                 print("bye")
                 return
-            if action[0] == "run":
+            if action[0] in ("run", "call"):
                 try:
                     canvas.running()
-                    run(action[1], state["mode"], ns, state)
+                    if action[0] == "run":
+                        run(action[1], state["mode"], ns, state)
+                    else:
+                        call_key(action[1])  # a function on a function key
                 except KeyboardInterrupt:  # a break that came late
                     try:
                         print("KeyboardInterrupt")
@@ -452,9 +554,11 @@ def main():
                 except Exception as e:  # the canvas's screen, say
                     sys.print_exception(e)
                 try:
-                    follow_width(ed, state)
+                    follow_config(ed, state)
                 except KeyboardInterrupt:
                     pass
+                except Exception as e:
+                    sys.print_exception(e)
                 try:
                     canvas.at_prompt()  # a key on the canvas brings KoraCLI back
                 except KeyboardInterrupt:

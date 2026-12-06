@@ -396,7 +396,9 @@ there is no fallback to the boot volume or current volume's `/bin`.
 
 Assigns are global, single-target names bound to existing directories. `sys:`
 is fixed to the boot volume root; it cannot be replaced or removed. `c:` starts
-at `sys:bin` and can be replaced or removed. Mount initialization requires the
+at `sys:bin` and can be replaced or removed. init assigns `s:` to `sys:s`
+(KoraCLI's settings and startup file, `docs/koracli.md`) when the boot volume
+has that directory. Mount initialization requires the
 boot command directory to exist. Assign targets are resolved when set, so
 changing cwd or replacing/removing another assign cannot redirect an existing
 assign. Relative targets use the caller's cwd.

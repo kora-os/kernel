@@ -351,8 +351,10 @@ categories:
         description: HELP in BASIC, help() and ? in Python, from one source, and later F1 context help.
       - id: koracli-startup
         name: Startup file and configuration
-        status: planned
-        description: A Python startup file and settings for dialect, mode, editor style and function keys.
+        status: completed
+        completed: 2026-12-06
+        description: A Python startup file and settings for the starting mode and dialect, the function keys, Classic BASIC's prompt, the font and the screen's size, saved with config.save().
+        prs: [152]
       - id: koracli-jobs
         name: Job objects
         status: planned

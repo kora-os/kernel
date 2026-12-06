@@ -9,8 +9,9 @@
 #
 # `!` lines are Python's in both modes: bang.py turns them into calls.
 #
-# The mode keys: F3 is Python and F4 BASIC, F2 goes to OS mode and back to
-# the language it came from.
+# The mode keys (config.py's PY, BAS and OS, on F3, F4 and F2 by default):
+# PY is Python and BAS BASIC, OS goes to OS mode and back to the language it
+# came from.
 
 PYTHON = "python"
 BASIC = "basic"
@@ -18,16 +19,12 @@ PROGRAM_LINE = "program line"
 OS_COMMAND = "os"
 
 
-MODE_KEYS = {"F3": "PY", "F4": "BAS"}
-
-
 def switch(mode, language, key):
-    """(mode, language) after the mode key `key` ("F2", "F3" or "F4"), in
+    """(mode, language) after the mode key `key` ("OS", "PY" or "BAS"), in
     `mode` with `language` the last language mode ("PY" or "BAS")."""
-    if key == "F2":
+    if key == "OS":
         return (language if mode == "OS" else "OS"), language
-    mode = MODE_KEYS[key]
-    return mode, mode
+    return key, key
 
 
 def routed(line):

@@ -22,8 +22,9 @@ so in a **Differences** note.
 
 *Works (steps 1b, 1d and 2a),* on a screen of KoraCLI's own, the one KoraOS
 starts in: the top bar says `KoraCLI`, the bottom bar the mode (`PY`, `BAS`
-or `OS`) and the function keys there are so far (F1 Help, F2 OS or Back,
-F3 PY, F4 BAS). Meta+M
+or `OS`) and the function keys that do something there (F1 Help, F2 OS or
+Back, F3 PY, F4 BAS, F5 to F8 for the program, and any you set up: see
+[Startup and configuration](#startup-and-configuration)). Meta+M
 switches between it and other programs' screens.
 
 ```
@@ -166,8 +167,9 @@ Python, and in them you call `kora.run` and `kora.capture` instead of `!`.
 
 *Works (steps 1c and 1d),* in Python mode and in code, as below; the old
 shell's built-ins (`cd`, `kill`, ...) are wrappers, so `!cd docs` works
-too. What is not there yet: the startup file that loads wrappers (phase 6),
-and job objects: `job = !cmd &` gives the job's number for now (phase 7).
+too. Wrappers defined in the startup file are there at every start
+([Startup and configuration](#startup-and-configuration)). What is not there
+yet: job objects: `job = !cmd &` gives the job's number for now (phase 7).
 
 ### Running and capturing
 
@@ -929,6 +931,7 @@ pin positions): an LED on GPIO 17 (header pin 11) blinks with
 | F4 | Python and OS modes | BASIC mode |
 | F4 | BASIC mode | The other dialect, while no program is in memory |
 | F5, F6, F7, F8 | Python and BASIC modes | `RUN`, `SAVE`, `LOAD`, `LIST` |
+| F9 to F12 | | Nothing, until you give them something |
 | ESC | While Python or BASIC runs | Interrupts it (`CONT` resumes BASIC) |
 | ESC | At the prompt | Nothing yet; may clear the line |
 | Ctrl+C | While a program runs | Stops the program in front. A program may catch it; a second Ctrl+C stops it anyway |
@@ -945,6 +948,10 @@ F5 to F8 type their command at the cursor, as GW-BASIC's keys do, with `%`
 in front in Python mode on an empty line: F5 `RUN` and F8 `LIST` press Enter
 too, F6 types `SAVE "` with the name last saved or loaded (Enter saves it
 again), and F7 types `LOAD "` for the name. In OS mode they do nothing.
+
+These are the function keys' defaults: any of F1 to F12 can be given
+another of these, some text to type or a function to call, or nothing
+(`config.keys`, [Startup and configuration](#startup-and-configuration)).
 
 **Today:** all of the keys above work. Every console sends F1
 to F12 as xterm does, and a program can read each key as an event and ask
@@ -1443,12 +1450,71 @@ there without it. The same in every mode and dialect.
 
 ## Startup and configuration
 
-*Planned (phase 6).*
+*Works (step 6a);* the scrollback's size is not a setting yet, and the
+editor has one style until the full-screen editor (6c).
 
-A Python startup file runs when KoraCLI starts, like `AUTOEXEC.BAT`. The
-configuration sets at least the BASIC dialect, the starting mode, the editor
-style, the function keys, the screen mode and font, the scrollback size and
-Classic BASIC's prompt.
+At every start KoraCLI reads two files from `s:`, if they are there:
+
+- `s:config.py`, the settings `config.save()` wrote;
+- `s:startup.py`, the **startup file**, like `AUTOEXEC.BAT`: any Python,
+  run in KoraCLI's namespace, so the wrappers, functions and variables it
+  defines are there at the prompt. It can change the settings too.
+
+`s:` is `sys:s`, assigned by init at boot (as the Amiga's `S:` holds its
+scripts); `assign s ...` puts it elsewhere, a writable volume say, for the
+next start. KoraOS ships neither file, only a `README.TXT` there, so
+installing KoraOS again leaves yours alone. An exception, ESC or `exit()`
+in either file stops that file only, with a message, and KoraCLI starts.
+
+The settings are `config`, at the prompt and in both files:
+
+| Setting | Default | What it is |
+|---|---|---|
+| `config.mode` | `"PY"` | The mode KoraCLI starts in: `"PY"`, `"BAS"` or `"OS"` |
+| `config.dialect` | `"Classic"` | The BASIC KoraCLI starts with: `"Classic"` or `"BBC"` |
+| `config.editor` | `"line"` | The editor's style; the full-screen editor comes in 6c |
+| `config.ready` | `"READY."` | Classic BASIC's prompt (GW-BASIC's is `"Ok"`) |
+| `config.font` | `None` | A font, as `font` takes it (`"spleen-8x16"`, a path) |
+| `config.display` | `None` | The screen's size, as `display` takes it (`"640x480"`, `"full"`) |
+| `config.keys` | F1 to F8 as in [Keys](#keys) | What each of F1 to F12 does |
+
+A function key is given one of these:
+
+- one of KoraCLI's own keys: `config.HELP`, `config.OS`, `config.PY`,
+  `config.BAS`, `config.RUN`, `config.SAVE`, `config.LOAD`, `config.LIST`;
+- a label for the bar and text to type at the cursor, each `\n` in it an
+  Enter: `("Dir", "!ls\n")`;
+- a label and a function, called as a command is (its value shown unless
+  it is `None`, ESC stops it), the line you were typing kept:
+  `("Time", clock)`;
+- `None`: the key does nothing, and the bar leaves it out.
+
+```python
+config.mode = "BAS"                     # start in BASIC mode,
+config.dialect = "BBC"                  # in BBC BASIC
+config.keys["F9"] = ("Dir", "!ls\n")    # F9 lists the directory
+config.keys["F12"] = config.RUN         # Run on F12,
+config.keys["F5"] = None                # not on F5
+config.font = "spleen-8x16"
+
+@kora.cmd.register                      # a wrapper, there at every start
+def hi(*args):
+    return "hello " + " ".join(args)
+```
+
+`mode` and `dialect` are where KoraCLI starts; the other settings take
+effect after the command that changes them, at the prompt too. A bad value
+is reported (`koracli: config.mode: not 'PY', 'BAS' or 'OS', so 'PY'`) and
+its default used. `config.save()` writes the settings that are not at their
+default to `s:config.py`; a key that calls a function is left out (a
+function has no text: set it in the startup file). The SD card is read-only
+in a normal build, so there `config.save()` raises `OSError`: edit the files
+on your computer, or assign `s:` to a writable volume. `config.reset()` puts
+every setting back to its default.
+
+**Differences:** none between the modes: the settings are Python, set in
+Python mode or from BASIC with `%` (`%config.ready = "Ok"`). Programs that
+are not KoraCLI do not read them.
 
 ## Help
 
