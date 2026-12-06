@@ -520,22 +520,26 @@ as it was read at boot:
 
 ### Sound (73 to 76)
 
-The sound device is the Pi's 3.5 mm audio jack: Circle's PWM sound
-(`third_party/circle/lib/sound`), both PWM channels fed by a DMA channel,
-started at boot by `src/circle/sound.cpp` over `src/drivers/sound.c`.
+The sound device plays on the Pi's 3.5 mm audio jack, Circle's PWM
+sound (`third_party/circle/lib/sound`, both PWM channels fed by a DMA
+channel), and on HDMI when the display takes sound, Circle's HDMI sound
+(the HDMI block's audio FIFO fed by a DMA channel in IEC958 frames). Both
+are started at boot by `src/circle/sound.cpp` over `src/drivers/sound.c`.
 QEMU and virt have none (QEMU's DMA would run the sound's circular
 control blocks for ever, with no PWM to pace it), and every call answers
 `-1` there.
 
-The jack plays one mix: the frames programs write (`sound_write`) added
+Both outputs play one mix: the frames programs write (`sound_write`) added
 to the synthesizer's four voices (`src/drivers/synth.c`), each playing
 the notes queued on it (`sound_play`). Each time the DMA has moved a
 buffer (1024 frames, 21 ms), its interrupt mixes the next 1024 frames,
 which wait in Circle's queue for the buffer after: a note or a frame
-written is heard 40 to 85 ms later.
+written is heard 40 to 85 ms later on the jack. The jack leads the mix;
+HDMI follows (`src/drivers/sound_follow.c`), each 1024 frames mixed for
+the jack going to HDMI's queue too.
 
 ```c
-enum { SOUND_OUTPUT_JACK = 1 };
+enum { SOUND_OUTPUT_JACK = 1, SOUND_OUTPUT_HDMI = 2 };
 struct sound_info {
     unsigned int rate;           /* frames a second: 48000 */
     unsigned int channels;       /* 2 */
@@ -565,7 +569,19 @@ struct sound_note {
 
 - **The format is fixed:** 16-bit signed stereo frames, the left sample
   first, at 48000 frames a second. The PWM plays them with 5208 steps
-  on a Pi 3 (about 12 bits) and 2604 on a Pi 4 (about 11).
+  on a Pi 3 (about 12 bits) and 2604 on a Pi 4 (about 11); HDMI plays
+  all 16 bits (as 24-bit IEC958 samples).
+- **HDMI is there when the display takes sound** at boot: the firmware
+  drives it in HDMI mode, not DVI, with audio packets on (`hdmi_drive=2`
+  in `config.txt` forces that). On a Pi 4, HDMI0 only. `sound_info`'s
+  `outputs` says which outputs play (`SOUND_OUTPUT_JACK`,
+  `SOUND_OUTPUT_HDMI`); the boot log too (`sound: audio jack and HDMI`).
+  A display plugged in later gets no sound until the next boot.
+- **HDMI follows the jack's clock:** its own runs a little faster or
+  slower, so its queue is held near 2048 frames on average, a frame
+  repeated or dropped now and then (at most 4 in 1024) when it wanders
+  more than 256 from there. Its sound comes about 40 ms after the jack's,
+  plus what the display itself takes.
 - **`sound_write`** queues `count` frames (at most a minute's), waiting
   while the queue is full: the mix wakes the writer each time it takes
   frames. It returns `count`, or fewer when a break (Ctrl+C) stopped the

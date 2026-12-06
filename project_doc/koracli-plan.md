@@ -706,7 +706,7 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   arguments, no device), `soundprobe.py` (smoke: no device under QEMU;
   on a Pi a scale with a beat, a full queue, quiet); on a Pi 3 and a Pi
   4, `sound()` on headphones.
-- [ ] **5i. `SOUND` in both BASICs:** BBC BASIC's four channels, Classic
+- [x] **5i. `SOUND` in both BASICs:** BBC BASIC's four channels, Classic
   BASIC's `SOUND` and `BEEP`. (#149)
   Built: BBC BASIC's `SOUND C, A, P, D` as the BBC Micro's (channel 0 the
   noise and its eight kinds, quarter-semitone pitches with 53 middle C,
@@ -727,7 +727,25 @@ Phase 5, the display, graphics and sound, split on 2026-11-30 (spec
   keywords, Classic's wait, programs), `soundprobe.py` (a chord in step
   on a Pi) and the smoke test's SOUND in both BASICs at KoraCLI's prompt;
   on a Pi 3 and a Pi 4, BASIC music on headphones.
-- [ ] **5j. HDMI sound,** fed the same mix as the jack.
+- [ ] **5j. HDMI sound,** fed the same mix as the jack. (#150)
+  Built: Circle's HDMI sound device vendored with its DMA channel (and the
+  Pi 4's DMA4 engines), its Linux-derived fraction helper (GPL-2.0-only)
+  replaced by KoraOS's own; started at boot after the jack when the
+  display takes sound (HDMI mode with audio packets; HDMI0 on a Pi 4).
+  The sound device keeps up to two outputs: the first registered and
+  still active leads, its interrupt mixing; the others follow, fed the
+  frames mixed for it. A follower's queue is held near 2048 frames on
+  average (`src/drivers/sound_follow.c`): a frame repeated or dropped,
+  spread through a write, at most 4 in 1024, when the averaged level is
+  more than 256 frames off; silence when it ran dry, a write skipped when
+  far over. `sound_info`'s `outputs` gains `SOUND_OUTPUT_HDMI`; `tone
+  info` and `synth.info()` name it.
+  Tests: `sound_follow_test.c` (host: the slips, the plan's cases, ten
+  minutes of the jack's fills and HDMI's chunks at clocks up to 0.3 %
+  apart, never dry or full), `tone_test.c` (the outputs named),
+  `synth_sound.py` (HDMI in `info()`); the hardware kernels built and
+  checked integer-only. On a Pi 3 and a Pi 4: sound on a television or
+  a monitor with speakers, with the jack, and the boot line.
 
 Not in phase 5: `ENVELOPE`, `PLAY`, sound on virt (virtio-sound),
 changing the monitor's mode while running, the graphics layer over the

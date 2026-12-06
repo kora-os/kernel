@@ -531,8 +531,8 @@ int machine_info(struct machine_info *out);
  * or -1 for a bad pointer. <libscreen/edid.h> decodes it. */
 long display_edid(void *buf, size_t size);
 
-/* The sound device: the Pi's audio jack (none under QEMU or on virt). It
- * plays one mix of what programs write and of the synthesizer's voices.
+/* The sound device: the Pi's audio jack, and HDMI when the display takes
+ * sound (none under QEMU or on virt). It plays one mix, on every output, of what programs write and of the synthesizer's voices.
  * A program writes 16-bit signed stereo frames (left, then right) at
  * `rate`; they are queued and played in turn. Each voice plays the notes
  * queued on it in turn (sound_play). Silence when nothing is left.
@@ -544,7 +544,7 @@ long display_edid(void *buf, size_t size);
  * is full: 0 once queued, 1 when a break stopped the wait (not queued), -1
  * for a bad note or without a sound device. sound_voice() is the notes on
  * a voice (the one playing among them), or -1. */
-enum { SOUND_OUTPUT_JACK = 1 };
+enum { SOUND_OUTPUT_JACK = 1, SOUND_OUTPUT_HDMI = 2 };
 struct sound_info {
     unsigned int rate;           /* frames a second: 48000 */
     unsigned int channels;       /* 2 */

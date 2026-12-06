@@ -2,7 +2,8 @@
 #
 # Sound from Python (KoraCLI step 5h, spec §10): the synthesizer's voices,
 # which both BASICs' SOUND wraps (step 5i). The kernel's synthesizer has
-# four voices, mixed together on the sound device (the Pi's audio jack);
+# four voices, mixed together on the sound device (the Pi's audio jack,
+# and HDMI when the display takes sound);
 # each plays the notes queued on it one after the other, so sound() returns
 # at once and the program carries on while they play. KoraCLI puts sound()
 # and quiet() in its namespace, and this module as `synth`:
@@ -124,4 +125,6 @@ def info():
     names = []
     if outputs & 1:
         names.append("audio jack")
+    if outputs & 2:
+        names.append("HDMI")
     return {"rate": rate, "voices": voices, "notes": notes_, "outputs": names}

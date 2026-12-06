@@ -78,6 +78,8 @@ for n in k.played:
 print("== notes waiting")
 print([synth.notes(v) for v in range(4)], synth.notes())
 print(sorted(synth.info().items()))
+device((48000, 4, 16, 3))  # the jack and HDMI (step 5j)
+print(synth.info()["outputs"])
 
 print("== refused")
 k = device()
