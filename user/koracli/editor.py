@@ -667,6 +667,19 @@ class Editor:
             self._screen_edit(lambda t, o: (t[:o] + ch + t[o:], o + 1))
         return None
 
+    def word(self):
+        """The word at the cursor, or just before it (F1's help), in the
+        block or, in the full-screen style, on the screen: "" if none."""
+        import helptext
+
+        if self.on_screen:
+            first, last, text = self._line(self.srow)
+            i = len(text) if self.glued else (self.srow - first) * self.width + self.scol
+        else:
+            text = self.lines[self.row]
+            i = self.col
+        return helptext.word_at(text, i)
+
     def cancel(self, mark=True):
         """The block is dropped, a new prompt comes: at Ctrl+C with ^C after
         it (mark), as a terminal shows it."""

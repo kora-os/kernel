@@ -1,0 +1,21 @@
+== help(plot)
+Python   plot(x, y[, c])
+Classic  PSET (x, y)[, c]   PRESET (x, y)[, c]   PSET STEP(dx, dy)
+BBC      PLOT k, x, y   PLOT x, y (a point)   POINT x, y
+
+A point, in the drawing colour or c; PRESET in the background colour.
+BBC BASIC's PLOT k draws by its code: k AND 3 the colour (0 a move), k
+AND 4 absolute, and k AND &F8 the shape: 0 a line, 64 a point, 80 a
+triangle, 96 a rectangle, 144 a circle, 192 an ellipse, 128 a fill...
+== help(kora.cursor)
+Python   kora.row(n)   kora.cursor()   kora.screen_line(n)   kora.size()
+
+The screen read back: row n's text (the cursor's row with no n), the
+cursor's (column, row), the line row n is part of as (first, last, text),
+and the console's (columns, rows).
+== help('rest') and help(2.5)
+Python   rest(seconds[, voice])
+
+Silence on a voice, after its notes.
+No help on 2.5. HELP TOPICS lists the words help knows.
+koracli help: all passed

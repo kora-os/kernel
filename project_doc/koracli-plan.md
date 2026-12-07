@@ -100,7 +100,7 @@ From the spec's §17, with the PRs of phases 0 and 1:
 | 3 | BBC BASIC | 3a to 3e (done) |
 | 4 | Machine access: PEEK/POKE, indirection, `SYS`, GPIO | 4a to 4e (done) |
 | 5 | The display's resolution; graphics and sound on a canvas screen | 5a to 5j (done) |
-| 6 | Startup file and configuration, full-screen editor, help | 6a to 6d |
+| 6 | Startup file and configuration, full-screen editor, help | 6a to 6d (done) |
 | 7 | Job objects, `jobs`, `fg`, background output above the prompt | later |
 | 8 | BASIC transpiler, F1 help panel, extras | later |
 
@@ -800,7 +800,7 @@ set.
   `kora_screen.py` (unix port: `screen_line` over a stand-in grid); the
   smoke step `koracli screen` (a printed line wider than the grid read
   back as one, an OS command's output read back).
-- [ ] **6c. The full-screen editor,** as on a C64. (#154)
+- [x] **6c. The full-screen editor,** as on a C64. (#154)
   Built: `config.editor = "full"` in `editor.py`, over `kora.screen_line`
   and `kora.cursor`: Up and Down past the block's lines go onto the rest of
   the screen, where the arrows move anywhere and typing, Backspace, Delete,
@@ -823,8 +823,25 @@ set.
   function key, Ctrl+C), `koracli_config.py` (`"full"` saved); the smoke
   step `koracli full-screen editor` (a line above changed and entered again,
   read back in place; a listed program line changed in place and run).
-- [ ] **6d. Help from one source:** `HELP PLOT`, `help(plot)` and `plot?`,
-  and F1 on the word at the cursor; the side panel stays in phase 8.
+- [ ] **6d. Help from one source.** (#155)
+  Built: `sys:koracli/help.txt`, entries of `@ word word ...` and their
+  text, each saying how Python, Classic BASIC and BBC BASIC write it;
+  `helptext.py` finds them (any case, `a.b` by `b`, the user's
+  `s:help.txt` first) for `help(obj)` (`helptext.Helper` in KoraCLI's
+  namespace: the names the object has there), `plot?` and `?plot` in
+  Python, `HELP [word]` in both dialects (`basic.Runtime.do_help`, the
+  shell's `helptext.show` as its `help`), `help [word]` in OS mode, and F1
+  on the word at the cursor (`Editor.word()`, in the block or on the
+  screen; the line typed comes back). The overview and OS mode's help
+  moved there from `shell.py` and `commands.py`; `HELP TOPICS` lists the
+  words.
+  Not in 6d: the side panel (phase 8); examples to run from an entry.
+  Tests: `koracli_help.py` (unix port: every keyword of both dialects and
+  every Python name at the prompt has an entry; the lookups, the overview,
+  the topics, a user's file first, `?`, the word at a position, `help(obj)`
+  by its names, `HELP` in both dialects, the editor's word); the smoke step
+  `koracli help` (`help(plot)`, `circle?`, `%HELP GCOL`, F1 on a word with
+  the line typed back, `help pin` in OS mode).
 
 Later phases, in a line each, to be split into PRs when they come up:
 

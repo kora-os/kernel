@@ -94,7 +94,7 @@ STATEMENTS = (
     "ENDWHILE", "FOR", "GOSUB", "GOTO", "IF", "INPUT", "LET", "LIST", "NEW", "NEXT", "ON",
     "OTHERWISE", "PRINT", "READ", "REM", "REPEAT", "RESTORE", "RETURN", "RUN", "STOP",
     "SWAP", "UNTIL", "WHEN", "WHILE", "DEF", "ENDPROC", "ERROR", "LOCAL", "REPORT",
-    "OSCLI", "SAVE", "LOAD", "CHAIN", "RENUMBER", "AUTO", "LISTO", "CALL", "SYS", "PIN",
+    "OSCLI", "SAVE", "LOAD", "CHAIN", "RENUMBER", "AUTO", "LISTO", "CALL", "SYS", "PIN", "HELP",
     "MODE", "GCOL", "COLOUR", "CLG", "ORIGIN", "PLOT", "MOVE", "DRAW", "POINT", "FILL", "LINE",
     "CIRCLE", "ELLIPSE", "RECTANGLE", "VDU", "SOUND",
 )
@@ -1946,6 +1946,14 @@ class Compiler:
                 self.pos += 1
                 step = self.line_number()
         return start, step
+
+    def s_HELP(self, out, kinds, in_then):
+        toks = []
+        while not self.at_end(in_then):
+            toks.append(self.next())
+        word = basic.help_word(toks)
+        rt = self.rt
+        out.append(lambda: rt.do_help(word))
 
     def s_RENUMBER(self, out, kinds, in_then):
         start, step = self.numbering(in_then)
