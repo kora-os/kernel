@@ -75,6 +75,10 @@ struct screen_events {
 #define SCREEN_RETURN 6  /* nothing in: the sender returns them */
 #define SCREEN_RESIZE 7  /* screen, pixels, width, height, pitch in: its new pixels */
 #define SCREEN_KEYS 8    /* screen, id, flags in: where its keys go (screen_keys) */
+#define SCREEN_WATCH_FOCUS 9  /* screen in */
+
+/* A screen event only. Release all held keys when this arrives. */
+#define SCREEN_EVENT_FOCUS_LOST 4
 
 /* SCREEN_KEYS's flags. */
 #define SCREEN_KEYS_FRONT 1  /* a key pressed brings the other screen to front */
@@ -156,6 +160,10 @@ void screen_to_front(screen_t *s);
  * screen's again. 0, or -1: no screen `id` is open, it is this one, or the
  * manager ended. */
 int screen_keys(screen_t *s, int id, int flags);
+
+/* Ask for SCREEN_EVENT_FOCUS_LOST when this screen stops receiving keys.
+ * Returns -1 if the manager cannot enable it. */
+int screen_watch_focus(screen_t *s);
 
 /* Close the screen (if the manager still runs) and free it: its pixels and
  * the handle. */

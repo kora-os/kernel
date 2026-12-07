@@ -212,6 +212,11 @@ int screen_keys(screen_t *s, int id, int flags) {
     return request(s);
 }
 
+int screen_watch_focus(screen_t *s) {
+    s->request = (struct screen_request){.op = SCREEN_WATCH_FOCUS, .screen = s->screen};
+    return request(s);
+}
+
 void screen_close(screen_t *s) {
     /* Once the manager has replied (or ended), it no longer reads the pixels. */
     s->request = (struct screen_request){.op = SCREEN_CLOSE, .screen = s->screen};
