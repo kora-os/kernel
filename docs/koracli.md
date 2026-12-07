@@ -1591,7 +1591,8 @@ def hi(*args):
 effect after the command that changes them, at the prompt too. A bad value
 is reported (`koracli: config.mode: not 'PY', 'BAS' or 'OS', so 'PY'`) and
 its default used. `config.save()` writes the settings that are not at their
-default to `s:config.py`; a key that calls a function is left out (a
+default to `s:config.py` and syncs the volumes (as `sync` does), so they
+are on the disk at once; a key that calls a function is left out (a
 function has no text: set it in the startup file). The SD card is read-only
 in a normal build, so there `config.save()` raises `OSError`: edit the files
 on your computer, or assign `s:` to a writable volume. `config.reset()` puts
