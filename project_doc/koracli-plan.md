@@ -846,7 +846,7 @@ set.
 Phase 7, jobs, split on 2026-12-07. All three steps are user space
 (KoraCLI and `_kora`), with no kernel change.
 
-- [ ] **7a. Job objects.** (#PR)
+- [ ] **7a. Job objects.** (#157)
   Built: `kora.Job` (`user/python/kora.py`): `kora.run(...,
   background=True)`, `kora.capture(..., background=True)` and `job = !cmd &`
   give one, with `.pid`, `.command`, `.running`, `.status`, `wait()` and
