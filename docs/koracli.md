@@ -959,10 +959,11 @@ for ESC as a break (step 1a).
 
 ## Editing
 
-*The line editor works (step 1b); the screen can be read back (step 6b);
-the full-screen editor comes in step 6c.*
+*Works: the line editor (step 1b), the screen read back (step 6b) and the
+full-screen editor (step 6c). Which style is the default is to be decided
+once both have been tried; until then it is the line editor.*
 
-Today's line editor: Left and Right, Home and End (Ctrl+A, Ctrl+E),
+The line editor: Left and Right, Home and End (Ctrl+A, Ctrl+E),
 Backspace and Delete, Ctrl+K and Ctrl+U, Tab (spaces to the next multiple
 of four) across the lines of a block; Up and Down move between them and,
 past the first or last, through the history, as PgUp and PgDn do a block at
@@ -973,12 +974,62 @@ KoraCLI. The editor is `sys:koracli/editor.py`.
 
 Two editor styles, chosen in the configuration:
 
-- **Line editor** (the default until the full-screen editor exists): you
+- **Line editor** (`config.editor = "line"`, the default for now): you
   edit the line or block at the prompt; the text above it is output only.
-- **Full-screen editor,** as on a C64: move the cursor anywhere and press
-  Enter on any line on the screen to enter it again. Changing a listed BASIC
-  line and pressing Enter replaces it. Inside a Python block being edited,
-  Enter adds a line to the block.
+- **Full-screen editor** (`config.editor = "full"`), as on a C64: move the
+  cursor anywhere and press Enter on any line on the screen to enter it
+  again. Changing a listed BASIC line and pressing Enter replaces it.
+  Inside a Python block being edited, Enter adds a line to the block.
+
+### The full-screen editor
+
+At the prompt it edits the line or block as the line editor does, except
+that Up and Down move to the row above or below, past the block's first or
+last line, onto the rest of the screen. The history is on PgUp and PgDn,
+in both styles.
+
+Elsewhere on the screen:
+
+| Key | What it does |
+|---|---|
+| Up, Down, Left, Right | Move anywhere; Down back onto the prompt's rows returns to the block |
+| Home, End (Ctrl+A, Ctrl+E) | The start or the end of the line |
+| Typing, Backspace, Delete (Ctrl+D), Ctrl+K, Ctrl+U, Tab | Change the line where it stands |
+| Enter | Enter the line: see below. On a blank row, just go down a row |
+| PgUp, PgDn | The history, at the prompt |
+| F1 to F12 | As at the prompt; text a key types goes to the prompt |
+
+A **line** is what was written as one: text that went on past a row's end
+is one line over several rows, as on a C64. A line that grows past its last
+row pushes the rows below it down (the screen scrolls up if its last row is
+taken); one that shrinks leaves its rows left over blank.
+
+**Enter** takes the line, without the mode's prompt at its start (`>>> `,
+`... `, BBC BASIC's `>`, `$ `):
+
+- a **program line** (a number first, in every mode but OS; the spaces BBC
+  BASIC's `LIST` puts before it are left out) is stored where it stands,
+  with nothing printed, and the cursor goes to the start of the next row,
+  so the next listed line can be changed in turn;
+- anything else is **entered again at the prompt**: it takes the place of
+  what was typed there and runs, its output below it as usual. In Python,
+  a line of a block (`>>> def f():` and the `... ` lines after it) enters
+  the whole block, as the screen shows it now.
+
+```
+>>> %LIST
+10 PRINT "A"            <- Up, End, change "A" to "B", Enter: line 10 is
+20 GOTO 10                 replaced, the cursor goes on to line 20
+>>>
+```
+
+**Differences from the C64:** typing inserts (a C64 overwrites, with INST
+to insert); Home is the line's start, not the screen's corner; a direct
+command entered on the screen runs at the prompt below, not where it stands,
+so its output never writes over the screen; text past the screen's last row
+does not scroll it, the screen being a terminal with a scrollback
+(Shift+PgUp). The same in every mode and dialect, except what Enter leaves
+out (each mode's prompt) and that OS mode has no program lines.
 
 The editor is written in Python and you can change it. If it ever fails,
 KoraCLI falls back to a plain line editor, so there is always a prompt.
@@ -1484,8 +1535,7 @@ there without it. The same in every mode and dialect.
 
 ## Startup and configuration
 
-*Works (step 6a);* the scrollback's size is not a setting yet, and the
-editor has one style until the full-screen editor (6c).
+*Works (step 6a);* the scrollback's size is not a setting yet.
 
 At every start KoraCLI reads two files from `s:`, if they are there:
 
@@ -1506,7 +1556,7 @@ The settings are `config`, at the prompt and in both files:
 |---|---|---|
 | `config.mode` | `"PY"` | The mode KoraCLI starts in: `"PY"`, `"BAS"` or `"OS"` |
 | `config.dialect` | `"Classic"` | The BASIC KoraCLI starts with: `"Classic"` or `"BBC"` |
-| `config.editor` | `"line"` | The editor's style; the full-screen editor comes in 6c |
+| `config.editor` | `"line"` | The editor's style: `"line"` or `"full"` (the full-screen editor) |
 | `config.ready` | `"READY."` | Classic BASIC's prompt (GW-BASIC's is `"Ok"`) |
 | `config.font` | `None` | A font, as `font` takes it (`"spleen-8x16"`, a path) |
 | `config.display` | `None` | The screen's size, as `display` takes it (`"640x480"`, `"full"`) |

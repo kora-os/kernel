@@ -2653,6 +2653,59 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
     yield ("koracli screen: rows read back, a wrapped line joined, a program's output read"), \
         koracli_screen
 
+    def koracli_fullscreen():
+        # The full-screen editor (step 6c): Up to a line above the prompt,
+        # changed there and entered again; a listed program line changed in
+        # place and stored where it stands, in either dialect.
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send('config.editor = "full"\r')
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("v = 41\r")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("print(v + 1)\r")
+        q.expect(rb"^42\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.key("up", "up", "end", "backspace", "backspace")
+        q.send("2)\r")
+        q.expect(rb"^43\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("print(repr(kora.row(kora.cursor()[1] - 5)))\r")
+        q.expect(rb"^'>>> print\(v \+ 2\)'\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send('%NEW\r')
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send('10 PRINT "A"\r')
+        time.sleep(0.3)
+        q.send('%LIST\r')
+        q.expect(rb'^ *10 PRINT "A"\r?$')
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.key("up", "end", "backspace", "backspace")
+        q.send('B"\r')
+        time.sleep(0.3)
+        q.send('%RUN\r')
+        q.expect(rb"^B\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send('%NEW\r')
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send('config.editor = "line"\r')
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+    yield ("koracli full-screen editor: a line above changed and entered again, a listed "
+           "program line changed in place"), koracli_fullscreen
+
     def shell_restart():
         # The last step: exit ends the shell and its screen, so screens ends
         # and the kernel's console has the display back; init starts them

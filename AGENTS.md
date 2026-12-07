@@ -67,7 +67,10 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   over the C module `_kora` (`user/micropython/modkora.c`): `kora.run`,
   `kora.capture` and `kora.cmd` are Python; `!` lines are translated by
   `user/koracli/bang.py`. The editor is pure Python over key events and tested on
-  the unix port (`tests/micropython/koracli_editor.py`). Classic BASIC is
+  the unix port (`tests/micropython/koracli_editor.py`); its full-screen
+  style (`config.editor = "full"`) reads the screen back through
+  `kora.screen_line` and is tested over a stand-in terminal
+  (`koracli_fullscreen.py`). Classic BASIC is
   `user/koracli/classic.py`, a dialect over `basic.Runtime` (what the
   dialects share: the run, the stack, DATA, CONT, Python's variables, the
   program commands; tested under a toy dialect in `koracli_runtime.py`),

@@ -235,6 +235,11 @@ wider than the grid and reads it back with `kora.screen_line` as one line
 of two rows, the cursor at the start of the next row (`kora.cursor`, an
 empty `kora.row()`), then reads back `!echo`'s output, which KoraCLI never
 saw, with `kora.row`.
+The `koracli full-screen editor` step (KoraCLI step 6c) turns on
+`config.editor = "full"` in Python mode, goes Up to `print(v + 1)`, changes
+it to `print(v + 2)` there and presses Enter (43 printed, the changed row
+read back in place); then lists a program, changes its line 10 in place and
+runs it, in whichever dialect is in use, and goes back to the line editor.
 The `koracli canvas` step draws on the canvas (KoraCLI step 5d) at
 KoraCLI's prompt in Python mode, a disc, a line and text, and checks a
 screendump: the canvas stays in front after the command. The next command's
