@@ -101,7 +101,7 @@ From the spec's §17, with the PRs of phases 0 and 1:
 | 4 | Machine access: PEEK/POKE, indirection, `SYS`, GPIO | 4a to 4e (done) |
 | 5 | The display's resolution; graphics and sound on a canvas screen | 5a to 5j (done) |
 | 6 | Startup file and configuration, full-screen editor, help | 6a to 6d (done) |
-| 7 | Job objects, `jobs`, `fg`, background output above the prompt | later |
+| 7 | Job objects, `jobs`, `fg`, background output above the prompt | 7a to 7c |
 | 8 | BASIC transpiler, F1 help panel, extras | later |
 
 ## Steps (one PR each)
@@ -823,7 +823,7 @@ set.
   function key, Ctrl+C), `koracli_config.py` (`"full"` saved); the smoke
   step `koracli full-screen editor` (a line above changed and entered again,
   read back in place; a listed program line changed in place and run).
-- [ ] **6d. Help from one source.** (#155)
+- [x] **6d. Help from one source.** (#155)
   Built: `sys:koracli/help.txt`, entries of `@ word word ...` and their
   text, each saying how Python, Classic BASIC and BBC BASIC write it;
   `helptext.py` finds them (any case, `a.b` by `b`, the user's
@@ -843,10 +843,39 @@ set.
   `koracli help` (`help(plot)`, `circle?`, `%HELP GCOL`, F1 on a word with
   the line typed back, `help pin` in OS mode).
 
+Phase 7, jobs, split on 2026-12-07. All three steps are user space
+(KoraCLI and `_kora`), with no kernel change.
+
+- [ ] **7a. Job objects.** (#PR)
+  Built: `kora.Job` (`user/python/kora.py`): `kora.run(...,
+  background=True)`, `kora.capture(..., background=True)` and `job = !cmd &`
+  give one, with `.pid`, `.command`, `.running`, `.status`, `wait()` and
+  `kill()`; a job table, filled by `_kora.reap()`, behind `kora.jobs()` (the
+  jobs still running) and `kora.reap()` (the ended ones, each once: the
+  prompt's `[12] done, exit 0`), which leaves out a job waited for or
+  killed. `_kora.wait(pid)` sleeps on an end watch (`sig_on_end`), a break
+  meanwhile `KeyboardInterrupt`. OS mode's `jobs`; `help(job)` finds an
+  object's entry by its type.
+  Not in 7a: background output above the prompt and `job.output` (7b);
+  `fg` (7c); job numbers of their own (jobs go by pid).
+  Tests: `kora_jobs.py` (unix port, over a stand-in `_kora`: Jobs from
+  `run`, `capture` and `!cmd &`, `jobs()`, `reap()` once, `wait()` and
+  Ctrl+C, `kill()`, a pid without a Job, the prompt's report, OS mode's
+  `jobs`, `help(job)`), `koracli_help.py` (the new words); the smoke step
+  `koracli jobs` (`sys:tests/jobprobe.py`: a wait woken by a job's end and
+  one stopped by Ctrl+C, a kill; at the prompt `j = !conprobe hang &`, OS
+  mode's `jobs`, `j.kill()` not reported).
+- [ ] **7b. Background output above the prompt.** A job's stdout and
+  stderr go to a port KoraCLI serves (while it waits for keys, for a
+  program, and from the VM hook while Python runs); KoraCLI prints them
+  above the prompt and draws the line being typed again, and keeps them as
+  `job.output`.
+- [ ] **7c. `fg`.** A job brought to the front: waited for, its output
+  straight to the screen, Ctrl+C passed on to it; its stdin proxied by
+  KoraCLI, so a read in the background waits (with a note) until `fg`.
+
 Later phases, in a line each, to be split into PRs when they come up:
 
-- **7. Jobs.** Job objects, `jobs` and `fg`; the interpreter serves
-  background output and prints it above the prompt.
 - **8. Performance and extras.** The BASIC transpiler, the F1 help panel,
   paren-less calls, rich wrapper objects, pipes in OS mode.
 

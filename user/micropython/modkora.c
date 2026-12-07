@@ -18,6 +18,7 @@
 //   execute(argv, ...)               a program run, its output captured or
 //                                    not, or started in the background
 //   reap()                           background jobs that ended
+//   wait(pid)                        one's end waited for, and reaped
 //   kill(pid)                        end a program
 //   assign(name[, target])           set an assign, or (no target) remove it
 //   peek(a), peek16, peek32, peek64  memory: a byte, or a 16, 32 or 64-bit
@@ -485,6 +486,43 @@ static mp_obj_t kora_reap(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(kora_reap_obj, kora_reap);
 
+// wait(pid): wait for background program `pid` to end, and reap it: its
+// exit status, or None when it is not there to reap (reaped already, or never
+// ours). It sleeps on an end watch (sig_on_end), not polling. A break
+// meanwhile is KeyboardInterrupt; the program goes on.
+static mp_obj_t kora_wait(mp_obj_t pid_obj) {
+    int pid = mp_obj_get_int(pid_obj);
+    int code = 0;
+    int got = pid > 0 ? waitpid(pid, &code, WNOHANG) : -1;
+    if (got != 0) {
+        return got == pid ? MP_OBJ_NEW_SMALL_INT(code) : mp_const_none;
+    }
+    int bit = sig_alloc(-1);
+    if (bit < 0) {
+        mp_raise_OSError(MP_ENOMEM);
+    }
+    bool broke = false;
+    if (sig_on_end(pid, bit) == 0) {
+        for (;;) {
+            unsigned sigs = sig_wait(SIG_MASK(bit) | SIG_MASK(SIG_BREAK));
+            if (sigs & SIG_MASK(bit)) {
+                break;  // it has ended: a zombie before the watch fires
+            }
+            if (sigs & SIG_MASK(SIG_BREAK)) {
+                broke = true;
+                break;
+            }
+        }
+    }  // else it ended between waitpid and the watch
+    sig_free(bit);  // drops the watch, if it is still there
+    if (broke) {
+        mp_raise_type(&mp_type_KeyboardInterrupt);
+    }
+    got = waitpid(pid, &code, WNOHANG);
+    return got == pid ? MP_OBJ_NEW_SMALL_INT(code) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(kora_wait_obj, kora_wait);
+
 // kill(pid): end program `pid`. False if there is none.
 static mp_obj_t kora_kill(mp_obj_t pid) {
     return mp_obj_new_bool(kill(mp_obj_get_int(pid)) == 0);
@@ -824,6 +862,7 @@ static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__kora) },
     { MP_ROM_QSTR(MP_QSTR_execute), MP_ROM_PTR(&kora_execute_obj) },
     { MP_ROM_QSTR(MP_QSTR_reap), MP_ROM_PTR(&kora_reap_obj) },
+    { MP_ROM_QSTR(MP_QSTR_wait), MP_ROM_PTR(&kora_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_kill), MP_ROM_PTR(&kora_kill_obj) },
     { MP_ROM_QSTR(MP_QSTR_assign), MP_ROM_PTR(&kora_assign_obj) },
     { MP_ROM_QSTR(MP_QSTR_uptime), MP_ROM_PTR(&kora_uptime_obj) },

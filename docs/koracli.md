@@ -168,8 +168,9 @@ Python, and in them you call `kora.run` and `kora.capture` instead of `!`.
 *Works (steps 1c and 1d),* in Python mode and in code, as below; the old
 shell's built-ins (`cd`, `kill`, ...) are wrappers, so `!cd docs` works
 too. Wrappers defined in the startup file are there at every start
-([Startup and configuration](#startup-and-configuration)). What is not there
-yet: job objects: `job = !cmd &` gives the job's number for now (phase 7).
+([Startup and configuration](#startup-and-configuration)). Background jobs
+are job objects (step 7a); `fg` and a job's output kept apart from the line
+you are typing are not there yet (phase 7).
 
 ### Running and capturing
 
@@ -220,11 +221,37 @@ These words at the very end of the line change how the program runs:
 
 They can be combined in either order (`@2 &`). Only a word of its own counts,
 so `bob@example.com` is an ordinary argument. A program stays on the core it
-started on. `kill` ends a background job.
+started on. `kill` ends a background job, and `jobs` lists the ones still
+running.
 
-KoraCLI prints the job's number when it starts (`[12] started`), and `[12]
-done, exit 0` at the next prompt after it ends. A background job's output appears
-on the screen as it comes, even in the middle of a line you are typing.
+KoraCLI prints the job's number (its pid) when it starts (`[12] started`),
+and `[12] done, exit 0` at the next prompt after it ends. A background job's
+output appears on the screen as it comes, even in the middle of a line you
+are typing (phase 7 will print it above the prompt instead).
+
+#### Job objects
+
+*Works (step 7a).* `job = !cmd &` keeps the job, a `kora.Job`, and so does
+`kora.run(..., background=True)` in code:
+
+| | |
+|---|---|
+| `job.pid`, `job.command` | Its number and its command line |
+| `job.running` | `True` until it ends |
+| `job.status` | Its exit status once it has ended, `None` until then |
+| `job.wait()` | Waits for its end and gives its status; Ctrl+C stops waiting, and the job goes on |
+| `job.kill()` | Ends it: `True`, or `False` if it had ended already |
+| `kora.jobs()` | The jobs still running, the first started first |
+
+Shown at the prompt, a job reads `[12] running  render scene.k`, then `[12]
+done, exit 0  render scene.k`. A job you waited for or killed is not reported
+at the prompt again: you have its status. `!cmd &` alone keeps nothing and
+gives nothing back (`[12] started` says it went).
+
+**Differences:** in BASIC mode `!cmd &` runs it in the background too;
+BASIC has no job objects, but `%j = !cmd &` keeps one in Python, and `!jobs`
+and `!kill 12` work. In OS mode `jobs` lists the jobs and `kill <pid>` ends
+one.
 
 **Today:** Ctrl+C while a program runs in front is passed on to it, which
 ends it unless it handles breaks; ESC is the program's own key. Keys typed
@@ -238,7 +265,7 @@ while a program runs, and not read by it, reach the prompt afterwards.
 |---|---|
 | `!cmd a b` | `kora.run("cmd", "a", "b")`, which returns the exit status |
 | `out = !cmd a b` | `out = kora.capture("cmd", "a", "b")` |
-| `!cmd &` and `!cmd @2` | `background=True`, `core=2` |
+| `!cmd &` and `!cmd @2` | `background=True` (which gives a job), `core=2` |
 | `< in.txt`, `> out.txt`, `>> out.txt` | `stdin="in.txt"`, `stdout="out.txt"`, `append=True` |
 
 ### Wrappers: new commands in Python
@@ -272,8 +299,8 @@ Python mode: F2 once for OS mode, F2 again to go back.
 A plain command shell with the `$` prompt: every line is an OS command, found
 and run as with `!` above, with the same `&`, `@N` and redirection.
 
-- `cd`, `pwd`, `volumes`, `sync`, `assign`, `kill`, `help` and `exit` are
-  built in. `help` lists the commands; `help word` is help on a word, as in
+- `cd`, `pwd`, `volumes`, `sync`, `assign`, `jobs`, `kill`, `help` and
+  `exit` are built in. `help` lists the commands; `help word` is help on a word, as in
   the other modes (see [Help](#help)).
 - A volume or assign name on its own (`dh0:`) changes directory.
 
