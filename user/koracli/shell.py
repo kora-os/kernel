@@ -13,8 +13,11 @@
 # as Escape did on the BBC Micro.
 # The configuration (config.py) is read at start, from s:config.py and the
 # startup file s:startup.py; it gives the mode and the dialect KoraCLI starts
-# in, the function keys, Classic BASIC's prompt, the font and the screen's
-# size, and is looked at again after each command.
+# in, the editor's style, the function keys, Classic BASIC's prompt, the font
+# and the screen's size, and is looked at again after each command. In the
+# full-screen style (config.editor = "full"), Enter on a line elsewhere on
+# the screen stores a program line where it stands, or enters the line again
+# at the prompt.
 
 import sys
 
@@ -86,6 +89,9 @@ HELP = """KoraCLI: Python at the prompt.
   quiet() or Ctrl+C silences every voice; notes play on while you type.
   Classic BASIC has SOUND hz, ticks (18.2 a second) and BEEP; BBC BASIC
   SOUND channel, -15..0, pitch (53 middle C), twentieths, and ADVAL(-6).
+  config.editor = "full" is the full-screen editor, as on a C64: Up and
+  Down go anywhere on the screen, a line there can be changed, and Enter on
+  it enters it again (a program line is stored where it stands).
   Settings: config.mode and config.dialect (where KoraCLI starts),
   config.keys["F9"] = ("Dir", "!ls\n") (F1 to F12), config.ready, config.font,
   config.display; config.save() keeps them in s:config.py. s:startup.py
@@ -320,6 +326,10 @@ def read_action(ed, state):
         action = ed.feed(*kora.key())
         if action is None:
             continue
+        if action[0] == "screen":
+            action = screen_line(ed, state, action[1])
+            if action is None:
+                continue
         if action[0] != "key":
             return action
         # A function key: what the configuration has on it (config.keys).
@@ -364,6 +374,7 @@ def read_action(ed, state):
             bars(state)
             if mode == "BAS" and state["dialect"] == "Classic" and not ed.text():
                 # On an empty line, BASIC says it is ready, as a C64 does.
+                ed.redraw()  # the cursor at the prompt (it may be elsewhere)
                 write("\r\x1b[K%s\n" % config.ready)
                 prompts(ed, state)
             else:
@@ -372,6 +383,23 @@ def read_action(ed, state):
         ed.cancel(mark=False)
         print(HELP)
         return ("help",)
+
+
+def screen_line(ed, state, text):
+    """Enter on a line elsewhere on the screen (the full-screen editor): a
+    program line is stored where it stands and the cursor goes on to the
+    next row, as on a C64 (None); anything else is entered again at the
+    prompt (the editor's "run")."""
+    number = text.lstrip()  # BBC BASIC's LIST puts spaces before the numbers
+    if state["mode"] != "OS" and number[:1].isdigit() and "\n" not in text:
+        stop_auto(state)
+        try:
+            basic(state).enter(number)
+        except Exception as e:
+            sys.print_exception(e)
+        ed.next_row()
+        return None
+    return ed.reenter(text)
 
 
 def type_key_text(ed, text):
@@ -434,9 +462,13 @@ def quiet_sound():
 
 def follow_width(ed, state):
     """The console's width again, after a command: `display WxH` or a
-    font may have changed it. The editor and BASIC wrap at it."""
+    font may have changed it. The editor and BASIC wrap at it; the
+    full-screen editor goes down to its last row."""
     size = kora.size()
-    if not size or size[0] == state["width"]:
+    if not size:
+        return
+    ed.rows = max(size[1], 2)
+    if size[0] == state["width"]:
         return
     width = size[0]
     state["width"] = width
@@ -476,6 +508,7 @@ def follow_config(ed, state):
             state[name] = value
             if value is not None:
                 kora.run(name, value)  # the font and display tools
+    ed.full = config.editor == "full"
     snapshot = config.snapshot()
     if snapshot != state["config"]:
         state["config"] = snapshot
@@ -500,7 +533,7 @@ def main():
     for name in SOUND_NAMES:
         ns[name] = getattr(synth, name)
     ns["config"] = config  # the settings (step 6a)
-    ed = editor.Editor(write, width)
+    ed = editor.Editor(write, width, screen=kora, rows=size[1] if size else 25)
     commands.register()
     try:
         version = " " + ".".join(str(n) for n in sys.implementation.version[:3])

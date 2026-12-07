@@ -779,7 +779,7 @@ set.
   F9 with text, F10 with a function, a bad setting, `config.ready`; on the
   ramdisk the settings saved and a startup file, read at the restart of
   the last step).
-- [ ] **6b. A screen row read back.** (#153) A console packet giving a
+- [x] **6b. A screen row read back.** (#153) A console packet giving a
   row of the grid as text, which the full-screen editor needs: text on the
   screen may come from a program KoraCLI never saw.
   Built: the terminal marks a row whose text went on past its end into
@@ -800,10 +800,29 @@ set.
   `kora_screen.py` (unix port: `screen_line` over a stand-in grid); the
   smoke step `koracli screen` (a printed line wider than the grid read
   back as one, an OS command's output read back).
-- [ ] **6c. The full-screen editor,** as on a C64: the cursor anywhere,
-  Enter on any line enters it again, a listed BASIC line changed in place;
-  `config.editor = "full"`; the default style decided once both can be
-  tried.
+- [ ] **6c. The full-screen editor,** as on a C64. (#154)
+  Built: `config.editor = "full"` in `editor.py`, over `kora.screen_line`
+  and `kora.cursor`: Up and Down past the block's lines go onto the rest of
+  the screen, where the arrows move anywhere and typing, Backspace, Delete,
+  Ctrl+K, Ctrl+U and Tab change the line in place (the rows a line wrapped
+  across are one line; one that grows pushes the rows below down, scrolling
+  the screen up if its last row is taken). Enter there gives the line,
+  without the mode's prompt, to the shell (`screen_line` in `shell.py`): a
+  program line is stored where it stands and the cursor goes to the next
+  row; anything else is entered again at the prompt (in Python a `>>>`
+  block with its `...` lines whole). PgUp and PgDn stay the history; a
+  function key's text goes to the prompt.
+  Not in 6c: the default style (the line editor until both have been
+  tried); an overwrite mode, as a C64 types; a direct command run where it
+  stands.
+  Tests: `koracli_fullscreen.py` (unix port, over a stand-in terminal acting
+  on the editor's xterm sequences as `term.c` does: moving out of and back
+  into the block, a line changed and entered again, a wrapped line grown,
+  pushed down and scrolled, shrunk, a line filling its row, a program line
+  kept in place, a Python block taken whole, BBC BASIC's prompt, PgUp, a
+  function key, Ctrl+C), `koracli_config.py` (`"full"` saved); the smoke
+  step `koracli full-screen editor` (a line above changed and entered again,
+  read back in place; a listed program line changed in place and run).
 - [ ] **6d. Help from one source:** `HELP PLOT`, `help(plot)` and `plot?`,
   and F1 on the word at the cursor; the side panel stays in phase 8.
 

@@ -8,7 +8,7 @@
 #
 #     config.dialect = "BBC"           # BASIC's dialect: "Classic" or "BBC"
 #     config.mode = "BAS"              # the mode KoraCLI starts in: "PY", "BAS", "OS"
-#     config.editor = "line"           # the editor's style
+#     config.editor = "full"           # the editor's style: "line" or "full"
 #     config.ready = "Ok"              # Classic BASIC's prompt
 #     config.font = "spleen-8x16"      # as the font tool takes it
 #     config.display = "640x480"       # as the display tool takes it
@@ -28,7 +28,7 @@ S_STARTUP = "s:startup.py"
 
 DIALECTS = ("Classic", "BBC")
 MODES = ("PY", "BAS", "OS")
-EDITORS = ("line",)  # the full-screen editor comes with step 6c
+EDITORS = ("line", "full")  # the line editor, or the full-screen one (step 6c)
 KEY_NAMES = tuple("F%d" % n for n in range(1, 13))
 
 
@@ -118,7 +118,7 @@ def check():
     if mode not in MODES:
         bad("mode", "not " + _either(MODES))
     if editor not in EDITORS:
-        bad("editor", "only %s for now" % _either(EDITORS))
+        bad("editor", "not " + _either(EDITORS))
     if not isinstance(ready, str):
         bad("ready", "not a str")
     for name in ("font", "display"):

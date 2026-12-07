@@ -60,7 +60,7 @@ check(repr(config.RUN) == "config.RUN", "an action's repr is its name in config"
 print("== bad settings")
 config.dialect = "Atari"
 config.mode = "basic"
-config.editor = "full"
+config.editor = "screen"
 config.ready = 1
 config.font = 8
 config.display = ""
@@ -89,6 +89,7 @@ check(config.saved() == ("# KoraCLI's settings, written by config.save() (docs/k
       "the defaults: nothing to save")
 config.dialect = "BBC"
 config.mode = "BAS"
+config.editor = "full"
 config.ready = "Ok"
 config.font = "spleen-8x16"
 config.display = "640x480"

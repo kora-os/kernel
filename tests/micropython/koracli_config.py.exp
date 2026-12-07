@@ -6,7 +6,7 @@ F1 Help  F2 Back  F3 PY  F4 BAS  F9 Dir  F10 Time
 == bad settings
 config.dialect: not 'Classic' or 'BBC', so 'Classic'
 config.mode: not 'PY', 'BAS' or 'OS', so 'PY'
-config.editor: only 'line' for now, so 'line'
+config.editor: not 'line' or 'full', so 'line'
 config.ready: not a str, so 'READY.'
 config.font: not None or a str, so None
 config.display: not None or a str, so None
@@ -19,6 +19,7 @@ config.keys['F13']: no such key (F1 to F12)
 # KoraCLI reads this file, then s:startup.py, at every start.
 config.dialect = 'BBC'
 config.mode = 'BAS'
+config.editor = 'full'
 config.ready = 'Ok'
 config.font = 'spleen-8x16'
 config.display = '640x480'
