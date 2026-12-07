@@ -422,6 +422,78 @@ static void test_resize(void) {
     CHECK(term_resize(&t, 5, 5) == 0, "no allocator: refused");
 }
 
+// Rows read back (term_row_text): the live screen, blanks at the end left
+// out, UTF-8, cut at a whole character; and the mark of a row whose text
+// went on into the next (term_row_wrapped).
+static bool bytes_equal(const char *a, const char *b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_row_text_and_wrap(void) {
+    char out[64];
+    start(10, 4);
+    feed("  ab \xc3\xa9\xe2\x94\x80 ");
+    size_t n = term_row_text(&t, 0, out, sizeof out);
+    CHECK(n == 10 && bytes_equal(out, "  ab \xc3\xa9\xe2\x94\x80", 10),
+          "leading blanks kept, the end's left out, UTF-8 (%zu)", n);
+    CHECK(term_row_text(&t, 0, out, 7) == 7 && term_row_text(&t, 0, out, 8) == 7 &&
+              term_row_text(&t, 0, out, 9) == 7,
+          "cut before a character that does not fit whole");
+    CHECK(term_row_text(&t, 1, out, sizeof out) == 0 && term_row_text(&t, 4, out, sizeof out) == 0,
+          "an empty row, a row off the grid: nothing");
+    CHECK(!term_row_wrapped(&t, 0) && !term_row_wrapped(&t, 9), "nothing wrapped yet");
+
+    // Exactly the width, then a new line: not wrapped.
+    feed("\r\n0123456789\r\n");
+    CHECK(!term_row_wrapped(&t, 1), "a row filled and ended by CR LF did not wrap");
+    // Past the width: wrapped, the end's blanks part of the line.
+    feed("abcdefgh  XY");
+    CHECK(term_row_wrapped(&t, 2) && !term_row_wrapped(&t, 3), "the row written past wrapped");
+    n = term_row_text(&t, 2, out, sizeof out);
+    CHECK(n == 10 && bytes_equal(out, "abcdefgh  ", 10), "a wrapped row keeps its blanks");
+    CHECK(cell(2, 9)->attr == TERM_ATTR_WRAPPED && cell(2, 8)->attr == 0,
+          "the mark is on the last cell only");
+
+    // The mark scrolls with its row.
+    feed("\r\n");
+    CHECK(term_row_wrapped(&t, 1) && !term_row_wrapped(&t, 2), "scrolled up with its row");
+    // Writing the last cell again without wrapping takes it away.
+    feed("\x1b[2;10HZ");
+    CHECK(!term_row_wrapped(&t, 1), "the last cell written again: not wrapped");
+    feed("Q");
+    CHECK(term_row_wrapped(&t, 1), "and wrapping again marks it");
+    // Erasing the line, or its end, takes it away.
+    feed("\x1b[2;5H\x1b[K");
+    CHECK(!term_row_wrapped(&t, 1), "erased to the end of the line: not wrapped");
+    feed("\x1b[2;10HAB\x1b[2;1H\x1b[2K");
+    CHECK(!term_row_wrapped(&t, 1), "the whole line erased: not wrapped");
+
+    // Without autowrap nothing wraps.
+    feed("\x1b[?7l\x1b[4;1H0123456789XYZ");
+    CHECK(!term_row_wrapped(&t, 3), "no autowrap, no mark");
+    feed("\x1b[?7h");
+
+    // The view does not matter: rows are the live screen's.
+    feed("\x1b[4;1H\x1b[2Klive");
+    term_scroll_view(&t, 2);
+    n = term_row_text(&t, 3, out, sizeof out);
+    CHECK(n == 4 && bytes_equal(out, "live", 4), "read from the live screen while scrolled back");
+    term_scroll_view(&t, -2);
+
+    // A resize to another width takes the marks away; the same width keeps them.
+    feed("\x1b[1;1H\x1b[2Jabcdefghijk");
+    CHECK(term_row_wrapped(&t, 0), "wrapped before the resize");
+    CHECK(term_resize(&t, 10, 3) == 1 && term_row_wrapped(&t, 0), "fewer rows, same width: kept");
+    CHECK(term_resize(&t, 12, 3) == 1 && !term_row_wrapped(&t, 0) && cell(0, 9)->attr == 0,
+          "another width: the rows' ends moved, no mark");
+}
+
 TEST_MAIN(test_host, test_autowrap, test_scrollback, test_history_ring_wraps, test_scroll_region,
           test_insert_delete_erase, test_alternate_screen, test_status_replies,
-          test_colours, test_utf8_and_line_drawing, test_modes_and_misc, test_resize)
+          test_colours, test_utf8_and_line_drawing, test_modes_and_misc, test_resize,
+          test_row_text_and_wrap)

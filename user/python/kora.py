@@ -16,6 +16,12 @@
 #                             pin(n, 1) drives it, pin(n, OUT) and
 #                             pin(n, IN, UP) set it up
 #
+#   row(n), cursor()          the console's text read back: row n's text
+#                             (the cursor's row if None), the cursor's
+#                             (column, row)
+#   screen_line(n)            the line row n is part of, its rows joined
+#                             where text wrapped: (first, last, text)
+#
 # From _kora, memory and machine code (step 4b): peek(a), peek16, peek32 and
 # peek64; poke(a, v) and the same sizes; call(code, *args); address(buf);
 # and Fault, the exception a fault in them raises.
@@ -70,6 +76,56 @@ from gpio import IN, OUT, UP, DOWN, NoGPIO, Pins
 
 pins = Pins(_kora, machine)
 pin = pins.pin
+
+
+# The console's text read back (step 6b, _kora.row over CON_ROW): what its
+# screen shows now, whoever wrote it.
+
+def _read_row(n):
+    return _kora.row(n) if _kora is not None else None
+
+
+def row(n=None):
+    """The text of row n of the console's grid (0 at the top; the cursor's
+    row if None), as its screen shows it now, the blanks at its end left
+    out; None for no such row, or without a console."""
+    got = _read_row(-1 if n is None else n)
+    return None if got is None else got[0]
+
+
+def cursor():
+    """The cursor's (column, row) on the console, 0 at the top left; None
+    without a console."""
+    got = _read_row(-1)
+    return None if got is None else (got[2], got[3])
+
+
+def screen_line(n=None, read=_read_row):
+    """The line row n (the cursor's if None) is part of: text written past
+    a row's end goes on in the next row, and those rows are one line, as on
+    a C64. (first row, last row, text), or None. `read(n)` reads a row as
+    _kora.row does: (text, wrapped, cursor column, cursor row)."""
+    got = read(-1 if n is None else n)
+    if got is None:
+        return None
+    first = got[3] if n is None else n
+    while first > 0:
+        above = read(first - 1)
+        if above is None or not above[1]:
+            break
+        first -= 1
+    parts = []
+    last = first
+    while True:
+        got = read(last)
+        if got is None:
+            last -= 1
+            break
+        parts.append(got[0])
+        if not got[1]:
+            break
+        last += 1
+    return first, last, "".join(parts)
 
 
 class Captured(str):

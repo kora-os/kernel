@@ -201,7 +201,12 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   shows them, and `user/tests/console_test.c` tests them. `CON_SIZE`
   (libk `console_size`, `display WxH`) gives its screen a size of its own
   and lays the grid out again; it also answers the grid's columns and
-  rows, which `kora.size()` asks after each KoraCLI command.
+  rows, which `kora.size()` asks after each KoraCLI command. `CON_ROW`
+  (libk `console_row`, Python `kora.row`, `kora.cursor` and
+  `kora.screen_line`) reads a row of the grid back, with whether it
+  wrapped into the next: the terminal marks that on the row's last cell
+  (`TERM_ATTR_WRAPPED`, `term_row_wrapped`, `term_row_text`), the base of
+  the full-screen editor.
 - Fonts (`user/libconsole/font.c`): the built-in 8x8 font or PSF2. A
   console takes one through a `CON_FONT` packet (libk `console_font`, the
   `font` tool) and resizes (`term_resize`). The fonts in `sys:fonts` are

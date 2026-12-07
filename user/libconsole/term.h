@@ -41,6 +41,10 @@
 #define TERM_ATTR_UNDERLINE 0x02
 #define TERM_ATTR_REVERSE 0x04
 #define TERM_ATTR_STRIKE 0x08
+// Not drawn: on a row's last cell, text went on past it into the next row
+// (an autowrap), so the two rows are one line (term_row_wrapped). Erasing
+// the cell, or writing it again without wrapping, takes it away.
+#define TERM_ATTR_WRAPPED 0x80
 
 // The built-in font's symbols beyond ASCII (term_glyph()): the characters a
 // cell may hold that it draws from these, through term_symbol().
@@ -195,6 +199,17 @@ void term_scroll_view(term_t *t, int delta);
 // The cell shown at screen position (row, col), taking the scrollback view into
 // account.
 const term_cell_t *term_view_cell(const term_t *t, uint32_t row, uint32_t col);
+
+// Whether screen row `row` of the live screen goes on in the next: text
+// written past its last column wrapped there. false for a row off the grid.
+bool term_row_wrapped(const term_t *t, uint32_t row);
+
+// The text of screen row `row` of the live screen (not the scrollback view),
+// in UTF-8, at most `size` bytes and only whole characters, with no NUL: its
+// length. The blanks at the end are left out, unless the row wrapped
+// (term_row_wrapped), when they are part of the line. 0 for a row off the
+// grid.
+size_t term_row_text(const term_t *t, uint32_t row, char *out, size_t size);
 
 // Whether the cursor should be drawn (visible and the view is live).
 bool term_cursor_shown(const term_t *t);

@@ -145,7 +145,10 @@ A program runs in EL0 with a deliberately small runtime:
   `console_size`) if you lay text out by it. `console_size(&size)`, with a
   `struct con_size`, gives the console's screen a size in pixels (as
   `display WxH` does; both 0 only asks) and answers its size and the
-  grid's columns and rows. F1 to F12 come as xterm's sequences (`ESC O P` to
+  grid's columns and rows. `console_row(row, text, size, &info)` reads a
+  row of the grid back as the screen shows it, whoever wrote it (-1: the
+  cursor's row), with whether it wrapped into the next row and where the
+  cursor is (`struct con_row`). F1 to F12 come as xterm's sequences (`ESC O P` to
   `ESC O S`, then `ESC [ 15 ~` to `ESC [ 24 ~`).
   `console_mode(CON_EVENTS)` hands your program each key press as an
   event instead, read with `console_events(events, max)`: a `struct

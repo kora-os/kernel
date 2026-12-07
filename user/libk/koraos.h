@@ -418,6 +418,22 @@ static inline int console_bar(int which, const char *text) {
 static inline int console_size(struct con_size *size) {
     return __con_size(size);
 }
+/* Read back row `row` of the text grid of stdout's console handler, as its
+ * screen shows it now, after what this program wrote before (-1: the
+ * cursor's row): its text in UTF-8 at `text`, at most `size` bytes of
+ * whole characters and no NUL, the blanks at its end left out unless the
+ * row wrapped. The answer in *info (struct con_row): the text's length,
+ * whether the row wrapped (text went on past its end into the next row, so
+ * the two are one line) and the cursor's column and row. 0, or -1 when
+ * stdout is not a handler with a grid, or there is no such row. */
+static inline int console_row(int row, char *text, unsigned long size, struct con_row *info) {
+    struct con_row asked = {row, 0, 0, 0, text, size, 0};
+    if (__con_row(&asked) != 0) {
+        return -1;
+    }
+    *info = asked;
+    return 0;
+}
 /* In CON_EVENTS mode, wait for key presses and take up to `max` (at least
  * 1) of them, oldest first: how many, 0 at the end of input, or -1 when stdin
  * is not a handler in that mode. Each is a struct con_key_event: the key's

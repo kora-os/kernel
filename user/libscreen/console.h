@@ -25,8 +25,10 @@
  * Its programs may also ask for the key-event mode (CON_EVENTS, each key
  * press as a struct con_key_event), bars above and below the text grid
  * (CON_BAR), ESC as a break for them (CON_ESC_BREAK) and a size of its own
- * for the screen (CON_SIZE), as libk's console_events, console_bar,
- * console_esc_break and console_size do.
+ * for the screen (CON_SIZE), and read a row of the grid back (CON_ROW,
+ * with whether it wrapped into the next and where the cursor is), as
+ * libk's console_events, console_bar, console_esc_break, console_size and
+ * console_row do.
  *
  * Ctrl+C calls the break callback (console_on_break): a client kills its
  * foreground program there, or sends it the break. In cooked mode it also

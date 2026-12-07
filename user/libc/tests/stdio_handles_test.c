@@ -49,6 +49,9 @@ static unsigned long last_esc;
 // answers with.
 static unsigned sizes;
 static struct con_size asked_size, screen_size = {640, 480, 0, 0, 0};
+// CON_ROW packets: how many, and the row asked for.
+static unsigned rows_read;
+static struct con_row asked_row;
 static struct con_key_event ready_events[3];
 static unsigned events_ready;
 static unsigned long events_read_length;
@@ -140,6 +143,20 @@ static long kernel(long number, long a0, long a1, long a2, long a3) {
                 size->cols = screen_size.width / 8;
                 size->rows = screen_size.height / 8;
                 size->screen = 3;
+                p->result = mode_result;
+            } else if (p->op == CON_ROW) {
+                rows_read++;
+                CHECK(p->length == sizeof(struct con_row), "a row packet carries a struct con_row");
+                struct con_row *row = p->buf;
+                asked_row = *row;
+                memcpy(shown_before_font, shown, shown_len + 1);
+                if (mode_result == 0) {
+                    row->length = row->size < 4 ? row->size : 4;
+                    memcpy(row->text, "line", row->length);
+                    row->wrapped = 1;
+                    row->cursor_col = 7;
+                    row->cursor_row = 2;
+                }
                 p->result = mode_result;
             } else if (p->op == CON_FONT) {
                 fonts++;
@@ -462,5 +479,35 @@ static void test_sizes(void) {
     CHECK(__con_size(&size) == -1, "a handler that is gone");
 }
 
+// A row read back from stdout's handler, after what was written before.
+static void test_rows(void) {
+    reset();
+    char text[8];
+    struct con_row row = {0, 0, 0, 0, text, sizeof text, 0};
+    CHECK(__con_row(&row) == -1 && packets == 0, "the kernel console has no grid to read");
+    reset();
+    have_handles = 1;
+    set(0, STD_CONSOLE, 0);
+    set(1, STD_PORT, HANDLER_PORT);
+    set(2, STD_CONSOLE, 0);
+    rows_read = 0;
+    printf("written");
+    row = (struct con_row){-1, 9, 9, 9, text, sizeof text, 9};
+    CHECK(__con_row(&row) == 0 && rows_read == 1 && asked_row.row == -1 &&
+              asked_row.text == text && asked_row.size == sizeof text && asked_row.length == 0 &&
+              asked_row.wrapped == 0,
+          "the row and the room asked for, nothing else");
+    CHECK(row.length == 4 && memcmp(text, "line", 4) == 0 && row.wrapped == 1 &&
+              row.cursor_col == 7 && row.cursor_row == 2 && row.text == text,
+          "the handler's answer back");
+    CHECK(strcmp(shown_before_font, "written") == 0, "what was written before is on the grid first");
+    mode_result = -1;
+    row = (struct con_row){99, 0, 0, 0, text, sizeof text, 0};
+    CHECK(__con_row(&row) == -1 && row.row == 99 && row.length == 0, "refused: as asked");
+    mode_result = 0;
+    handler_gone = 1;
+    CHECK(__con_row(&row) == -1, "a handler that is gone");
+}
+
 TEST_MAIN(test_console, test_files, test_console_handler, test_modes, test_fonts,
-          test_bars_and_events, test_sizes, test_freopen)  // last: it closes stdout
+          test_bars_and_events, test_sizes, test_rows, test_freopen)  // last: it closes stdout

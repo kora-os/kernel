@@ -57,6 +57,15 @@ struct std_handle {
 // does: screen_keys). `result` is 0, or -1: a size it
 // cannot have, too little memory, or a handler without a screen.
 #define CON_SIZE 7
+// A row of the console's text grid read back, as its screen shows it now
+// (the live grid, not the scrollback): `buf` is a struct con_row, `length`
+// its size. The handler writes the row's text as UTF-8 into `text`, at most
+// `size` bytes and only whole characters, no NUL, the blanks at its end
+// left out unless the row wrapped; and answers the text's length, whether
+// the row wrapped (text went on past its end into the next row, so the
+// two are one line) and where the cursor is. Row -1 is the cursor's.
+// `result` is 0, or -1: no such row, or a handler without a grid.
+#define CON_ROW 8
 
 #define CON_BAR_TOP 0
 #define CON_BAR_BOTTOM 1
@@ -73,6 +82,15 @@ struct con_size {
     int screen;          // the screen's id, answered
 };
 
+struct con_row {
+    int row;                 // asked: 0 for the grid's top row, -1 for the cursor's
+    int wrapped;             // answered: 1 if the row goes on in the next, else 0
+    int cursor_col, cursor_row;  // answered: the cursor's position, 0 at the top left
+    char *text;              // asked: where its text goes
+    unsigned long size;      // asked: room there, in bytes
+    unsigned long length;    // answered: the text's length, in bytes
+};
+
 // In CON_EVENTS mode a read gets whole events, oldest first, as many as fit
 // (a read with room for none is refused with -1): each key pressed, with its
 // position (a USB HID usage, KEY_* in libk), the modifiers held (INPUT_MOD_*)
@@ -85,7 +103,7 @@ struct con_key_event {
 };
 
 struct con_packet {
-    int op;               // CON_WRITE, CON_READ, CON_MODE or CON_FONT
+    int op;               // CON_WRITE, CON_READ, CON_MODE... (above)
     long result;
     void *buf;
     unsigned long length;
@@ -108,6 +126,12 @@ int __con_bar(int which, const char *text, unsigned long length);
 // size->width by size->height pixels (both 0: leave it), and put its size,
 // columns and rows in *size: 0, or -1 as for __con_font (*size as it was).
 int __con_size(struct con_size *size);
+
+// Read a row (CON_ROW) of the grid of the console handler that stdout is,
+// after what was written to stdout before: row->row and the room at
+// row->text asked, the rest answered. 0, or -1 as for __con_font, or for
+// no such row.
+int __con_row(struct con_row *row);
 
 // Turn ESC as a break (CON_ESC_BREAK) on or off for the console handler that
 // stdin is: 0, or -1 as for __con_mode.
