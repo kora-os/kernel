@@ -240,6 +240,10 @@ The `koracli full-screen editor` step (KoraCLI step 6c) turns on
 it to `print(v + 2)` there and presses Enter (43 printed, the changed row
 read back in place); then lists a program, changes its line 10 in place and
 runs it, in whichever dialect is in use, and goes back to the line editor.
+The `koracli help` step (KoraCLI step 6d) asks for help each way: `help(plot)`
+and `circle?` in Python, `%HELP GCOL`, F1 on `sound` (its entry, then the
+line typed back at the prompt) and `help pin` in OS mode, each checked by a
+line of its entry.
 The `koracli canvas` step draws on the canvas (KoraCLI step 5d) at
 KoraCLI's prompt in Python mode, a disc, a line and text, and checks a
 screendump: the canvas stays in front after the command. The next command's

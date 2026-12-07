@@ -349,8 +349,10 @@ categories:
         prs: [153, 154]
       - id: koracli-help
         name: Help
-        status: planned
+        status: completed
+        completed: 2026-12-07
         description: HELP in BASIC, help() and ? in Python, from one source, and later F1 context help.
+        prs: [155]
       - id: koracli-startup
         name: Startup file and configuration
         status: completed

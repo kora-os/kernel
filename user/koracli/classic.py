@@ -63,8 +63,8 @@ except ImportError:
 
 STATEMENTS = (
     "AUTO", "BEEP", "CIRCLE", "CLR", "CLS", "COLOR", "CONT", "DATA", "DEF", "DIM", "DRAW", "ELSE",
-    "END", "FOR", "GET", "GOSUB", "GOTO", "IF", "INPUT", "LET", "LINE", "LIST", "LOAD", "NEW",
-    "NEXT", "ON", "PAINT", "PALETTE", "PIN", "POKE", "PRESET", "PRINT", "PSET", "RANDOMIZE",
+    "END", "FOR", "GET", "GOSUB", "GOTO", "HELP", "IF", "INPUT", "LET", "LINE", "LIST", "LOAD",
+    "NEW", "NEXT", "ON", "PAINT", "PALETTE", "PIN", "POKE", "PRESET", "PRINT", "PSET", "RANDOMIZE",
     "READ", "REM", "RENUM", "RESTORE", "RETURN", "RUN", "SAVE", "SCREEN", "SOUND", "STOP", "SWAP",
     "SYS", "WAIT", "WEND", "WHILE",
 )
@@ -1455,6 +1455,14 @@ class Compiler:
         name = self.file_name(in_then)
         rt = self.rt
         out.append(lambda: rt.do_load(name()))
+
+    def s_HELP(self, out, kinds, in_then):
+        toks = []
+        while not self.at_end(in_then):
+            toks.append(self.next())
+        word = basic.help_word(toks)
+        rt = self.rt
+        out.append(lambda: rt.do_help(word))
 
     def s_RENUM(self, out, kinds, in_then):
         start, step = self.numbering(in_then)

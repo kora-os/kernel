@@ -6,7 +6,7 @@
 # numbers (`Runtime`): the run of a program's lines compiled to closures,
 # FOR, GOSUB and WHILE, DATA, CONT, the variables shared with Python (spec
 # §7), and the commands that work on the program (RUN, LIST, NEW, SAVE,
-# LOAD, RENUM, AUTO). The dialects are modules of their own, over it:
+# LOAD, RENUM, AUTO, HELP). The dialects are modules of their own, over it:
 # classic.py, and BBC BASIC in phase 3.
 #
 # Memory and machine code (phase 4) go through `Runtime.machine`, over
@@ -301,6 +301,18 @@ def read_program(text, dialect, normalize=None):
 
 # --- The runtime ----------------------------------------------------------------------
 
+def help_word(toks):
+    """HELP's word, from the tokens after it: as typed, a keyword, a name, a
+    string or a number."""
+    parts = []
+    for t in toks:
+        v = t[1]
+        if t[0] == "N" and v == int(v):
+            v = int(v)
+        parts.append(str(v))
+    return "".join(parts)
+
+
 class Runtime:
     """A BASIC with line numbers: its program, variables and run. A dialect
     gives it, as methods: `compile_line(text)` (a line's statements as
@@ -361,6 +373,7 @@ class Runtime:
         self.memory = _kora  # peek, poke, call and Fault (phase 4)
         self.pins = kora.pins  # GPIO (step 4e)
         self.synth = synth  # sound (step 5i): sound(), notes(), quiet()
+        self.help = None  # HELP's: help(word, write) (helptext.show), the host's
 
     def announce(self, what, name):
         pass
@@ -977,6 +990,14 @@ class Runtime:
         self.li = 0
         self.si = 0
         return True
+
+    def do_help(self, word):
+        """HELP [word]: KoraCLI's help on the word, or its overview."""
+        self.out.newline_if_needed()
+        if self.help is None:
+            self.out.write("No help here.\n")
+        else:
+            self.help(word or None, self.out.write)
 
     def do_renum(self, start, step):
         """RENUM: the lines from `start`, `step` apart, line 0 staying where

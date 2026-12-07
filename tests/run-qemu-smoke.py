@@ -2706,6 +2706,40 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
     yield ("koracli full-screen editor: a line above changed and entered again, a listed "
            "program line changed in place"), koracli_fullscreen
 
+    def koracli_help():
+        # Help from one source (step 6d): help(plot) and circle? in Python,
+        # HELP in BASIC (with %), F1 on the word at the cursor (the line
+        # typed back after it), help pin in OS mode.
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("help(plot)\r")
+        q.expect(rb"^Classic  PSET \(x, y\)")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("circle?\r")
+        q.expect(rb"^BBC      CIRCLE \[FILL\] x, y, r")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("%HELP GCOL\r")
+        q.expect(rb"^Python   colour\(c\)")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("x = sound")
+        time.sleep(0.3)
+        q.key("f1")
+        q.expect(rb"^Classic  SOUND hz, ticks")
+        q.expect(rb">>> x = sound")
+        time.sleep(0.3)
+        q.key("ctrl-u")
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+        time.sleep(0.3)
+        q.send("help pin\r")
+        q.expect(rb"^Python   pin\(n\)")
+        q.expect(rb"\$ ")
+    yield "koracli help: help(), ?, HELP, F1 on a word and help in OS mode", koracli_help
+
     def shell_restart():
         # The last step: exit ends the shell and its screen, so screens ends
         # and the kernel's console has the display back; init starts them
