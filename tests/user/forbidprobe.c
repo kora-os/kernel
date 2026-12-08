@@ -5,7 +5,10 @@
 //                        for, outside and inside forbid() (inside it must not
 //                        be switched out); and that blocking breaks a forbid
 //                        only while asleep.
-//   forbidprobe hold <ms>  stay forbidden, spinning, for ms (for `tasks`).
+//   forbidprobe hold <ms>  stay forbidden, spinning, for ms (for `tasks`),
+//                        reporting on raw fd 1 (the serial line), so that
+//                        nobody else's console is drawing meanwhile: a task
+//                        in a syscall waits for the lock it keeps.
 #include "../../user/libk/koraos.h"
 
 // Longest gap between consecutive clock reads over `ms`: the time slices
@@ -36,10 +39,12 @@ int main(int argc, char **argv) {
             ms = ms * 10 + (unsigned long)(*p - '0');
         }
         forbid();
-        puts("forbidprobe: holding");
+        static const char holding[] = "forbidprobe: holding\n";
+        write(1, holding, sizeof holding - 1);
         longest_gap_us(ms);
         permit();
-        puts("forbidprobe: released");
+        static const char released[] = "forbidprobe: released\n";
+        write(1, released, sizeof released - 1);
         return 0;
     }
 

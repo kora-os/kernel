@@ -52,6 +52,7 @@ void kora_vm_hook(void) {
         mp_sched_keyboard_interrupt();
     }
     canvas_poll();
+    kora_jobs_poll();  // background jobs' writes answered (held for the prompt)
 }
 
 // Input: stdin's console handler (its port), or a file or the kernel console
@@ -108,7 +109,10 @@ static int take_answer(void) {
 // `in.buf` from `in.pos`, 0 at the end of input (or the handler gone), -1 for
 // a break. Only for a console handler (in.port). Without `wait`, -3 when
 // nothing has come yet: the read stays with the console for the next call.
-static int input_wait(bool wait) {
+// Background jobs' writes are served meanwhile; with `output`, -4 when they
+// wrote (the read stays with the console too).
+static int input_wait(bool wait, bool output) {
+    kora_jobs_release();  // what they wrote is shown by now
     if (in.pos < in.len) {
         return 1;
     }
@@ -126,11 +130,21 @@ static int input_wait(bool wait) {
         if (answer >= 0) {
             return answer;
         }
+        if (output && kora_jobs_new()) {
+            return -4;  // served while Python ran
+        }
         if (!wait) {
             return break_due() ? -1 : -3;
         }
         canvas_poll();  // what was drawn shows before the wait
-        unsigned got = sig_wait(SIG_MASK(in.reply_bit) | SIG_MASK(SIG_BREAK));
+        unsigned jobs = kora_jobs_mask();
+        unsigned got = sig_wait(SIG_MASK(in.reply_bit) | SIG_MASK(SIG_BREAK) | jobs);
+        if (got & jobs) {
+            kora_jobs_served();
+            if (!output) {
+                kora_jobs_release();  // shown at the prompt, not now
+            }
+        }
         if (got & SIG_MASK(SIG_BREAK)) {
             return -1;
         }
@@ -154,7 +168,7 @@ static unsigned translated_pos;
 static int event_byte(void) {
     while (translated_pos >= translated.length) {
         struct con_key_event event;
-        int got = kora_read_key(&event, true);
+        int got = kora_read_key(&event, true, false);
         if (got <= 0) {
             return got == 0 ? CHAR_CTRL_D : CHAR_CTRL_C;
         }
@@ -174,7 +188,7 @@ int mp_hal_stdin_rx_chr(void) {
     if (in.mode == CON_EVENTS) {
         return event_byte();
     }
-    int got = input_wait(true);
+    int got = input_wait(true, false);
     return got > 0 ? (unsigned char)in.buf[in.pos++] : got == 0 ? CHAR_CTRL_D : CHAR_CTRL_C;
 }
 
@@ -210,7 +224,7 @@ int kora_console_get_mode(void) {
     return in.mode;
 }
 
-int kora_read_key(struct con_key_event *event, bool wait) {
+int kora_read_key(struct con_key_event *event, bool wait, bool output) {
     input_ready();
     if (in.port == 0 || in.mode != CON_EVENTS) {
         return -2;
@@ -220,9 +234,9 @@ int kora_read_key(struct con_key_event *event, bool wait) {
         return 1;
     }
     for (;;) {
-        int got = input_wait(wait);
+        int got = input_wait(wait, output);
         if (got <= 0) {
-            return got;  // -3 too: nothing yet
+            return got;  // -3 and -4 too: nothing yet
         }
         if (in.len - in.pos >= sizeof *event) {
             memcpy(event, in.buf + in.pos, sizeof *event);
@@ -281,6 +295,8 @@ void mp_hal_delay_ms(mp_uint_t ms) {
         }
         mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_EXCEPTIONS);
         canvas_poll();
+        kora_jobs_release();
+        kora_jobs_poll();
         clock_t now = clock();
         if (now >= end) {
             return;

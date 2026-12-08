@@ -26,5 +26,15 @@ int kora_console_get_mode(void);
 struct con_key_event;
 // CON_EVENTS mode: the next key press, waiting for it if `wait`: 1, 0 at the
 // end of input, -1 for a break (Ctrl+C, or ESC as a break), -2 when stdin is
-// not a console handler in that mode, -3 when none has come (without `wait`).
-int kora_read_key(struct con_key_event *event, bool wait);
+// not a console handler in that mode, -3 when none has come (without `wait`),
+// -4 when background jobs wrote meanwhile (with `output`).
+int kora_read_key(struct con_key_event *event, bool wait, bool output);
+
+// Background jobs' output (modkora.c, KoraCLI step 7b): their signal's mask
+// (0 before any), and serving their ports, if the signal is set (poll) or
+// at once (served).
+unsigned kora_jobs_mask(void);
+void kora_jobs_poll(void);
+void kora_jobs_served(void);
+bool kora_jobs_new(void);  // text came that job_output() has not taken
+void kora_jobs_release(void);  // their writes answered: shown by now

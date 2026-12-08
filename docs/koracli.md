@@ -169,8 +169,8 @@ Python, and in them you call `kora.run` and `kora.capture` instead of `!`.
 shell's built-ins (`cd`, `kill`, ...) are wrappers, so `!cd docs` works
 too. Wrappers defined in the startup file are there at every start
 ([Startup and configuration](#startup-and-configuration)). Background jobs
-are job objects (step 7a); `fg` and a job's output kept apart from the line
-you are typing are not there yet (phase 7).
+are job objects (step 7a), and their output comes above the line you are
+typing (7b); `fg` is not there yet (phase 7).
 
 ### Running and capturing
 
@@ -225,9 +225,31 @@ started on. `kill` ends a background job, and `jobs` lists the ones still
 running.
 
 KoraCLI prints the job's number (its pid) when it starts (`[12] started`),
-and `[12] done, exit 0` at the next prompt after it ends. A background job's
-output appears on the screen as it comes, even in the middle of a line you
-are typing (phase 7 will print it above the prompt instead).
+and `[12] done, exit 0` at the next prompt after it ends.
+
+#### A job's output
+
+*Works (step 7b).* A background job's output (stdout and stderr) goes to
+KoraCLI, not straight to the screen:
+
+- **At the prompt** each line it writes is printed above the line you are
+  typing, which is drawn again under it, with the cursor where it was. A
+  line shows once it is whole (its newline written); the last one, without
+  a newline, when the job ends.
+- **While a command runs** (Python code, a BASIC program, a program in
+  front) the lines wait, and come at the next prompt, before the `done`
+  lines.
+- **In the full-screen editor**, while the cursor is out on the screen, they
+  wait for it to come back into the block.
+- A job's writes are answered once KoraCLI has shown them, as a console
+  answers once it has drawn. KoraCLI keeps up to 64 KB that it has not shown
+  yet; past that the job waits, as on a console that is not keeping up.
+- `job.output` keeps what it wrote, the last 64 KB.
+
+Only output goes this way: a job that reads the keyboard still reads it
+directly (`fg`, which will pass keys to a job, is step 7c). A program
+started from a script run with `micropython` (not KoraCLI) writes to the
+screen directly, unless the script calls `kora.serve_jobs()`.
 
 #### Job objects
 
@@ -241,6 +263,7 @@ are typing (phase 7 will print it above the prompt instead).
 | `job.status` | Its exit status once it has ended, `None` until then |
 | `job.wait()` | Waits for its end and gives its status; Ctrl+C stops waiting, and the job goes on |
 | `job.kill()` | Ends it: `True`, or `False` if it had ended already |
+| `job.output` | What it wrote, stdout and stderr in order (the last 64 KB; step 7b) |
 | `kora.jobs()` | The jobs still running, the first started first |
 
 Shown at the prompt, a job reads `[12] running  render scene.k`, then `[12]

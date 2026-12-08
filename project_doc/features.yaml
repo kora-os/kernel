@@ -363,7 +363,7 @@ categories:
         name: Job objects
         status: in_progress
         description: Background jobs as Python objects, with jobs and fg.
-        prs: [157]
+        prs: [157, 158]
       - id: basic-transpiler
         name: BASIC transpiler
         status: planned

@@ -846,7 +846,7 @@ set.
 Phase 7, jobs, split on 2026-12-07. All three steps are user space
 (KoraCLI and `_kora`), with no kernel change.
 
-- [ ] **7a. Job objects.** (#157)
+- [x] **7a. Job objects.** (#157)
   Built: `kora.Job` (`user/python/kora.py`): `kora.run(...,
   background=True)`, `kora.capture(..., background=True)` and `job = !cmd &`
   give one, with `.pid`, `.command`, `.running`, `.status`, `wait()` and
@@ -865,11 +865,36 @@ Phase 7, jobs, split on 2026-12-07. All three steps are user space
   `koracli jobs` (`sys:tests/jobprobe.py`: a wait woken by a job's end and
   one stopped by Ctrl+C, a kill; at the prompt `j = !conprobe hang &`, OS
   mode's `jobs`, `j.kill()` not reported).
-- [ ] **7b. Background output above the prompt.** A job's stdout and
-  stderr go to a port KoraCLI serves (while it waits for keys, for a
-  program, and from the VM hook while Python runs); KoraCLI prints them
-  above the prompt and draws the line being typed again, and keeps them as
-  `job.output`.
+- [ ] **7b. Background output above the prompt.** (#158)
+  Built: with `kora.serve_jobs(True)` (the shell turns it on) a job started
+  in the background gets a port of `_kora`'s as its stdout and stderr (a
+  slot each, 16, one signal for all); `_kora` holds what comes (64 KB in
+  all, past that the writes wait) and answers a write once it has been
+  shown (`jobs_shown()`), at the next wait, or from the VM hook after
+  50 ms. It is served in the VM hook, sleeps, the waits for keys and input
+  (`hal.c`), a program run in front and `wait()` (which returns to Python
+  when what is held is full, so a job writing on and on still ends).
+  `kora.key(True, True)` returns None when jobs wrote. In `kora.py`
+  `job.output` (the last 64 KB) and `kora.new_output()` (whole lines, a
+  job's last at its end); the shell prints them above the line being typed
+  (`Editor.aside()`: the block erased, the lines, the block drawn again),
+  at a new prompt before the `done` lines, and in the full-screen editor
+  once the cursor is back in the block.
+  Not in 7b: `fg` and the stdin proxy (7c); console requests other than
+  writes from a background job (refused, as when captured).
+  Tests: `kora_jobs.py` (unix port: `.output`, whole lines, a last line at
+  the end, the 64 KB kept, a wait whose output fills what `_kora` holds,
+  lines not shown trimmed, the prompt's order, `show_output` aside and
+  held while out on the screen, the writes answered once shown),
+  `koracli_fullscreen.py` (`aside` over the stand-in terminal: the cursor
+  kept, a block of two lines, scrolling, nothing while out on the screen);
+  `jobprobe.py` (a sleeper's output and last line, a flood of 100 KB past
+  what is held) and the smoke step `koracli jobs` (ticks above a line
+  being typed, which then runs whole; `j.output`). `forbidprobe hold`
+  reports on the serial line now: a background job's line is drawn by
+  KoraCLI after its write is answered, and KoraCLI drawing meanwhile would
+  wait for the lock the forbidden task keeps. The smoke test's line starts
+  (`LINE`) allow the prompt's redraw.
 - [ ] **7c. `fg`.** A job brought to the front: waited for, its output
   straight to the screen, Ctrl+C passed on to it; its stdin proxied by
   KoraCLI, so a read in the background waits (with a note) until `fg`.

@@ -4,7 +4,8 @@
 # port, over a stand-in terminal: the xterm sequences the editor writes
 # acted on as the console's terminal does (user/libconsole/term.c: a glyph
 # past the last column wraps and marks the row, IL, EL, ED, CUP), its rows
-# read back through kora.screen_line as KoraCLI reads the console's.
+# read back through kora.screen_line as KoraCLI reads the console's; and a
+# background job's lines printed aside, above the block (step 7b).
 
 import dispatch
 import editor
@@ -346,5 +347,33 @@ ed.full = False
 ed.history.add("y = 1")
 press(ed, keys.UP)
 check(not ed.on_screen and ed.text() == "y = 1", "the line style: Up is the history")
+
+# A background job's lines aside (step 7b): printed where the block was, the
+# block drawn again under them with the cursor where it was; a block of two
+# lines, the cursor on the first; the screen scrolling under them; nothing
+# while the cursor is out on the screen.
+ed, term = new("out\n")
+type_text(ed, "abc")
+press(ed, keys.LEFT)
+check(ed.aside("job: 1\njob: 2\n"), "aside in the block")
+check(term.show()[:4] == ["out", "job: 1", "job: 2", ">>> abc"] and term.cursor() == (6, 3),
+      "the lines above the block, the cursor kept: %r %r" % (term.show(), term.cursor()))
+type_text(ed, "x")
+check(ed.text() == "abxc" and term.show()[3] == ">>> abxc", "typing goes on")
+ed, term = new("", cols=20, rows=4)
+type_text(ed, "if 1:\npass")
+press(ed, keys.UP)
+ed.aside("job\n")
+check(term.show() == ["job", ">>> if 1:", "...     pass", ""] and term.cursor() == (9, 1),
+      "a block of two lines, the cursor on its first: %r %r" % (term.show(), term.cursor()))
+ed.aside("a\nb\nc\n")
+check(term.show() == ["b", "c", ">>> if 1:", "...     pass"] and term.gone[-2:] == ["job", "a"]
+      and term.cursor() == (9, 2), "scrolled: %r %r" % (term.show(), term.cursor()))
+ed, term = new("out\n")
+ed.full = True
+press(ed, keys.UP)
+check(not ed.aside("job\n") and term.show()[:2] == ["out", ">>>"], "not out on the screen")
+press(ed, keys.DOWN)
+check(ed.aside("job\n") and term.show()[:3] == ["out", "job", ">>>"], "back in the block")
 
 print("koracli fullscreen: %s" % ("all passed" if not failures else "%d failed" % failures))
