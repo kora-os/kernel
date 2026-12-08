@@ -18,6 +18,10 @@
 //   execute(argv, ...)               a program run, its output captured or
 //                                    not, or started in the background
 //   reap()                           background jobs that ended
+//   wait(pid)                        one's end waited for, and reaped
+//   serve_jobs(on)                   background jobs' output to us, held
+//   job_output()                     what they wrote since: (pid, str) each
+//   jobs_shown()                     and it has been printed
 //   kill(pid)                        end a program
 //   assign(name[, target])           set an assign, or (no target) remove it
 //   peek(a), peek16, peek32, peek64  memory: a byte, or a 16, 32 or 64-bit
@@ -43,6 +47,7 @@
 #include "libk/koraos.h"
 #include "py/mperrno.h"
 #include "py/objexcept.h"
+#include "py/objstr.h"
 #include "py/mphal.h"
 #include "py/runtime.h"
 #include "shared/runtime/pyexec.h"
@@ -100,12 +105,14 @@ static void check(int result) {
     }
 }
 
-// key(wait=True): the next key press, waiting for it; key(False) gives None
-// when no key has come.
+// key(wait=True, output=False): the next key press, waiting for it;
+// key(False) gives None when no key has come, and key(True, True) None when
+// background jobs wrote something meanwhile (job_output() has it).
 static mp_obj_t kora_key(size_t n_args, const mp_obj_t *args) {
     struct con_key_event event;
-    int got = kora_read_key(&event, n_args == 0 || mp_obj_is_true(args[0]));
-    if (got == -3) {
+    int got = kora_read_key(&event, n_args == 0 || mp_obj_is_true(args[0]),
+                            n_args > 1 && mp_obj_is_true(args[1]));
+    if (got == -3 || got == -4) {
         return mp_const_none;
     }
     if (got == -1) {
@@ -145,7 +152,7 @@ static mp_obj_t kora_key(size_t n_args, const mp_obj_t *args) {
                          MP_OBJ_NEW_SMALL_INT(event.modifiers)};
     return mp_obj_new_tuple(3, items);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(kora_key_obj, 0, 1, kora_key);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(kora_key_obj, 0, 2, kora_key);
 
 static mp_obj_t kora_mode(size_t n_args, const mp_obj_t *args) {
     if (n_args == 0) {
@@ -311,6 +318,242 @@ static void capture_close(capture_t *c) {
     sig_free(c->bit);
 }
 
+// Background jobs' output (KoraCLI step 7b). Once serve_jobs(True) is
+// called, a program started in the background writes its stdout and stderr
+// to a port of ours instead of the console: one port a job, all setting one
+// signal, jobs_bit, as does the job's end. What comes is held here, in its
+// job's slot, until job_output() takes it, at most JOBS_HELD bytes in all:
+// past that the jobs' writes wait unanswered (they block, as on a console
+// that does not keep up). It is served where Python runs or waits: the VM
+// hook, sleeps, the waits for keys and input (hal.c), a program run in
+// front and wait(). A job's slot outlives its end until its text is taken.
+//
+// A write is answered once what came before it has been shown, as a
+// console answers once it has drawn: when KoraCLI says it has printed it
+// (jobs_shown()), at the next wait (for keys, input, a program, a sleep), or
+// by the VM hook once JOBS_DEFER_US have passed while Python runs on. A job that
+// forbid()s, holding the kernel's lock once answered, would otherwise hold
+// up the drawing of its own line.
+
+#define JOBS_MAX 16
+#define JOBS_HELD 65536
+#define JOBS_DEFERRED 8
+#define JOBS_DEFER_US 50000
+
+static struct {
+    int pid;   // 0 for a free slot
+    int port;  // 0 once the job has been reaped
+    vstr_t text;
+} jobs[JOBS_MAX];
+static int jobs_bit = -1;
+static bool jobs_on;
+static size_t jobs_held;
+static bool jobs_new;  // text came since job_output() last took it
+static struct con_packet *deferred[JOBS_DEFERRED];
+static int deferred_count;
+static clock_t deferred_since;
+
+// The writes held unanswered until shown, answered.
+void kora_jobs_release(void) {
+    for (int i = 0; i < deferred_count; i++) {
+        port_reply(deferred[i]);
+    }
+    deferred_count = 0;
+}
+
+
+// A port for a job about to start, in a free slot: its index, or -1 (the job
+// then writes to the console, as before).
+static int job_open(void) {
+    if (!jobs_on) {
+        return -1;
+    }
+    if (jobs_bit < 0 && (jobs_bit = sig_alloc(-1)) < 0) {
+        return -1;
+    }
+    for (int i = 0; i < JOBS_MAX; i++) {
+        if (jobs[i].pid == 0 && jobs[i].port == 0) {
+            int port = port_create(NULL);
+            if (port <= 0) {
+                return -1;
+            }
+            if (port_signal(port, jobs_bit) != 0) {
+                port_delete(port);
+                return -1;
+            }
+            jobs[i].port = port;
+            vstr_init(&jobs[i].text, 64);
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The slot's port when the job did not start.
+static void job_abandon(int i) {
+    port_delete(jobs[i].port);
+    jobs[i].port = 0;
+    vstr_clear(&jobs[i].text);
+}
+
+// Serve one job's port: writes held (while there is room), the rest refused.
+static void job_serve(int i) {
+    struct port_message got;
+    while (jobs[i].port > 0 && jobs_held < JOBS_HELD && port_get(jobs[i].port, &got) == 1) {
+        if (got.kind != PORT_MESSAGE) {
+            continue;
+        }
+        struct con_packet *packet = got.msg;
+        if (packet->op == CON_WRITE) {
+            vstr_add_strn(&jobs[i].text, packet->buf, packet->length);
+            jobs_held += packet->length;
+            jobs_new = jobs_new || packet->length > 0;
+            packet->result = (long)packet->length;
+            if (deferred_count < JOBS_DEFERRED) {
+                if (deferred_count == 0) {
+                    deferred_since = clock();
+                }
+                deferred[deferred_count++] = packet;  // answered once shown
+                continue;
+            }
+        } else {
+            packet->result = -1;  // no console here: its stdin stays the console
+        }
+        port_reply(packet);
+    }
+}
+
+static void jobs_serve(void) {
+    for (int i = 0; i < JOBS_MAX; i++) {
+        if (jobs[i].pid != 0) {
+            job_serve(i);
+        }
+    }
+}
+
+// Job `pid` was reaped: what it wrote last served, its port deleted. The
+// slot stays while it holds text.
+static void job_reaped(int pid) {
+    for (int i = 0; i < JOBS_MAX; i++) {
+        if (jobs[i].pid == pid && jobs[i].port > 0) {
+            job_serve(i);
+            kora_jobs_release();
+            port_delete(jobs[i].port);  // what is left unserved goes back
+            jobs[i].port = 0;
+            if (jobs[i].text.len == 0) {
+                vstr_clear(&jobs[i].text);
+                jobs[i].pid = 0;
+            }
+        }
+    }
+}
+
+unsigned kora_jobs_mask(void) {
+    return jobs_bit >= 0 ? SIG_MASK(jobs_bit) : 0;
+}
+
+// For hal.c: serve the jobs if their signal is set (taking it); writes held
+// unanswered for long, answered.
+void kora_jobs_poll(void) {
+    if (deferred_count > 0 && clock() - deferred_since >= JOBS_DEFER_US) {
+        kora_jobs_release();
+    }
+    unsigned mask = kora_jobs_mask();
+    if (mask && (sig_set(0, mask) & mask)) {
+        jobs_serve();
+    }
+}
+
+void kora_jobs_served(void) {
+    jobs_serve();
+}
+
+bool kora_jobs_new(void) {
+    return jobs_new;
+}
+
+// serve_jobs(on): background jobs started from now on write to us (True) or
+// to the console (False, the default).
+static mp_obj_t kora_serve_jobs(mp_obj_t on) {
+    jobs_on = mp_obj_is_true(on);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(kora_serve_jobs_obj, kora_serve_jobs);
+
+// How many bytes at the end of `s` begin a UTF-8 character not complete yet.
+static size_t utf8_cut(const char *s, size_t len) {
+    for (size_t back = 1; back <= 3 && back <= len; back++) {
+        unsigned char c = (unsigned char)s[len - back];
+        if ((c & 0xC0) != 0x80) {  // a lead byte (or ASCII)
+            size_t need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+            return need > back ? back : 0;
+        }
+    }
+    return 0;
+}
+
+// Bytes that are not UTF-8 made '?', in place: a str must be UTF-8.
+static void utf8_mend(char *s, size_t len) {
+    size_t i = 0;
+    while (i < len) {
+        unsigned char c = (unsigned char)s[i];
+        size_t need = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3
+                    : c >= 0xF0 && c < 0xF5 ? 4 : 0;
+        size_t k = 1;
+        while (need > 1 && k < need && i + k < len && ((unsigned char)s[i + k] & 0xC0) == 0x80) {
+            k++;
+        }
+        if (need == 0 || k < need) {
+            s[i] = '?';
+            i++;
+        } else {
+            i += need;
+        }
+    }
+}
+
+// job_output(): what the jobs wrote since, a (pid, str) each that wrote
+// something; a character cut in two waits for its end.
+static mp_obj_t kora_job_output(void) {
+    jobs_serve();
+    jobs_new = false;
+    mp_obj_t list = mp_obj_new_list(0, NULL);
+    for (int i = 0; i < JOBS_MAX; i++) {
+        if (jobs[i].pid == 0) {
+            continue;
+        }
+        size_t len = jobs[i].text.len;
+        size_t keep = jobs[i].port > 0 ? utf8_cut(jobs[i].text.buf, len) : 0;
+        if (len > keep) {
+            utf8_mend(jobs[i].text.buf, len - keep);
+            mp_obj_t items[2] = {MP_OBJ_NEW_SMALL_INT(jobs[i].pid),
+                                 mp_obj_new_str_copy(&mp_type_str, (const byte *)jobs[i].text.buf,
+                                                     len - keep)};
+            mp_obj_list_append(list, mp_obj_new_tuple(2, items));
+            memmove(jobs[i].text.buf, jobs[i].text.buf + len - keep, keep);
+            jobs[i].text.len = keep;
+            jobs_held -= len - keep;
+        }
+        if (jobs[i].port == 0) {
+            jobs_held -= jobs[i].text.len;
+            vstr_clear(&jobs[i].text);
+            jobs[i].pid = 0;
+        }
+    }
+    jobs_serve();  // room again for writes held back
+    return list;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(kora_job_output_obj, kora_job_output);
+
+// jobs_shown(): what job_output() gave has been printed: flushed, and the
+// writes it came in answered.
+static mp_obj_t kora_jobs_shown(void) {
+    fflush(stdout);
+    kora_jobs_release();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(kora_jobs_shown_obj, kora_jobs_shown);
+
 // execute(argv, stdin=None, stdout=None, append=False, core=-1,
 //         background=False, capture=False): run the program argv[0] (a name
 // from c:, or a path) with the arguments argv[1:].
@@ -396,6 +639,13 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
         std[2] = (struct std_handle){STD_PORT, cap[1].port};
     }
 
+    int slot = background ? job_open() : -1;  // its output to us (serve_jobs)
+    if (slot >= 0) {
+        if (out < 0) {
+            std[1] = (struct std_handle){STD_PORT, jobs[slot].port};
+        }
+        std[2] = (struct std_handle){STD_PORT, jobs[slot].port};
+    }
     int end_bit = background ? -1 : sig_alloc(-1);
     int flags = SPAWN_NOWAIT | (core >= 0 ? SPAWN_CORE(core) : 0) |
                 (end_bit >= 0 ? SPAWN_SIGNAL(end_bit) : 0);
@@ -408,6 +658,13 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
         }
     }
     int pid = spawn_std(argv[0], (int)argc, argv, flags, std);
+    if (slot >= 0) {
+        if (pid >= 0) {
+            jobs[slot].pid = pid;
+        } else {
+            job_abandon(slot);
+        }
+    }
     if (in >= 0) {
         close(in);  // the child has its own copies
     }
@@ -416,12 +673,17 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
     }
     int code = 0;
     if (pid >= 0 && !background) {
-        unsigned wait_mask = SIG_MASK(end_bit) | SIG_MASK(SIG_BREAK);
+        kora_jobs_release();
+        unsigned wait_mask = SIG_MASK(end_bit) | SIG_MASK(SIG_BREAK) | kora_jobs_mask();
         if (capturing) {
             wait_mask |= SIG_MASK(cap[0].bit) | SIG_MASK(cap[1].bit);
         }
         for (;;) {
             unsigned got = sig_wait(wait_mask);
+            if (got & kora_jobs_mask()) {
+                jobs_serve();  // held for the prompt: the screen is this program's
+                kora_jobs_release();
+            }
             if (capturing) {
                 capture_serve(&cap[0]);
                 capture_serve(&cap[1]);
@@ -478,12 +740,78 @@ static mp_obj_t kora_reap(void) {
     mp_obj_t list = mp_obj_new_list(0, NULL);
     int code, pid;
     while ((pid = waitpid(-1, &code, WNOHANG)) > 0) {
+        job_reaped(pid);
         mp_obj_t items[2] = {MP_OBJ_NEW_SMALL_INT(pid), MP_OBJ_NEW_SMALL_INT(code)};
         mp_obj_list_append(list, mp_obj_new_tuple(2, items));
     }
     return list;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(kora_reap_obj, kora_reap);
+
+// wait(pid): wait for background program `pid` to end, and reap it:
+// (True, its exit status), (True, None) when it is not there to reap (reaped
+// already, or never ours), or (False, None) when the jobs' output held here is
+// full (job_output() makes room, and the wait goes on: a job writing more
+// than that would otherwise never end). It sleeps on an end watch
+// (sig_on_end), not polling. A break meanwhile is KeyboardInterrupt; the
+// program goes on.
+static mp_obj_t wait_result(bool ended, int pid, int code) {
+    mp_obj_t items[2] = {mp_obj_new_bool(ended), mp_const_none};
+    if (pid > 0) {
+        job_reaped(pid);
+        items[1] = MP_OBJ_NEW_SMALL_INT(code);
+    }
+    return mp_obj_new_tuple(2, items);
+}
+
+static mp_obj_t kora_wait(mp_obj_t pid_obj) {
+    int pid = mp_obj_get_int(pid_obj);
+    int code = 0;
+    int got = pid > 0 ? waitpid(pid, &code, WNOHANG) : -1;
+    if (got != 0) {
+        return wait_result(true, got == pid ? pid : 0, code);
+    }
+    kora_jobs_release();
+    jobs_serve();
+    if (jobs_held >= JOBS_HELD) {
+        return wait_result(false, 0, 0);
+    }
+    int bit = sig_alloc(-1);
+    if (bit < 0) {
+        mp_raise_OSError(MP_ENOMEM);
+    }
+    bool broke = false, full = false;
+    if (sig_on_end(pid, bit) == 0) {
+        for (;;) {
+            unsigned sigs = sig_wait(SIG_MASK(bit) | SIG_MASK(SIG_BREAK) | kora_jobs_mask());
+            if (sigs & kora_jobs_mask()) {
+                jobs_serve();  // its writes answered, or it would never end
+                kora_jobs_release();
+            }
+            if (sigs & SIG_MASK(bit)) {
+                break;  // it has ended: a zombie before the watch fires
+            }
+            if (sigs & SIG_MASK(SIG_BREAK)) {
+                broke = true;
+                break;
+            }
+            if (jobs_held >= JOBS_HELD) {
+                full = true;
+                break;
+            }
+        }
+    }  // else it ended between waitpid and the watch
+    sig_free(bit);  // drops the watch, if it is still there
+    if (broke) {
+        mp_raise_type(&mp_type_KeyboardInterrupt);
+    }
+    got = waitpid(pid, &code, WNOHANG);
+    if (got == 0 && full) {
+        return wait_result(false, 0, 0);
+    }
+    return wait_result(true, got == pid ? pid : 0, code);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(kora_wait_obj, kora_wait);
 
 // kill(pid): end program `pid`. False if there is none.
 static mp_obj_t kora_kill(mp_obj_t pid) {
@@ -824,6 +1152,10 @@ static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__kora) },
     { MP_ROM_QSTR(MP_QSTR_execute), MP_ROM_PTR(&kora_execute_obj) },
     { MP_ROM_QSTR(MP_QSTR_reap), MP_ROM_PTR(&kora_reap_obj) },
+    { MP_ROM_QSTR(MP_QSTR_wait), MP_ROM_PTR(&kora_wait_obj) },
+    { MP_ROM_QSTR(MP_QSTR_serve_jobs), MP_ROM_PTR(&kora_serve_jobs_obj) },
+    { MP_ROM_QSTR(MP_QSTR_job_output), MP_ROM_PTR(&kora_job_output_obj) },
+    { MP_ROM_QSTR(MP_QSTR_jobs_shown), MP_ROM_PTR(&kora_jobs_shown_obj) },
     { MP_ROM_QSTR(MP_QSTR_kill), MP_ROM_PTR(&kora_kill_obj) },
     { MP_ROM_QSTR(MP_QSTR_assign), MP_ROM_PTR(&kora_assign_obj) },
     { MP_ROM_QSTR(MP_QSTR_uptime), MP_ROM_PTR(&kora_uptime_obj) },

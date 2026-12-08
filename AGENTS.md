@@ -66,11 +66,20 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   `sys:koracli`. The `kora` module is `user/python/kora.py` (`sys:python`)
   over the C module `_kora` (`user/micropython/modkora.c`): `kora.run`,
   `kora.capture` and `kora.cmd` are Python; `!` lines are translated by
-  `user/koracli/bang.py`. The editor is pure Python over key events and tested on
-  the unix port (`tests/micropython/koracli_editor.py`); its full-screen
+  `user/koracli/bang.py`. Background jobs are `kora.Job`s (a job table in
+  `kora.py` over `_kora`'s `execute`, `reap`, `wait` and `kill`; tested by
+  `tests/micropython/kora_jobs.py` and `tests/user/jobprobe.py`). In
+  KoraCLI their stdout and stderr come to `_kora` (`serve_jobs`, a port a
+  job, served in `hal.c`'s waits and VM hook, a write answered once shown)
+  and the shell prints them above the line being typed (`Editor.aside`). The editor is pure Python over key
+  events and tested on the unix port (`tests/micropython/koracli_editor.py`); its full-screen
   style (`config.editor = "full"`) reads the screen back through
   `kora.screen_line` and is tested over a stand-in terminal
-  (`koracli_fullscreen.py`). Classic BASIC is
+  (`koracli_fullscreen.py`). Help is one text file,
+  `user/koracli/help.txt` (shipped with `sys:koracli`), read by
+  `helptext.py` for `help()`, `?`, BASIC's `HELP`, OS mode's `help` and F1;
+  `koracli_help.py` checks that every keyword and prompt name has an entry,
+  so a new keyword or name needs one. Classic BASIC is
   `user/koracli/classic.py`, a dialect over `basic.Runtime` (what the
   dialects share: the run, the stack, DATA, CONT, Python's variables, the
   program commands; tested under a toy dialect in `koracli_runtime.py`),

@@ -873,7 +873,9 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         typed = b"tasks"
         pieces = sorted({typed[i:j] for i in range(len(typed)) for j in range(i + 1, len(typed) + 1)},
                         key=len, reverse=True)
-        prompts = rb"^(?:\$ |koraos> |" + b"|".join(pieces) + rb")*"
+        # A background job's line comes above the prompt: the line it took
+        # erased first (\r ESC [J).
+        prompts = rb"^(?:\$ |koraos> |\r|\x1b\[J|" + b"|".join(pieces) + rb")*"
         chatter = re.compile(prompts + rb"threadprobe: chatter (?:\d+ line \d+ end|done)\r?$")
         console = re.compile(prompts + rb"(?:big kernel lock: (?:free|pid \d+)|"
                              rb"kernel stack peak: \d+ of \d+ bytes)\r?$")
@@ -1538,15 +1540,17 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         """The screenprobes' screens, as {screen id: (colour, pid)}."""
         screens = {}
         while len(screens) < count:
-            m = q.expect(rb"(?:^|\$ )screenprobe: (?:(\w+) on screen (\d+), pid (\d+)|([^\r\n]*))\r?\n",
-                         timeout=30)
+            m = q.expect(rb"(?:^|\$ |\x1b\[J|\x1b\[\d*C)screenprobe: (?:(\w+) on screen (\d+), pid (\d+)|"
+                         rb"([^\r\n]*))\r?\n", timeout=30)
             if m.group(4) is not None:
                 raise Failure("screenprobe: %s" % m.group(4).decode(errors="replace"))
             screens[int(m.group(2))] = (m.group(1), m.group(3).decode())
         return screens
 
     # Lines of the manager and the probes may follow the shell's prompt.
-    LINE = rb"(?:^|\$ )"
+    # A background job's line erases the prompt's line (ESC [J) and draws the
+    # prompt again after it, the cursor moved to its end (ESC [nC).
+    LINE = rb"(?:^|\$ |\x1b\[J|\x1b\[\d*C)"
 
     def expect_both(first, second, timeout=30):
         """Two lines from different programs, in either order."""
@@ -2705,6 +2709,106 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(rb"\x1b\[J\$ ")
     yield ("koracli full-screen editor: a line above changed and entered again, a listed "
            "program line changed in place"), koracli_fullscreen
+
+    def koracli_help():
+        # Help from one source (step 6d): help(plot) and circle? in Python,
+        # HELP in BASIC (with %), F1 on the word at the cursor (the line
+        # typed back after it), help pin in OS mode.
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("help(plot)\r")
+        q.expect(rb"^Classic  PSET \(x, y\)")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("circle?\r")
+        q.expect(rb"^BBC      CIRCLE \[FILL\] x, y, r")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("%HELP GCOL\r")
+        q.expect(rb"^Python   colour\(c\)")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("x = sound")
+        time.sleep(0.3)
+        q.key("f1")
+        q.expect(rb"^Classic  SOUND hz, ticks")
+        q.expect(rb">>> x = sound")
+        time.sleep(0.3)
+        q.key("ctrl-u")
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+        time.sleep(0.3)
+        q.send("help pin\r")
+        q.expect(rb"^Python   pin\(n\)")
+        q.expect(rb"\$ ")
+    yield "koracli help: help(), ?, HELP, F1 on a word and help in OS mode", koracli_help
+
+    def koracli_jobs():
+        # Job objects (step 7a): jobprobe.py waits for a job's end (woken by
+        # it), and on one that never ends until Ctrl+C stops the wait; then
+        # at KoraCLI's prompt job = !cmd & is a Job, listed by OS mode's
+        # jobs, and killed it is not reported at the next prompt.
+        q.send("micropython sys:tests/jobprobe.py\r")
+        q.expect(rb"^jobprobe: waiting", timeout=30)
+        time.sleep(0.3)
+        q.key("ctrl-c")
+        m = q.expect(rb"^jobprobe: (ok|FAILED.*)\r?$")
+        if m.group(1) != b"ok":
+            raise Failure("koracli jobs: %s" % m.group(1).decode(errors="replace"))
+        q.expect(rb"\] exited with 0")
+        q.expect(rb"\$ ")
+        time.sleep(0.3)
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("j = !conprobe hang &\r")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("j\r")
+        m = q.expect(rb"^\[(\d+)\] running  conprobe hang\r?$")
+        pid = m.group(1)
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+        time.sleep(0.3)
+        q.send("jobs\r")
+        q.expect(rb"^\[" + pid + rb"\] running  conprobe hang\r?$")
+        q.expect(rb"\$ ")
+        time.sleep(0.3)
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("j.kill(), j.running\r")
+        m = q.expect(rb"(?s)^\(True, False\)\r?\n(.*?)>>> ")
+        if b"done, exit" in m.group(1):
+            raise Failure("koracli jobs: a killed job reported: %r" % m.group(1))
+        time.sleep(0.3)
+        q.send("kora.jobs()\r")
+        q.expect(rb"^\[\]\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        # Background output above the prompt (step 7b): a job's lines come
+        # while a line is being typed, each printed above it and the line
+        # drawn again under them; the line runs whole, and the job's output
+        # is in j.output.
+        q.send("j = !micropython sys:tests/jobprobe.py tick &\r")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("x = 4")
+        q.expect(rb"jobprobe: tick 5\r?\n\r\x1b\[J>>> x = 4", timeout=30)
+        q.send("2\r")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("print(x, j.wait(), j.output.count('tick'))\r")
+        q.expect(rb"^42 0 5\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+    yield ("koracli jobs: job.wait() woken by a job's end and stopped by Ctrl+C, job = !cmd &, "
+           "jobs, job.kill() not reported; output above the prompt"), koracli_jobs
 
     def shell_restart():
         # The last step: exit ends the shell and its screen, so screens ends

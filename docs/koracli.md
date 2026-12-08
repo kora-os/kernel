@@ -168,8 +168,9 @@ Python, and in them you call `kora.run` and `kora.capture` instead of `!`.
 *Works (steps 1c and 1d),* in Python mode and in code, as below; the old
 shell's built-ins (`cd`, `kill`, ...) are wrappers, so `!cd docs` works
 too. Wrappers defined in the startup file are there at every start
-([Startup and configuration](#startup-and-configuration)). What is not there
-yet: job objects: `job = !cmd &` gives the job's number for now (phase 7).
+([Startup and configuration](#startup-and-configuration)). Background jobs
+are job objects (step 7a), and their output comes above the line you are
+typing (7b); `fg` is not there yet (phase 7).
 
 ### Running and capturing
 
@@ -220,11 +221,60 @@ These words at the very end of the line change how the program runs:
 
 They can be combined in either order (`@2 &`). Only a word of its own counts,
 so `bob@example.com` is an ordinary argument. A program stays on the core it
-started on. `kill` ends a background job.
+started on. `kill` ends a background job, and `jobs` lists the ones still
+running.
 
-KoraCLI prints the job's number when it starts (`[12] started`), and `[12]
-done, exit 0` at the next prompt after it ends. A background job's output appears
-on the screen as it comes, even in the middle of a line you are typing.
+KoraCLI prints the job's number (its pid) when it starts (`[12] started`),
+and `[12] done, exit 0` at the next prompt after it ends.
+
+#### A job's output
+
+*Works (step 7b).* A background job's output (stdout and stderr) goes to
+KoraCLI, not straight to the screen:
+
+- **At the prompt** each line it writes is printed above the line you are
+  typing, which is drawn again under it, with the cursor where it was. A
+  line shows once it is whole (its newline written); the last one, without
+  a newline, when the job ends.
+- **While a command runs** (Python code, a BASIC program, a program in
+  front) the lines wait, and come at the next prompt, before the `done`
+  lines.
+- **In the full-screen editor**, while the cursor is out on the screen, they
+  wait for it to come back into the block.
+- A job's writes are answered once KoraCLI has shown them, as a console
+  answers once it has drawn. KoraCLI keeps up to 64 KB that it has not shown
+  yet; past that the job waits, as on a console that is not keeping up.
+- `job.output` keeps what it wrote, the last 64 KB.
+
+Only output goes this way: a job that reads the keyboard still reads it
+directly (`fg`, which will pass keys to a job, is step 7c). A program
+started from a script run with `micropython` (not KoraCLI) writes to the
+screen directly, unless the script calls `kora.serve_jobs()`.
+
+#### Job objects
+
+*Works (step 7a).* `job = !cmd &` keeps the job, a `kora.Job`, and so does
+`kora.run(..., background=True)` in code:
+
+| | |
+|---|---|
+| `job.pid`, `job.command` | Its number and its command line |
+| `job.running` | `True` until it ends |
+| `job.status` | Its exit status once it has ended, `None` until then |
+| `job.wait()` | Waits for its end and gives its status; Ctrl+C stops waiting, and the job goes on |
+| `job.kill()` | Ends it: `True`, or `False` if it had ended already |
+| `job.output` | What it wrote, stdout and stderr in order (the last 64 KB; step 7b) |
+| `kora.jobs()` | The jobs still running, the first started first |
+
+Shown at the prompt, a job reads `[12] running  render scene.k`, then `[12]
+done, exit 0  render scene.k`. A job you waited for or killed is not reported
+at the prompt again: you have its status. `!cmd &` alone keeps nothing and
+gives nothing back (`[12] started` says it went).
+
+**Differences:** in BASIC mode `!cmd &` runs it in the background too;
+BASIC has no job objects, but `%j = !cmd &` keeps one in Python, and `!jobs`
+and `!kill 12` work. In OS mode `jobs` lists the jobs and `kill <pid>` ends
+one.
 
 **Today:** Ctrl+C while a program runs in front is passed on to it, which
 ends it unless it handles breaks; ESC is the program's own key. Keys typed
@@ -238,7 +288,7 @@ while a program runs, and not read by it, reach the prompt afterwards.
 |---|---|
 | `!cmd a b` | `kora.run("cmd", "a", "b")`, which returns the exit status |
 | `out = !cmd a b` | `out = kora.capture("cmd", "a", "b")` |
-| `!cmd &` and `!cmd @2` | `background=True`, `core=2` |
+| `!cmd &` and `!cmd @2` | `background=True` (which gives a job), `core=2` |
 | `< in.txt`, `> out.txt`, `>> out.txt` | `stdin="in.txt"`, `stdout="out.txt"`, `append=True` |
 
 ### Wrappers: new commands in Python
@@ -272,8 +322,9 @@ Python mode: F2 once for OS mode, F2 again to go back.
 A plain command shell with the `$` prompt: every line is an OS command, found
 and run as with `!` above, with the same `&`, `@N` and redirection.
 
-- `cd`, `pwd`, `volumes`, `sync`, `assign`, `kill`, `help` and `exit` are
-  built in.
+- `cd`, `pwd`, `volumes`, `sync`, `assign`, `jobs`, `kill`, `help` and
+  `exit` are built in. `help` lists the commands; `help word` is help on a word, as in
+  the other modes (see [Help](#help)).
 - A volume or assign name on its own (`dh0:`) changes directory.
 
 **Differences:** no prefixes, no line numbers and no `{expr}`. OS mode is not
@@ -324,7 +375,7 @@ variable); in KoraCLI the whole name counts.
 | `SAVE "name"`, `LOAD "name"` | Saves and loads `.BAS` files (see [Files](#files)) | Works |
 | `RENUM [start[,step]]` | Renumbers the program, 10 and 10 by default | Works |
 | `AUTO [start[,step]]` | Numbers lines for you as you type, 10 and 10 by default | Works |
-| `HELP [keyword]` | Help on a keyword | Phase 6 |
+| `HELP [word]` | Help on a keyword or a Python name; alone, the overview (see [Help](#help)) | Works |
 
 Any other statement typed without a line number runs at once:
 `PRINT 2+2`. A `GOTO` typed that way runs the program from that line,
@@ -924,7 +975,7 @@ pin positions): an LED on GPIO 17 (header pin 11) blinks with
 
 | Key | Where | What it does |
 |---|---|---|
-| F1 | All modes | Help |
+| F1 | All modes | Help on the word at the cursor, or the overview |
 | F2 | Python and BASIC modes | OS mode |
 | F2 | OS mode | Back to the language mode you came from |
 | F3 | All modes | Python mode |
@@ -1590,7 +1641,8 @@ def hi(*args):
 effect after the command that changes them, at the prompt too. A bad value
 is reported (`koracli: config.mode: not 'PY', 'BAS' or 'OS', so 'PY'`) and
 its default used. `config.save()` writes the settings that are not at their
-default to `s:config.py`; a key that calls a function is left out (a
+default to `s:config.py` and syncs the volumes (as `sync` does), so they
+are on the disk at once; a key that calls a function is left out (a
 function has no text: set it in the startup file). The SD card is read-only
 in a normal build, so there `config.save()` raises `OSError`: edit the files
 on your computer, or assign `s:` to a writable volume. `config.reset()` puts
@@ -1602,13 +1654,42 @@ are not KoraCLI do not read them.
 
 ## Help
 
-*Planned (phase 6).*
+*Works (step 6d);* the panel beside the text, for F1, comes in phase 8.
 
 | Where | How |
 |---|---|
-| Python | `help(plot)` or `plot?` |
-| BASIC | `HELP PLOT` |
-| Later | F1 on a word opens help on it beside the text |
+| Python | `help(plot)`, `help("PSET")`, `plot?` (or `?plot`); `help()` the overview |
+| BASIC | `HELP PLOT`, `HELP LEFT$`; `HELP` alone the overview (in Python mode, `%HELP PLOT`) |
+| OS mode | `help plot`; `help` alone lists the commands |
+| Any mode | F1 on a word: help on it, or the overview; what you typed comes back after it |
+| Later | F1 opens help on the word beside the text (phase 8) |
 
-Help for a BASIC keyword and for the Python function behind it is the same
-text.
+Help on a BASIC keyword and on the Python function behind it is the same
+entry, which says how each language writes it. `HELP PSET`, `HELP PLOT`
+and `help(plot)` all show:
+
+```
+Python   plot(x, y[, c])
+Classic  PSET (x, y)[, c]   PRESET (x, y)[, c]   PSET STEP(dx, dy)
+BBC      PLOT k, x, y   PLOT x, y (a point)   POINT x, y
+
+A point, in the drawing colour or c; PRESET in the background colour.
+...
+```
+
+- **Words:** every keyword of both BASICs (statements, functions and
+  operators), and every Python name KoraCLI gives at its prompt (`plot`,
+  `peek`, `sound`, `pin`, `config`, `kora.run`, `kora.row`...), found in
+  any case. `HELP TOPICS` lists them; the topics `graphics`, `sound`,
+  `machine`, `editor` and `settings` say where to start.
+- **`help(obj)`** finds the entry by the name the object has at the prompt
+  (`help(plot)`, `help(kora.row)`, `help(canvas.circle)`); `help("word")`
+  takes the word itself, a BASIC keyword too.
+- **The source** is one text file, `sys:koracli/help.txt`: an entry is a
+  line `@ word word ...` (the words it is found by) and its text, to the
+  next entry. Entries of your own go in `s:help.txt`, read first: the same
+  form, for your words or to replace one of KoraCLI's.
+
+**Differences:** Python's own `help()` lists a module's names; KoraCLI's
+shows its entry, and for a name without one says so. Each mode shows the
+same entry, with all three languages: the mode only decides how you ask.

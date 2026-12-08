@@ -8,38 +8,14 @@
 
 import os
 
+import helptext
 import kora
 
-HELP = """KoraCLI OS mode (F2 back, F3 Python, F4 BASIC):
-  help            show this text
-  exit            leave KoraCLI (Ctrl+D too)
-  cd [path]       change directory, or print cwd
-  pwd             print current directory
-  volumes         list devices and volume labels
-  name:           change to a device, volume or assign
-  assign          list assigns
-  assign name target  assign an existing directory
-  assign name     remove an assign (sys: is fixed)
-  ls [path]       list a directory (default current)
-  cat <path>...   print file contents
-  cp/rm/mkdir/rmdir/mv  manage files (cp and mv preserve existing targets)
-  sync            flush writable volumes
-  quote paths containing spaces
-  <program> [args...]  run a program from c:
-  <program> [args...] &  run it in the background
-  <program> [args...] @N  run it on core N (with & too: ... @N &)
-  <program> [args...] < in > out  read stdin from a file, write stdout
-                  to one (>> appends); the console otherwise
-  ps              list tasks and the core each runs on
-  kill <pid>      end a program (a background job)
-  Ctrl+C ends the program in front
-programs in /bin: hello, echo, gfxdemo, termdemo, condemo, jobdemo, pindemo,
-  ls, cat
-  (try 'ls /bin')"""
+# OS mode's help is help.txt's "os" entry (helptext.py), help WORD a word's.
 
 
 def help(*args):
-    print(HELP)
+    helptext.show(args[0] if args else "os")
 
 
 def exit(*args):
@@ -95,6 +71,14 @@ def kill(*args):
         print("kill: no such program: %s" % args[0])
 
 
+def jobs(*args):
+    if args:
+        print("usage: jobs")
+        return
+    for job in kora.jobs():
+        print(job)
+
+
 def sync(*args):
     if args:
         print("usage: sync")
@@ -106,5 +90,5 @@ def sync(*args):
 
 
 def register():
-    for fn in (help, exit, cd, pwd, volumes, assign, kill, sync):
+    for fn in (help, exit, cd, pwd, volumes, assign, jobs, kill, sync):
         kora.cmd.register(fn)

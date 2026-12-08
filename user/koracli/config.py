@@ -19,9 +19,11 @@
 #
 # dialect and mode are where KoraCLI starts; the rest takes effect after
 # the command that changes it too. Bad values are reported and their
-# defaults used. Nothing here calls the kernel: the shell (shell.py)
-# applies what this module holds, and the unix port tests it
-# (tests/micropython/koracli_config.py).
+# defaults used. Nothing here calls the kernel but config.save()'s sync:
+# the shell (shell.py) applies what this module holds, and the unix port
+# tests it (tests/micropython/koracli_config.py).
+
+import os
 
 S_CONFIG = "s:config.py"
 S_STARTUP = "s:startup.py"
@@ -196,14 +198,21 @@ def saved():
 
 
 def save(path=S_CONFIG):
-    """Write the settings to `path` (s:config.py), read at every start. The
-    volume has to be writable: an SD card is not, in a normal build."""
+    """Write the settings to `path` (s:config.py), read at every start, and
+    sync the volumes, so they are on the disk before anything else happens.
+    The volume has to be writable: an SD card is not, in a normal build."""
     text, skipped = saved()
     try:
         with open(path, "w") as f:
             f.write(text)
     except OSError:
         raise OSError("config.save: cannot write %s (a read-only volume?)" % path)
+    sync = getattr(os, "sync", None)  # KoraOS's: the unix port may have none
+    if sync is not None:
+        try:
+            sync()
+        except OSError:
+            raise OSError("config.save: %s written, but the volume did not sync" % path)
     for name in skipped:
         print("config.save: %s calls a function, which is not saved: set it in %s"
               % (name, S_STARTUP))

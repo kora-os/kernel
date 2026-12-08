@@ -100,8 +100,8 @@ From the spec's §17, with the PRs of phases 0 and 1:
 | 3 | BBC BASIC | 3a to 3e (done) |
 | 4 | Machine access: PEEK/POKE, indirection, `SYS`, GPIO | 4a to 4e (done) |
 | 5 | The display's resolution; graphics and sound on a canvas screen | 5a to 5j (done) |
-| 6 | Startup file and configuration, full-screen editor, help | 6a to 6d |
-| 7 | Job objects, `jobs`, `fg`, background output above the prompt | later |
+| 6 | Startup file and configuration, full-screen editor, help | 6a to 6d (done) |
+| 7 | Job objects, `jobs`, `fg`, background output above the prompt | 7a to 7c |
 | 8 | BASIC transpiler, F1 help panel, extras | later |
 
 ## Steps (one PR each)
@@ -800,7 +800,7 @@ set.
   `kora_screen.py` (unix port: `screen_line` over a stand-in grid); the
   smoke step `koracli screen` (a printed line wider than the grid read
   back as one, an OS command's output read back).
-- [ ] **6c. The full-screen editor,** as on a C64. (#154)
+- [x] **6c. The full-screen editor,** as on a C64. (#154)
   Built: `config.editor = "full"` in `editor.py`, over `kora.screen_line`
   and `kora.cursor`: Up and Down past the block's lines go onto the rest of
   the screen, where the arrows move anywhere and typing, Backspace, Delete,
@@ -823,13 +823,84 @@ set.
   function key, Ctrl+C), `koracli_config.py` (`"full"` saved); the smoke
   step `koracli full-screen editor` (a line above changed and entered again,
   read back in place; a listed program line changed in place and run).
-- [ ] **6d. Help from one source:** `HELP PLOT`, `help(plot)` and `plot?`,
-  and F1 on the word at the cursor; the side panel stays in phase 8.
+- [x] **6d. Help from one source.** (#155)
+  Built: `sys:koracli/help.txt`, entries of `@ word word ...` and their
+  text, each saying how Python, Classic BASIC and BBC BASIC write it;
+  `helptext.py` finds them (any case, `a.b` by `b`, the user's
+  `s:help.txt` first) for `help(obj)` (`helptext.Helper` in KoraCLI's
+  namespace: the names the object has there), `plot?` and `?plot` in
+  Python, `HELP [word]` in both dialects (`basic.Runtime.do_help`, the
+  shell's `helptext.show` as its `help`), `help [word]` in OS mode, and F1
+  on the word at the cursor (`Editor.word()`, in the block or on the
+  screen; the line typed comes back). The overview and OS mode's help
+  moved there from `shell.py` and `commands.py`; `HELP TOPICS` lists the
+  words.
+  Not in 6d: the side panel (phase 8); examples to run from an entry.
+  Tests: `koracli_help.py` (unix port: every keyword of both dialects and
+  every Python name at the prompt has an entry; the lookups, the overview,
+  the topics, a user's file first, `?`, the word at a position, `help(obj)`
+  by its names, `HELP` in both dialects, the editor's word); the smoke step
+  `koracli help` (`help(plot)`, `circle?`, `%HELP GCOL`, F1 on a word with
+  the line typed back, `help pin` in OS mode).
+
+Phase 7, jobs, split on 2026-12-07. All three steps are user space
+(KoraCLI and `_kora`), with no kernel change.
+
+- [x] **7a. Job objects.** (#157)
+  Built: `kora.Job` (`user/python/kora.py`): `kora.run(...,
+  background=True)`, `kora.capture(..., background=True)` and `job = !cmd &`
+  give one, with `.pid`, `.command`, `.running`, `.status`, `wait()` and
+  `kill()`; a job table, filled by `_kora.reap()`, behind `kora.jobs()` (the
+  jobs still running) and `kora.reap()` (the ended ones, each once: the
+  prompt's `[12] done, exit 0`), which leaves out a job waited for or
+  killed. `_kora.wait(pid)` sleeps on an end watch (`sig_on_end`), a break
+  meanwhile `KeyboardInterrupt`. OS mode's `jobs`; `help(job)` finds an
+  object's entry by its type.
+  Not in 7a: background output above the prompt and `job.output` (7b);
+  `fg` (7c); job numbers of their own (jobs go by pid).
+  Tests: `kora_jobs.py` (unix port, over a stand-in `_kora`: Jobs from
+  `run`, `capture` and `!cmd &`, `jobs()`, `reap()` once, `wait()` and
+  Ctrl+C, `kill()`, a pid without a Job, the prompt's report, OS mode's
+  `jobs`, `help(job)`), `koracli_help.py` (the new words); the smoke step
+  `koracli jobs` (`sys:tests/jobprobe.py`: a wait woken by a job's end and
+  one stopped by Ctrl+C, a kill; at the prompt `j = !conprobe hang &`, OS
+  mode's `jobs`, `j.kill()` not reported).
+- [ ] **7b. Background output above the prompt.** (#158)
+  Built: with `kora.serve_jobs(True)` (the shell turns it on) a job started
+  in the background gets a port of `_kora`'s as its stdout and stderr (a
+  slot each, 16, one signal for all); `_kora` holds what comes (64 KB in
+  all, past that the writes wait) and answers a write once it has been
+  shown (`jobs_shown()`), at the next wait, or from the VM hook after
+  50 ms. It is served in the VM hook, sleeps, the waits for keys and input
+  (`hal.c`), a program run in front and `wait()` (which returns to Python
+  when what is held is full, so a job writing on and on still ends).
+  `kora.key(True, True)` returns None when jobs wrote. In `kora.py`
+  `job.output` (the last 64 KB) and `kora.new_output()` (whole lines, a
+  job's last at its end); the shell prints them above the line being typed
+  (`Editor.aside()`: the block erased, the lines, the block drawn again),
+  at a new prompt before the `done` lines, and in the full-screen editor
+  once the cursor is back in the block.
+  Not in 7b: `fg` and the stdin proxy (7c); console requests other than
+  writes from a background job (refused, as when captured).
+  Tests: `kora_jobs.py` (unix port: `.output`, whole lines, a last line at
+  the end, the 64 KB kept, a wait whose output fills what `_kora` holds,
+  lines not shown trimmed, the prompt's order, `show_output` aside and
+  held while out on the screen, the writes answered once shown),
+  `koracli_fullscreen.py` (`aside` over the stand-in terminal: the cursor
+  kept, a block of two lines, scrolling, nothing while out on the screen);
+  `jobprobe.py` (a sleeper's output and last line, a flood of 100 KB past
+  what is held) and the smoke step `koracli jobs` (ticks above a line
+  being typed, which then runs whole; `j.output`). `forbidprobe hold`
+  reports on the serial line now: a background job's line is drawn by
+  KoraCLI after its write is answered, and KoraCLI drawing meanwhile would
+  wait for the lock the forbidden task keeps. The smoke test's line starts
+  (`LINE`) allow the prompt's redraw.
+- [ ] **7c. `fg`.** A job brought to the front: waited for, its output
+  straight to the screen, Ctrl+C passed on to it; its stdin proxied by
+  KoraCLI, so a read in the background waits (with a note) until `fg`.
 
 Later phases, in a line each, to be split into PRs when they come up:
 
-- **7. Jobs.** Job objects, `jobs` and `fg`; the interpreter serves
-  background output and prints it above the prompt.
 - **8. Performance and extras.** The BASIC transpiler, the F1 help panel,
   paren-less calls, rich wrapper objects, pipes in OS mode.
 

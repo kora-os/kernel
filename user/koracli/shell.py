@@ -18,6 +18,8 @@
 # full-screen style (config.editor = "full"), Enter on a line elsewhere on
 # the screen stores a program line where it stands, or enters the line again
 # at the prompt.
+# Help (helptext.py, help.txt): help(plot) and plot? in Python, HELP PLOT in
+# BASIC, help plot in OS mode, F1 on the word at the cursor.
 
 import sys
 
@@ -30,6 +32,7 @@ import commands
 import config
 import dispatch
 import editor
+import helptext
 import keys
 
 # Classic BASIC's prompt is READY., printed after each command: the line
@@ -42,60 +45,8 @@ CANVAS_NAMES = ("mode", "cls", "colour", "color", "plot", "point", "line", "rect
                 "ellipse", "fill", "text", "set_palette", "palette", "show", "autoshow", "mouse")
 SOUND_NAMES = ("sound", "rest", "quiet")
 
-HELP = """KoraCLI: Python at the prompt.
-  Enter runs a line; a block (def, for, if...) runs at the second blank line,
-  or at once with Ctrl+Enter. PgUp and PgDn bring back earlier blocks.
-  ESC or Ctrl+C stops running code; Ctrl+C stops a program.
-  Ctrl+D on an empty prompt ends KoraCLI.
-  !cmd args runs a program, name = !cmd args keeps its output (a str with
-  .status, .lines, .stderr); {expr} puts a Python value in; < > >> redirect;
-  & runs it in the background, @N on core N. kora.run() and kora.capture()
-  do the same in code.
-  F3 switches to Python (PY), F4 to BASIC (BAS); F2 to OS commands (OS)
-  and back to the language you were in. In BASIC mode, F4 switches between
-  Classic BASIC and BBC BASIC (BBC) while no program is in memory; LOAD of
-  a file saved in the other dialect asks to switch. In BBC BASIC, *cmd runs
-  an OS command (*CAT lists files, *DIR changes directory).
-  A line starting with a number is a BASIC program line, in every mode but
-  OS; RUN runs the program, LIST lists it, NEW clears it, ESC stops it and
-  CONT goes on. % runs a line of the other language: %RUN in Python mode,
-  %print(x) in BASIC mode. Python and BASIC share variables: msg$ is
-  Python's msg, and SYS "name", args calls a Python function.
-  SAVE "name" and LOAD "name" keep programs in name.BAS; RENUM renumbers,
-  AUTO types the line numbers (Enter on a number alone or Ctrl+C ends it).
-  F5 runs the program, F8 lists it; F6 and F7 type SAVE " and LOAD ".
-  peek(a) and poke(a, v) read and write memory (peek16 to peek64 and
-  poke16 to poke64 too), call(a, ...) runs machine code; kora.machine is
-  the board and its memory map. Classic BASIC has PEEK(a), POKE a, v,
-  WAIT a, mask, USR(a, ...) and SYS a, ...; BBC BASIC ?a, !a, |a, $a,
-  DIM P% n, CALL a and USR a (type a space before a line starting with !).
-  pin(n) reads a GPIO pin, pin(n, 1) drives it, pin(n, OUT) and
-  pin(n, IN, UP) set it up; in BASIC, PIN(n), PIN n = 1, PIN n OUT and
-  PIN n IN UP.
-  Graphics: mode() opens a 320x200 canvas (mode(w, h) another size),
-  colour(c), plot(x, y), line(x1, y1, x2, y2), rect(x, y, w, h),
-  circle(x, y, r), ellipse(x, y, rx, ry) (fill=True fills them), fill(x, y)
-  floods, text(s, x, y), point(x, y) reads, cls() clears, set_palette(i,
-  r, g, b) and palette(i) change and read the 256 colours (VGA's at first).
-  Classic BASIC has GW-BASIC's SCREEN 13, PSET (x, y), LINE (x1, y1)-
-  (x2, y2), CIRCLE (x, y), r, PAINT (x, y), DRAW "...", COLOR, PALETTE and
-  POINT(x, y). BBC BASIC has BASIC V's MODE 1, GCOL c, MOVE x, y,
-  DRAW x, y, PLOT k, x, y, CIRCLE x, y, r, RECTANGLE, ELLIPSE, FILL,
-  ORIGIN, CLG, COLOUR, VDU and POINT(x, y), in units from the bottom left
-  (1280 across). The canvas stays in front after a command until a key;
-  Meta+M switches.
-  Sound: sound(440) plays a note (sound(hz, seconds, volume=0..15,
-  voice=0..3, wave="noise") the rest), rest(seconds) waits on a voice,
-  quiet() or Ctrl+C silences every voice; notes play on while you type.
-  Classic BASIC has SOUND hz, ticks (18.2 a second) and BEEP; BBC BASIC
-  SOUND channel, -15..0, pitch (53 middle C), twentieths, and ADVAL(-6).
-  config.editor = "full" is the full-screen editor, as on a C64: Up and
-  Down go anywhere on the screen, a line there can be changed, and Enter on
-  it enters it again (a program line is stored where it stands).
-  Settings: config.mode and config.dialect (where KoraCLI starts),
-  config.keys["F9"] = ("Dir", "!ls\n") (F1 to F12), config.ready, config.font,
-  config.display; config.save() keeps them in s:config.py. s:startup.py
-  runs at every start, in this namespace."""
+# The overview F1 shows, and the help on each word, are help.txt's
+# (helptext.py): one source for Python, both BASICs and OS mode.
 
 
 def write(s):
@@ -190,6 +141,7 @@ def basic(state, dialect=None):
         # BASIC's variables are Python's too: the namespace Python runs in.
         b = module.Interpreter(write, readline, getkey, state["width"], state["ns"], command)
         b.oscli = oscli  # BBC BASIC's star commands and OSCLI
+        b.help = helptext.show  # HELP
         state["basics"][dialect] = b
     return b
 
@@ -298,6 +250,12 @@ def run(text, mode, ns, state):
     elif text.strip():
         # Python (a ! line too), its ! lines made calls of kora's (bang.py).
         code = text if kind == dispatch.OS_COMMAND or mode == "PY" else rest
+        word = helptext.query(code) if kind != dispatch.OS_COMMAND else None
+        if word is not None:  # plot?
+            helptext.show(word)
+            if mode == "BAS":
+                ready(state)
+            return
         try:
             code = bang.translate(code)
         except bang.CommandError as e:
@@ -308,10 +266,33 @@ def run(text, mode, ns, state):
             ready(state)
 
 
+# Background jobs' output (step 7b): it comes to KoraCLI (kora.serve_jobs),
+# which shows it above the line being typed as it comes, whole lines at a
+# time. While a command runs it waits for the next prompt; while the cursor
+# is out on the screen (the full-screen editor), for its return to the block.
+held = []
+
+
 def report_jobs():
-    """Background jobs that ended, as the shell before reported them."""
-    for pid, code in kora.reap():
-        print("[%d] done, exit %d" % (pid, code))
+    """At a new prompt: the background jobs' output not shown yet, then the
+    jobs that ended, as the shell before reported them (one waited for or
+    killed is not: kora.reap() leaves it out)."""
+    ended = kora.reap()
+    write("".join(held) + kora.new_output())
+    kora.output_shown()
+    held.clear()
+    for job in ended:
+        print("[%d] done, exit %d" % (job.pid, job.status))
+
+
+def show_output(ed):
+    """The jobs' output that came while keys were awaited, above the line
+    being typed."""
+    text = "".join(held) + kora.new_output()
+    held.clear()
+    if text and not ed.aside(text):
+        held.append(text)  # for the cursor's return to the block
+    kora.output_shown()
 
 
 def read_action(ed, state):
@@ -323,7 +304,13 @@ def read_action(ed, state):
     text, state["typed"] = state.get("typed", ""), ""
     prompts(ed, state, text=text or auto or "")
     while True:
-        action = ed.feed(*kora.key())
+        key = kora.key(True, True)
+        if key is None:
+            show_output(ed)  # background jobs wrote
+            continue
+        action = ed.feed(*key)
+        if held and not ed.on_screen:
+            show_output(ed)  # back in the block
         if action is None:
             continue
         if action[0] == "screen":
@@ -380,8 +367,12 @@ def read_action(ed, state):
             else:
                 prompts(ed, state, start=False)
             continue
+        # F1: help on the word at the cursor, or the overview; the line
+        # typed comes back after it.
+        word = ed.word()
+        state["typed"] = ed.text()
         ed.cancel(mark=False)
-        print(HELP)
+        helptext.show(word if word and helptext.find(word) is not None else None)
         return ("help",)
 
 
@@ -533,8 +524,10 @@ def main():
     for name in SOUND_NAMES:
         ns[name] = getattr(synth, name)
     ns["config"] = config  # the settings (step 6a)
+    ns["help"] = helptext.Helper(ns)  # help(plot) (step 6d)
     ed = editor.Editor(write, width, screen=kora, rows=size[1] if size else 25)
     commands.register()
+    kora.serve_jobs(True)  # background output above the prompt (step 7b)
     try:
         version = " " + ".".join(str(n) for n in sys.implementation.version[:3])
     except AttributeError:

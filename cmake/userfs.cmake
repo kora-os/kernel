@@ -153,8 +153,9 @@ function(koraos_add_userfs SOURCE_ROOT IMAGE_PATH)
     string(JOIN "\n" _tests ${TEST_FILES})
     file(GENERATE OUTPUT "${TEST_MANIFEST}" CONTENT "${_tests}\n")
 
-    # KoraCLI's Python side (sys:koracli), which the koracli program runs.
-    file(GLOB KORACLI_FILES CONFIGURE_DEPENDS "${USER_DIR}/koracli/*.py")
+    # KoraCLI's Python side (sys:koracli), which the koracli program runs,
+    # and its help (help.txt).
+    file(GLOB KORACLI_FILES CONFIGURE_DEPENDS "${USER_DIR}/koracli/*.py" "${USER_DIR}/koracli/*.txt")
     list(SORT KORACLI_FILES)
     set(KORACLI_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/userfs-koracli.txt")
     string(JOIN "\n" _koracli ${KORACLI_FILES})
