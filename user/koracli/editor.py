@@ -242,6 +242,19 @@ class Editor:
         self.shown_row = row
         self.write("".join(out))
 
+    def aside(self, text):
+        """`text` (whole lines) printed where the block is, and the block
+        drawn again under it: a background job's output (step 7b). False,
+        printing nothing, while the cursor is out on the screen (the full
+        style), where rows moving up under it would be in the way."""
+        if self.on_screen:
+            return False
+        up = "\x1b[%dA" % self.shown_row if self.shown_row > 0 else ""
+        self.write(up + "\r\x1b[J" + text)
+        self.shown_row = 0
+        self.redraw()
+        return True
+
     def _end_row(self):
         """The block's last screen row, from its first."""
         last = len(self.lines) - 1

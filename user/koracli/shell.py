@@ -266,11 +266,33 @@ def run(text, mode, ns, state):
             ready(state)
 
 
+# Background jobs' output (step 7b): it comes to KoraCLI (kora.serve_jobs),
+# which shows it above the line being typed as it comes, whole lines at a
+# time. While a command runs it waits for the next prompt; while the cursor
+# is out on the screen (the full-screen editor), for its return to the block.
+held = []
+
+
 def report_jobs():
-    """Background jobs that ended, as the shell before reported them (one
-    waited for or killed is not: kora.reap() leaves it out)."""
-    for job in kora.reap():
+    """At a new prompt: the background jobs' output not shown yet, then the
+    jobs that ended, as the shell before reported them (one waited for or
+    killed is not: kora.reap() leaves it out)."""
+    ended = kora.reap()
+    write("".join(held) + kora.new_output())
+    kora.output_shown()
+    held.clear()
+    for job in ended:
         print("[%d] done, exit %d" % (job.pid, job.status))
+
+
+def show_output(ed):
+    """The jobs' output that came while keys were awaited, above the line
+    being typed."""
+    text = "".join(held) + kora.new_output()
+    held.clear()
+    if text and not ed.aside(text):
+        held.append(text)  # for the cursor's return to the block
+    kora.output_shown()
 
 
 def read_action(ed, state):
@@ -282,7 +304,13 @@ def read_action(ed, state):
     text, state["typed"] = state.get("typed", ""), ""
     prompts(ed, state, text=text or auto or "")
     while True:
-        action = ed.feed(*kora.key())
+        key = kora.key(True, True)
+        if key is None:
+            show_output(ed)  # background jobs wrote
+            continue
+        action = ed.feed(*key)
+        if held and not ed.on_screen:
+            show_output(ed)  # back in the block
         if action is None:
             continue
         if action[0] == "screen":
@@ -499,6 +527,7 @@ def main():
     ns["help"] = helptext.Helper(ns)  # help(plot) (step 6d)
     ed = editor.Editor(write, width, screen=kora, rows=size[1] if size else 25)
     commands.register()
+    kora.serve_jobs(True)  # background output above the prompt (step 7b)
     try:
         version = " " + ".".join(str(n) for n in sys.implementation.version[:3])
     except AttributeError:

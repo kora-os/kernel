@@ -32,9 +32,14 @@
 # a program in c:; a path (with / or :) is always the program.
 #
 #   Job                       a program in the background (step 7a): .pid,
-#                             .command, .running, .status, wait(), kill()
+#                             .command, .running, .status, wait(), kill(),
+#                             and in KoraCLI .output (step 7b)
 #   jobs()                    the jobs still running
 #   reap()                    the jobs that ended since, each given once
+#   serve_jobs(on)            background jobs' output to us instead of the
+#                             console (KoraCLI turns it on): .output keeps
+#                             it, and new_output() gives it to show
+#                             (output_shown() once printed)
 
 try:
     from _kora import *
@@ -194,8 +199,57 @@ def _execute(name, args, capture, background, core, stdin, stdout, append, repor
 # Background jobs (step 7a). A program started with background=True is a
 # Job, kept in _jobs until its end has been given out: by reap(), which the
 # shell reports at the prompt, or to whoever waited for it or killed it.
+#
+# With serve_jobs(True) (step 7b) their stdout and stderr come to _kora,
+# which holds them for _take_output(): each job keeps its own (.output, the
+# last OUTPUT_KEPT characters), and its whole lines wait in _unshown until
+# new_output() takes them (KoraCLI prints them above the prompt).
+
+OUTPUT_KEPT = 65536  # of a job's .output
+UNSHOWN_KEPT = 262144  # of the lines not shown yet
 
 _jobs = []
+_unshown = []
+
+
+def serve_jobs(on=True):
+    """Background jobs started from now on write to us (on) instead of the
+    console: KoraCLI's shell turns it on."""
+    if _kora is not None:
+        _kora.serve_jobs(on)
+
+
+def _take_output():
+    """What the jobs wrote, from _kora, into their Jobs and _unshown."""
+    if _kora is None:
+        return
+    for pid, text in _kora.job_output():
+        job = _find(pid)
+        if job is None:
+            job = Job(pid, "")
+        job._add(text)
+    if sum(len(t) for t in _unshown) > UNSHOWN_KEPT:
+        # Not shown for long (a wait on a job writing on and on): the last
+        # whole lines kept.
+        text = "".join(_unshown)[-UNSHOWN_KEPT:]
+        _unshown[:] = ["[...]\n", text[text.find("\n") + 1:]]
+
+
+def output_shown():
+    """What new_output() gave has been printed: the jobs whose writes it came
+    in go on (they wait, as on a console, until it is shown)."""
+    if _kora is not None:
+        _kora.jobs_shown()
+
+
+def new_output():
+    """The background jobs' output not shown yet, whole lines (a job's last
+    line once it has ended), as one str: "" for none. Print it, then call
+    output_shown()."""
+    _take_output()
+    text = "".join(_unshown)
+    _unshown.clear()
+    return text
 
 
 def _command(name, args):
@@ -205,10 +259,13 @@ def _command(name, args):
 
 def _collect():
     """The background programs that ended, from _kora.reap(), marked so in
-    their Jobs (one started otherwise, by _kora itself, gets a Job here)."""
+    their Jobs (one started otherwise, by _kora itself, gets a Job here),
+    with what they wrote."""
     if _kora is None:
         return
-    for pid, code in _kora.reap():
+    ended = _kora.reap()
+    _take_output()  # what they wrote last: reap() served it
+    for pid, code in ended:
         job = _find(pid)
         if job is None:
             job = Job(pid, "")
@@ -227,18 +284,32 @@ class Job:
     and `job = !cmd &` give it: .pid, .command (its words), .running, .status
     (its exit status once it has ended, None until then), wait() for its end
     and kill() to end it. Its end is reported at the prompt ("[12] done, exit
-    0") unless it was waited for or killed."""
+    0") unless it was waited for or killed. In KoraCLI .output is what it
+    wrote (stdout and stderr, the last OUTPUT_KEPT characters)."""
 
     def __init__(self, pid, command):
         self.pid = pid
         self.command = command
+        self.output = ""
+        self._line = ""  # its last line, not ended yet
         self._status = None
         self._ended = False
         _jobs.append(self)
 
+    def _add(self, text):
+        self.output = (self.output + text)[-OUTPUT_KEPT:]
+        lines = self._line + text
+        cut = lines.rfind("\n") + 1
+        if cut:
+            _unshown.append(lines[:cut])
+        self._line = lines[cut:]
+
     def _end(self, code):
         self._status = code
         self._ended = True
+        if self._line:
+            _unshown.append(self._line + "\n")
+            self._line = ""
 
     def _forget(self):
         if self in _jobs:
@@ -259,8 +330,11 @@ class Job:
     def wait(self):
         """Waits for the job to end (Ctrl+C stops waiting, the job goes on):
         its exit status."""
-        if not self._ended:
-            code = _kora.wait(self.pid)
+        while not self._ended:
+            ended, code = _kora.wait(self.pid)
+            _take_output()  # what it wrote: wait() served it
+            if not ended:
+                continue  # the output held was full: taken, so on
             if code is None:
                 _collect()  # reaped meanwhile
                 if not self._ended:

@@ -68,7 +68,10 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   `kora.capture` and `kora.cmd` are Python; `!` lines are translated by
   `user/koracli/bang.py`. Background jobs are `kora.Job`s (a job table in
   `kora.py` over `_kora`'s `execute`, `reap`, `wait` and `kill`; tested by
-  `tests/micropython/kora_jobs.py` and `tests/user/jobprobe.py`). The editor is pure Python over key
+  `tests/micropython/kora_jobs.py` and `tests/user/jobprobe.py`). In
+  KoraCLI their stdout and stderr come to `_kora` (`serve_jobs`, a port a
+  job, served in `hal.c`'s waits and VM hook, a write answered once shown)
+  and the shell prints them above the line being typed (`Editor.aside`). The editor is pure Python over key
   events and tested on the unix port (`tests/micropython/koracli_editor.py`); its full-screen
   style (`config.editor = "full"`) reads the screen back through
   `kora.screen_line` and is tested over a stand-in terminal

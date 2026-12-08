@@ -5,8 +5,10 @@
 # give Jobs, over a stand-in for _kora's execute, reap, wait and kill (a
 # table of programs, ended by the test). kora.jobs(), kora.reap() and what
 # the shell reports at the prompt; job.wait() and job.kill(), whose jobs are
-# not reported; OS mode's jobs. _kora.wait itself is tested on KoraOS by the
-# smoke step `koracli jobs`.
+# not reported; OS mode's jobs. Their output (step 7b): .output, whole lines
+# for the shell (a last line at the end), the shell's report at a prompt and
+# its lines above the line being typed. _kora.wait and the ports are tested
+# on KoraOS by the smoke step `koracli jobs`.
 
 import kora
 
@@ -23,13 +25,31 @@ def check(ok, what):
 class Kora:
     """_kora's programs: execute starts one (pid from 10), end() ends it,
     reap gives the ended ones not yet reaped, wait one's end (a KeyboardInterrupt
-    if it never ends), kill ends one with -1."""
+    if it never ends), kill ends one with -1; write() is a job writing, held
+    until job_output() takes it."""
 
     def __init__(self):
         self.next = 10
         self.running = {}  # pid -> argv
         self.ended = {}  # pid -> status, not reaped yet
         self.started = []
+        self.serving = False
+        self.held = []  # (pid, text)
+        self.full = []  # texts wait() returns early with
+        self.shown = 0  # jobs_shown() calls
+
+    def serve_jobs(self, on):
+        self.serving = on
+
+    def write(self, pid, text):
+        self.held.append((pid, text))
+
+    def job_output(self):
+        got, self.held = self.held, []
+        return got
+
+    def jobs_shown(self):
+        self.shown += 1
 
     def execute(self, argv, stdin=None, stdout=None, append=False, core=-1,
                 background=False, capture=False, report=False):
@@ -55,9 +75,12 @@ class Kora:
         return got
 
     def wait(self, pid):
+        if self.full:  # the output held is full: once, with it written
+            self.write(pid, self.full.pop(0))
+            return False, None
         if pid in self.running:
             raise KeyboardInterrupt  # it would wait for ever: Ctrl+C
-        return self.ended.pop(pid, None)
+        return True, self.ended.pop(pid, None)
 
     def kill(self, pid):
         if pid not in self.running:
@@ -149,6 +172,81 @@ for job in kora.jobs():
 print("== the prompt's report")
 shell.report_jobs()
 shell.report_jobs()
+
+# Their output (step 7b): .output keeps it; whole lines wait for the shell,
+# a job's last line too once it ends.
+kora.serve_jobs(True)
+check(k.serving, "serve_jobs")
+e = kora.run("chatty", background=True)
+f = kora.run("other", background=True)
+k.write(e.pid, "one\ntw")
+k.write(f.pid, "f1\n")
+check(kora.new_output() == "one\nf1\n" and e.output == "one\ntw", "whole lines: %r" % e.output)
+check(kora.new_output() == "", "taken")
+k.write(e.pid, "o\nthree")
+check(kora.new_output() == "two\n", "a line ended later")
+k.write(e.pid, "!")
+k.end(e.pid, 0)
+check(kora.jobs() == [f] and kora.new_output() == "three!\n" and e.output == "one\ntwo\nthree!",
+      "its end: the last line: %r" % e.output)
+k.write(f.pid, "bye")
+k.end(f.pid, 2)
+check(f.wait() == 2 and kora.new_output() == "bye\n" and f.output == "f1\nbye", "waited for")
+old = kora.OUTPUT_KEPT
+kora.OUTPUT_KEPT = 8
+g = kora.run("long", background=True)
+k.write(g.pid, "0123456789\n")
+check(kora.new_output() == "0123456789\n" and g.output == "3456789\n", "the last 8 kept")
+# A wait on a job whose output fills what _kora holds: taken, and the wait
+# goes on; what is not shown for long, its last whole lines kept.
+old_unshown = kora.UNSHOWN_KEPT
+kora.UNSHOWN_KEPT = 10
+k.full = ["0123\n", "4567\n", "89\n"]
+k.end(g.pid, 0)
+check(g.wait() == 0 and g.output == "4567\n89\n", "the wait went on: %r" % g.output)
+check(kora.new_output() == "[...]\n4567\n89\n", "unshown, trimmed")
+kora.OUTPUT_KEPT = old
+kora.UNSHOWN_KEPT = old_unshown
+k.write(77, "stray\n")
+check(kora.new_output() == "stray\n", "from a pid without a Job")
+kora.reap()
+
+# The shell: at a prompt the output first, then the ends; while keys are
+# awaited, above the line being typed (aside), held while the editor cannot.
+class Ed:
+    def __init__(self):
+        self.on_screen = False
+        self.shown = []
+
+    def aside(self, text):
+        if self.on_screen:
+            return False
+        self.shown.append(text)
+        return True
+
+
+print("== the prompt: output, then the ends")
+k.shown = 0
+h = kora.run("late", background=True)
+k.write(h.pid, "last words")
+k.end(h.pid, 0)
+shell.report_jobs()
+ed = Ed()
+i = kora.run("typing", background=True)
+k.write(i.pid, "a\nb")
+shell.show_output(ed)
+check(ed.shown == ["a\n"] and not shell.held, "aside: %r" % ed.shown)
+check(k.shown == 2, "the writes answered once shown, at the prompt and aside: %d" % k.shown)
+ed.on_screen = True
+k.write(i.pid, "\nc\n")
+shell.show_output(ed)
+check(ed.shown == ["a\n"] and shell.held == ["b\nc\n"], "held: %r" % shell.held)
+ed.on_screen = False
+shell.show_output(ed)
+check(ed.shown == ["a\n", "b\nc\n"] and not shell.held, "shown back in the block")
+shell.show_output(ed)
+check(len(ed.shown) == 2, "nothing new, nothing shown")
+i.kill()
 
 # help on a job: its type's entry.
 import helptext
