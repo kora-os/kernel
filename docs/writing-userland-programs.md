@@ -125,6 +125,9 @@ A program runs in EL0 with a deliberately small runtime:
   console, whose screen's id `console_size()` answers. If the manager ends, `screen_gone(s)` says so
   (the same signal wakes you): close the screen and stop. `screen_close`, or
   the program's end, closes it. [`user/gfxdemo.c`](../user/gfxdemo.c) is the smallest example.
+  Programs that keep track of held keys can call `screen_watch_focus(s)`.
+  On `SCREEN_EVENT_FOCUS_LOST` from `screen_event()`, release every held key
+  because the matching key-up events may be sent to a different screen.
   For pictures of 8-bit colour indexes, [`user/libscreen/palette.h`](../user/libscreen/palette.h)
   has VGA's palette, `palette_render` (indexes through a palette into the
   screen's pixels) and `palette_flood` (flood fill), with no system calls. A
