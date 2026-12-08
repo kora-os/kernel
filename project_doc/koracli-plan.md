@@ -865,7 +865,7 @@ Phase 7, jobs, split on 2026-12-07. All three steps are user space
   `koracli jobs` (`sys:tests/jobprobe.py`: a wait woken by a job's end and
   one stopped by Ctrl+C, a kill; at the prompt `j = !conprobe hang &`, OS
   mode's `jobs`, `j.kill()` not reported).
-- [ ] **7b. Background output above the prompt.** (#158)
+- [x] **7b. Background output above the prompt.** (#158)
   Built: with `kora.serve_jobs(True)` (the shell turns it on) a job started
   in the background gets a port of `_kora`'s as its stdout and stderr (a
   slot each, 16, one signal for all); `_kora` holds what comes (64 KB in
@@ -895,9 +895,31 @@ Phase 7, jobs, split on 2026-12-07. All three steps are user space
   KoraCLI after its write is answered, and KoraCLI drawing meanwhile would
   wait for the lock the forbidden task keeps. The smoke test's line starts
   (`LINE`) allow the prompt's redraw.
-- [ ] **7c. `fg`.** A job brought to the front: waited for, its output
-  straight to the screen, Ctrl+C passed on to it; its stdin proxied by
-  KoraCLI, so a read in the background waits (with a note) until `fg`.
+- [x] **7c. `fg`.** (#159)
+  Built: a job started with `serve_jobs` on has its stdin on its `_kora`
+  port too. In the background a read, and a mode or ESC-as-break request,
+  waits in its slot, unanswered; `_kora.waiting()` lists those jobs, and
+  `kora.py` notes each once with its output (`[12] waiting for input
+  cmd`; `job.waiting`, and the job's `repr`). `_kora.fg(pid)` serves the
+  job's port itself until it ends: writes printed at once, reads answered
+  from KoraCLI's own stdin without waiting (`kora_input_take` in `hal.c`,
+  over the read KoraCLI keeps with its console), modes, ESC as a break,
+  fonts, bars, sizes and rows done on KoraCLI's console as for a program
+  in front; the console cooked for it and put back after, Ctrl+C passed
+  on as a break, the other jobs' output held. `job.fg()` prints what was
+  not shown yet (the job's unended line too) first, and gives its status
+  (`kora.status`, not reported at the prompt); OS mode's `fg [pid]` (the
+  last waiting, else the last started) reports `[12] exited with N`.
+  Not in 7c: sending a job in front back to the background (no Ctrl+Z);
+  its output in front is not in `job.output`.
+  Tests: `kora_jobs.py` (unix port: `waiting`, the note once, `repr`,
+  `fg()` printing what waited first, its status not reported, OS mode's
+  `fg` choosing, by pid, its mistakes); the smoke step `koracli jobs`
+  (`jobprobe.py ask` in the background: the note, `j.fg()` with its
+  question and the line typed; OS mode's `fg` on `conprobe hang` ended by
+  Ctrl+C).
+
+Phase 7 is done.
 
 Later phases, in a line each, to be split into PRs when they come up:
 

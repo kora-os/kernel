@@ -71,7 +71,10 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   `tests/micropython/kora_jobs.py` and `tests/user/jobprobe.py`). In
   KoraCLI their stdout and stderr come to `_kora` (`serve_jobs`, a port a
   job, served in `hal.c`'s waits and VM hook, a write answered once shown)
-  and the shell prints them above the line being typed (`Editor.aside`). The editor is pure Python over key
+  and the shell prints them above the line being typed (`Editor.aside`);
+  so does their stdin: a read waits in the job's slot until `_kora.fg`
+  serves the job in front (`job.fg()`, OS mode's `fg`), its reads from
+  KoraCLI's own (`kora_input_take` in `hal.c`). The editor is pure Python over key
   events and tested on the unix port (`tests/micropython/koracli_editor.py`); its full-screen
   style (`config.editor = "full"`) reads the screen back through
   `kora.screen_line` and is tested over a stand-in terminal

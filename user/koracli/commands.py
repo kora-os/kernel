@@ -79,6 +79,25 @@ def jobs(*args):
         print(job)
 
 
+def fg(*args):
+    """The job `pid` in front until it ends (step 7c); with none, the last
+    started that waits for input, else the last started."""
+    if len(args) > 1 or args and (not args[0].isdigit() or int(args[0]) <= 0):
+        print("usage: fg [pid]")
+        return
+    running = kora.jobs()
+    if args:
+        running = [job for job in running if job.pid == int(args[0])]
+    else:
+        running = [job for job in running if job.waiting] or running
+    if not running:
+        print("fg: no such job: %s" % args[0] if args else "fg: no jobs")
+        return
+    job = running[-1]
+    code = job.fg()
+    print("[%d] exited with %s" % (job.pid, code))
+
+
 def sync(*args):
     if args:
         print("usage: sync")
@@ -90,5 +109,5 @@ def sync(*args):
 
 
 def register():
-    for fn in (help, exit, cd, pwd, volumes, assign, jobs, kill, sync):
+    for fn in (help, exit, cd, pwd, volumes, assign, jobs, fg, kill, sync):
         kora.cmd.register(fn)

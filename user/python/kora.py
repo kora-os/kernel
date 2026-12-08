@@ -33,7 +33,8 @@
 #
 #   Job                       a program in the background (step 7a): .pid,
 #                             .command, .running, .status, wait(), kill(),
-#                             and in KoraCLI .output (step 7b)
+#                             and in KoraCLI .output (step 7b), .waiting
+#                             and fg() (step 7c)
 #   jobs()                    the jobs still running
 #   reap()                    the jobs that ended since, each given once
 #   serve_jobs(on)            background jobs' output to us instead of the
@@ -204,6 +205,10 @@ def _execute(name, args, capture, background, core, stdin, stdout, append, repor
 # which holds them for _take_output(): each job keeps its own (.output, the
 # last OUTPUT_KEPT characters), and its whole lines wait in _unshown until
 # new_output() takes them (KoraCLI prints them above the prompt).
+#
+# Their stdin comes to _kora too (step 7c): a job that reads waits until
+# fg() brings it to the front, and new_output() says so once
+# ("[12] waiting for input  cmd").
 
 OUTPUT_KEPT = 65536  # of a job's .output
 UNSHOWN_KEPT = 262144  # of the lines not shown yet
@@ -228,6 +233,11 @@ def _take_output():
         if job is None:
             job = Job(pid, "")
         job._add(text)
+    for pid in _kora.waiting():
+        job = _find(pid)
+        if job is not None and not job._noted:
+            job._noted = True
+            _unshown.append("[%d] waiting for input%s\n" % (pid, job._words()))
     if sum(len(t) for t in _unshown) > UNSHOWN_KEPT:
         # Not shown for long (a wait on a job writing on and on): the last
         # whole lines kept.
@@ -294,7 +304,11 @@ class Job:
         self._line = ""  # its last line, not ended yet
         self._status = None
         self._ended = False
+        self._noted = False  # said that it waits for input
         _jobs.append(self)
+
+    def _words(self):
+        return "  " + self.command if self.command else ""
 
     def _add(self, text):
         self.output = (self.output + text)[-OUTPUT_KEPT:]
@@ -344,6 +358,36 @@ class Job:
         self._forget()
         return self._status
 
+    @property
+    def waiting(self):
+        """True while it waits to read its stdin: fg() lets it."""
+        return self.running and _kora is not None and self.pid in _kora.waiting()
+
+    def fg(self):
+        """Brings the job to the front until it ends: what it writes shown at
+        once, the keys typed its input, Ctrl+C its break. What the jobs wrote
+        before is printed first, this one's last line too (a prompt, say).
+        Its exit status, also in kora.status."""
+        global status
+        _take_output()
+        text = "".join(_unshown) + self._line
+        _unshown.clear()
+        self._line = ""
+        print(text, end="")
+        output_shown()
+        while not self._ended:
+            ended, code = _kora.fg(self.pid)
+            _take_output()
+            if code is None:
+                _collect()
+                if not self._ended:
+                    self._end(None)
+            else:
+                self._end(code)
+        self._forget()
+        status = self._status
+        return self._status
+
     def kill(self):
         """Ends the job: True, or False when it had ended already. Its exit
         status is then in .status."""
@@ -356,12 +400,12 @@ class Job:
 
     def __repr__(self):
         if self.running:
-            state = "running"
+            state = "waiting for input" if self.waiting else "running"
         elif self._status is None:
             state = "ended"
         else:
             state = "done, exit %d" % self._status
-        return "[%d] %s%s" % (self.pid, state, "  " + self.command if self.command else "")
+        return "[%d] %s%s" % (self.pid, state, self._words())
 
 
 def jobs():
