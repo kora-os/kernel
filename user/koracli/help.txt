@@ -125,6 +125,7 @@ KoraCLI OS mode (F2 back, F3 Python, F4 BASIC):
                   to one (>> appends); the console otherwise
   ps              list tasks and the core each runs on
   jobs            list the background jobs still running
+  fg [pid]        a background job in front until it ends
   kill <pid>      end a program (a background job)
   Ctrl+C ends the program in front
 programs in /bin: hello, echo, gfxdemo, termdemo, condemo, jobdemo, pindemo,
@@ -142,12 +143,12 @@ x = !...: a str with .status, .lines and .stderr). background=True
 (a job: help jobs), core=N, stdin="file", stdout="file", append=True; in a ! line, &, @N, <,
 > and >>, and {expr} for a Python value.
 
-@ jobs job kora.jobs kora.Job kora.reap job.wait job.kill job.status job.running job.output &
+@ jobs job kora.jobs kora.Job kora.reap job.wait job.kill job.status job.running job.output job.waiting job.fg fg &
 Python   job = !render scene.k &   job = kora.run("render", "scene.k",
-         background=True)   job.wait()   job.kill()   kora.jobs()
+         background=True)   job.wait()   job.fg()   job.kill()   kora.jobs()
 Classic  !render scene.k &
 BBC      !render scene.k &
-OS mode  render scene.k &   jobs   kill <pid>
+OS mode  render scene.k &   jobs   fg [pid]   kill <pid>
 
 A program in the background: the prompt comes back at once, and its end
 is reported at a prompt later ("[12] done, exit 0"). From Python it is a
@@ -157,7 +158,10 @@ stops waiting, the job goes on), job.kill() (ends it) and job.output (what
 it wrote). One waited for or killed is not reported. kora.jobs() and OS
 mode's jobs list the jobs still running. Its output comes above the line
 you are typing, a whole line at a time; while a command runs, at the next
-prompt.
+prompt. A job that reads its input waits ("[12] waiting for input",
+job.waiting) until job.fg() or OS mode's fg brings it to the front: then
+it has the screen and the keys, Ctrl+C is its break, and the prompt comes
+back when it ends (fg alone: the last job waiting, else the last started).
 
 @ kora.row kora.cursor kora.screen_line kora.size
 Python   kora.row(n)   kora.cursor()   kora.screen_line(n)   kora.size()

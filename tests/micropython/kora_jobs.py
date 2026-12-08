@@ -7,8 +7,9 @@
 # the shell reports at the prompt; job.wait() and job.kill(), whose jobs are
 # not reported; OS mode's jobs. Their output (step 7b): .output, whole lines
 # for the shell (a last line at the end), the shell's report at a prompt and
-# its lines above the line being typed. _kora.wait and the ports are tested
-# on KoraOS by the smoke step `koracli jobs`.
+# its lines above the line being typed. Their input (step 7c): a job that
+# reads waits, noted once; fg() and OS mode's fg. _kora.wait, _kora.fg and
+# the ports are tested on KoraOS by the smoke step `koracli jobs`.
 
 import kora
 
@@ -26,7 +27,8 @@ class Kora:
     """_kora's programs: execute starts one (pid from 10), end() ends it,
     reap gives the ended ones not yet reaped, wait one's end (a KeyboardInterrupt
     if it never ends), kill ends one with -1; write() is a job writing, held
-    until job_output() takes it."""
+    until job_output() takes it; reading holds the pids waiting for input,
+    and fg(pid) ends one with fg_code, printing what it does."""
 
     def __init__(self):
         self.next = 10
@@ -37,6 +39,20 @@ class Kora:
         self.held = []  # (pid, text)
         self.full = []  # texts wait() returns early with
         self.shown = 0  # jobs_shown() calls
+        self.reading = []  # pids whose stdin waits
+        self.fg_code = 0
+
+    def waiting(self):
+        return [pid for pid in self.reading if pid in self.running]
+
+    def fg(self, pid):
+        if pid not in self.running:
+            return True, self.ended.pop(pid, None)
+        print("<%d in front>" % pid)
+        if pid in self.reading:
+            self.reading.remove(pid)
+        del self.running[pid]
+        return True, self.fg_code
 
     def serve_jobs(self, on):
         self.serving = on
@@ -209,6 +225,8 @@ kora.OUTPUT_KEPT = old
 kora.UNSHOWN_KEPT = old_unshown
 k.write(77, "stray\n")
 check(kora.new_output() == "stray\n", "from a pid without a Job")
+k.running[77] = ["stray"]
+k.end(77, 0)
 kora.reap()
 
 # The shell: at a prompt the output first, then the ends; while keys are
@@ -247,6 +265,44 @@ check(ed.shown == ["a\n", "b\nc\n"] and not shell.held, "shown back in the block
 shell.show_output(ed)
 check(len(ed.shown) == 2, "nothing new, nothing shown")
 i.kill()
+
+# Its input (step 7c): a job that reads waits, said once with the output;
+# fg() prints what waited, this job's unended line too, then it runs in
+# front; its status, not reported at the prompt.
+print("== input")
+m = kora.run("ask", "name", background=True)
+n = kora.run("quiet", background=True)
+k.write(m.pid, "before\nName? ")
+k.reading.append(m.pid)
+check(m.waiting and not n.waiting, "waiting: %r %r" % (m.waiting, n.waiting))
+check(repr(m) == "[%d] waiting for input  ask name" % m.pid, "repr: %r" % (m,))
+check(kora.new_output() == "before\n[%d] waiting for input  ask name\n" % m.pid, "noted")
+check(kora.new_output() == "", "noted once")
+k.write(n.pid, "n1\n")
+k.shown = 0
+k.fg_code = 4
+print("== fg()")
+check(m.fg() == 4 and kora.status == 4 and m.status == 4 and not m.running, "fg: its status")
+check(k.shown == 1, "what waited shown before")
+check(m.output == "before\nName? ", "its output: %r" % m.output)
+check(kora.new_output() == "" and m not in kora.reap(), "not reported")
+check(m.fg() == 4, "again: the same")
+# OS mode's fg: the last waiting, else the last started; a pid; mistakes.
+print("== fg")
+o = kora.run("other", background=True)
+k.reading.append(n.pid)
+kora.new_output()
+k.fg_code = 0
+kora.run("fg")
+check(not n.running and o.running, "the one waiting")
+kora.run("fg")
+check(not o.running, "else the last started")
+kora.run("fg")
+p = kora.run("p", background=True)
+kora.run("fg", "999")
+kora.run("fg", "x")
+kora.run("fg", str(p.pid))
+check(not p.running, "by pid")
 
 # help on a job: its type's entry.
 import helptext

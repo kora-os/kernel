@@ -30,6 +30,12 @@ struct con_key_event;
 // -4 when background jobs wrote meanwhile (with `output`).
 int kora_read_key(struct con_key_event *event, bool wait, bool output);
 
+// For a job in front (KoraCLI step 7c): stdin's bytes taken without waiting
+// (hal.c), and the signal that says more came.
+#include <stddef.h>
+int kora_input_take(char *buf, size_t max);
+unsigned kora_input_mask(void);
+
 // Background jobs' output (modkora.c, KoraCLI step 7b): their signal's mask
 // (0 before any), and serving their ports, if the signal is set (poll) or
 // at once (served).

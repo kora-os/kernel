@@ -247,6 +247,41 @@ int kora_read_key(struct con_key_event *event, bool wait, bool output) {
     }
 }
 
+// For a job in front (_kora.fg, KoraCLI step 7c): what came from stdin's
+// console handler, without waiting, up to `max` bytes (whole key events in
+// CON_EVENTS mode): how many, 0 at the end of input, -1 for a break, -2 when
+// stdin is not a console handler, -3 when nothing has come yet (the read
+// stays with the console; its answer sets kora_input_mask()'s signal), -5
+// when `max` has room for no key event.
+int kora_input_take(char *buf, size_t max) {
+    input_ready();
+    if (in.port == 0) {
+        return -2;
+    }
+    int got = input_wait(false, false);
+    if (got <= 0) {
+        return got;
+    }
+    size_t n = in.len - in.pos;
+    if (n > max) {
+        n = max;
+    }
+    if (in.mode == CON_EVENTS) {
+        n -= n % sizeof(struct con_key_event);
+        if (n == 0) {
+            return -5;
+        }
+    }
+    memcpy(buf, in.buf + in.pos, n);
+    in.pos += n;
+    return (int)n;
+}
+
+unsigned kora_input_mask(void) {
+    input_ready();
+    return in.port != 0 ? SIG_MASK(in.reply_bit) : 0;
+}
+
 // Output is buffered by the libc and flushed before each read, so what was
 // printed is on the screen when a key is awaited.
 

@@ -20,6 +20,9 @@
 #   jobprobe.py flood   prints 100000 bytes, then exits.
 #   jobprobe.py tick    prints "jobprobe: tick N" for N from 1 to 5, 0.4 s
 #                       apart: KoraCLI shows them above the prompt.
+#   jobprobe.py ask     asks "jobprobe: name? " and reads a line (step 7c: in
+#                       the background the read waits for fg), prints
+#                       "jobprobe: hello NAME" and exits with 3.
 #
 # A failed check prints "jobprobe: FAILED ..." and the script exits with 1.
 import sys
@@ -44,6 +47,10 @@ if sys.argv[1:] == ["flood"]:
     for _ in range(1000):
         print(line, end="")
     sys.exit(0)
+if sys.argv[1:] == ["ask"]:
+    name = input("jobprobe: name? ")
+    print("jobprobe: hello", name)
+    sys.exit(3)
 if sys.argv[1:] == ["tick"]:
     for n in range(1, 6):
         time.sleep(0.4)

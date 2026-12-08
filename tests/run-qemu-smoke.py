@@ -2805,10 +2805,43 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(rb"^42 0 5\r?$")
         q.expect(rb">>> ")
         time.sleep(0.3)
+        # Input (step 7c): a job's read waits in the background, said above
+        # the prompt; j.fg() shows its question, the line typed is its
+        # answer, and its status comes back. OS mode's fg, the last job
+        # started, takes Ctrl+C as its break.
+        q.send("j = !micropython sys:tests/jobprobe.py ask &\r")
+        q.expect(rb"\[\d+\] waiting for input  micropython sys:tests/jobprobe\.py ask")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("j.waiting, j.fg()\r")
+        q.expect(rb"jobprobe: name\? ")
+        time.sleep(0.3)
+        q.send("kora\r")
+        q.expect(rb"jobprobe: hello kora\r?\n")
+        q.expect(rb"^\(True, 3\)\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
         q.key("f2")
         q.expect(rb"\x1b\[J\$ ")
+        time.sleep(0.3)
+        q.send("conprobe hang &\r")
+        m = q.expect(rb"^\[(\d+)\] started\r?$")
+        pid = m.group(1)
+        q.expect(rb"\$ ")
+        time.sleep(0.3)
+        q.send("fg\r")
+        time.sleep(1)
+        q.key("ctrl-c")
+        q.expect(rb"^\[" + pid + rb"\] exited with -9\r?$")
+        q.expect(rb"\$ ")
+        time.sleep(0.3)
+        q.send("jobs\r")
+        m = q.expect(rb"(?s)jobs\r\x1b\[\d+C\r?\n(.*?)\$ ")
+        if b"running" in m.group(1) or b"done" in m.group(1):
+            raise Failure("koracli jobs: after fg: %r" % m.group(1))
     yield ("koracli jobs: job.wait() woken by a job's end and stopped by Ctrl+C, job = !cmd &, "
-           "jobs, job.kill() not reported; output above the prompt"), koracli_jobs
+           "jobs, job.kill() not reported; output above the prompt; a read waiting for "
+           "job.fg(), OS mode's fg and Ctrl+C"), koracli_jobs
 
     def shell_restart():
         # The last step: exit ends the shell and its screen, so screens ends

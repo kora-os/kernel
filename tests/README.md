@@ -162,7 +162,7 @@ tests/run-micropython-tests.sh
 |------|--------|
 | `basics.py` | The interpreter runs a script: integers past 64 bits, floats, generators, dicts, formatting, exceptions, Unicode string lengths |
 | `kora_screen.py` | The console's text read back (step 6b, `user/python/kora.py`): `kora.screen_line` over a stand-in for `_kora.row`, joining the rows a line wrapped across (from any of them, the cursor's row by default, down to the grid's last row, past its top); `row`, `cursor` and `screen_line` are None on the host |
-| `kora_jobs.py` | Background jobs (step 7a, `user/python/kora.py`) over a stand-in `_kora` (programs started, ended by the test): `run`, `capture` and `!cmd &` giving `kora.Job`s (pid, command with a quoted word, running, status, repr), `kora.jobs()` in the order started, `kora.reap()` giving each ended job once, `wait()` (its status; Ctrl+C stopping it with the job still running), `kill()` (True, then False; one that ended first), neither reported; a pid without a Job, a wrapper run in front, `!nosuch &`; the prompt's `[pid] done, exit N` and OS mode's `jobs`; `help(job)` by its type; their output (step 7b): `.output` (the last `OUTPUT_KEPT`), whole lines for the shell, a job's last line at its end, a wait whose output fills what `_kora` holds, lines not shown trimmed, the prompt's output before its `done` lines, `shell.show_output` aside and held while the cursor is out on the screen, the writes answered once shown |
+| `kora_jobs.py` | Background jobs (step 7a, `user/python/kora.py`) over a stand-in `_kora` (programs started, ended by the test): `run`, `capture` and `!cmd &` giving `kora.Job`s (pid, command with a quoted word, running, status, repr), `kora.jobs()` in the order started, `kora.reap()` giving each ended job once, `wait()` (its status; Ctrl+C stopping it with the job still running), `kill()` (True, then False; one that ended first), neither reported; a pid without a Job, a wrapper run in front, `!nosuch &`; the prompt's `[pid] done, exit N` and OS mode's `jobs`; `help(job)` by its type; their output (step 7b): `.output` (the last `OUTPUT_KEPT`), whole lines for the shell, a job's last line at its end, a wait whose output fills what `_kora` holds, lines not shown trimmed, the prompt's output before its `done` lines, `shell.show_output` aside and held while the cursor is out on the screen, the writes answered once shown; their input (step 7c): `job.waiting`, the note `[pid] waiting for input` once, `fg()` printing what waited (the job's unended line too) and giving its status, not reported, OS mode's `fg` (the last waiting, else the last started, by pid, its mistakes) |
 | `kora_machine.py` | `kora.Machine` (`user/python/kora.py`, step 4b): the board, revision, RAM and peripheral base a Pi 3 and virt report, the region holding an address (edges included, nothing past the map), the map printed; `kora.machine` is None on the host |
 | `koracli_bang.py` | KoraCLI's `!` (`user/koracli/bang.py`) and kora's command helpers (`user/python/kora.py`, loaded without `_kora`): words, quotes, `{expr}` with `{{ }}`, errors, redirection glued or not, `&` and `@N` only as bare trailing words; `!` lines translated at a statement's start and not inside brackets or comparisons, capture by assignment; the arguments at run time (a list alone expanded, a value joined into a word, a list inside a word refused); wrappers registered, found, never for a path, run and captured, shown at the prompt, listed and taken away; the captured `str` |
 | `koracli_basic.py` | KoraCLI's Classic BASIC (`user/koracli/classic.py`, `basic.py`): the program store (keywords in capitals, `?` as PRINT, a number alone deleting its line, line numbers to 63999); numbers as PRINT and STR$ give them; `VAL` and INPUT's numbers; type-in listings whose output (`.exp`) is what a C64 would print: loops, zones, TAB and SPC, operator precedence, names containing keywords, case, GOSUB, ON, IF with ELSE, arrays, DATA with READ and RESTORE, DEF FN, the string and number functions, WHILE and WEND, integers and SWAP, a sieve and a bubble sort; the errors by line; lines typed without a number (GOTO, RUN 30, STOP and CONT, LIST ranges); ESC as a break and CONT, which an edit stops; INPUT with `??`, REDO FROM START and EXTRA IGNORED; GET |
@@ -224,7 +224,9 @@ sleep`) ends with 5, a wait on `conprobe hang` stopped by the smoke test's
 Ctrl+C with the job still running, `job.kill()` and nothing left for
 `kora.reap()`; with `kora.serve_jobs()` (step 7b) the sleeper's output in
 `.output` and `new_output()` (its last line, without a newline, ended), and
-a flood of 100 KB waited for past the 64 KB `_kora` holds.
+a flood of 100 KB waited for past the 64 KB `_kora` holds. `jobprobe.py
+ask` (step 7c) asks a question and reads a line, which waits for `fg` in
+the background.
 `canvasprobe.py` checks the palette surface on a screen (KoraCLI step 5c):
 `framebuf` draws 320x200 indexes (VGA's blue, a white box flood filled
 red, a colour redefined, yellow text) and `_canvas` shows them on a screen
@@ -260,7 +262,11 @@ sees it in OS mode's `jobs`, kills it with `j.kill()` (no `done` line at
 the next prompt) and checks that `kora.jobs()` is empty; then (step 7b)
 starts `jobprobe.py tick &` and types a line while its ticks come, each
 printed above the line, which is drawn again under it, runs whole and
-finds the ticks in `j.output`.
+finds the ticks in `j.output`; then (step 7c) starts `jobprobe.py ask &`,
+sees `[pid] waiting for input` above the prompt, brings it to the front
+with `j.fg()`, answers its question and gets its status (3); and in OS
+mode `fg` brings `conprobe hang &` to the front, where Ctrl+C ends it
+(`exited with -9`), with no job left in `jobs`.
 The `koracli canvas` step draws on the canvas (KoraCLI step 5d) at
 KoraCLI's prompt in Python mode, a disc, a line and text, and checks a
 screendump: the canvas stays in front after the command. The next command's

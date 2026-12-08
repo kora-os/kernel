@@ -169,8 +169,8 @@ Python, and in them you call `kora.run` and `kora.capture` instead of `!`.
 shell's built-ins (`cd`, `kill`, ...) are wrappers, so `!cd docs` works
 too. Wrappers defined in the startup file are there at every start
 ([Startup and configuration](#startup-and-configuration)). Background jobs
-are job objects (step 7a), and their output comes above the line you are
-typing (7b); `fg` is not there yet (phase 7).
+are job objects (step 7a), their output comes above the line you are
+typing (7b), and `fg` brings one to the front (7c).
 
 ### Running and capturing
 
@@ -221,8 +221,8 @@ These words at the very end of the line change how the program runs:
 
 They can be combined in either order (`@2 &`). Only a word of its own counts,
 so `bob@example.com` is an ordinary argument. A program stays on the core it
-started on. `kill` ends a background job, and `jobs` lists the ones still
-running.
+started on. `kill` ends a background job, `jobs` lists the ones still
+running, and `fg` brings one to the front.
 
 KoraCLI prints the job's number (its pid) when it starts (`[12] started`),
 and `[12] done, exit 0` at the next prompt after it ends.
@@ -246,10 +246,32 @@ KoraCLI, not straight to the screen:
   yet; past that the job waits, as on a console that is not keeping up.
 - `job.output` keeps what it wrote, the last 64 KB.
 
-Only output goes this way: a job that reads the keyboard still reads it
-directly (`fg`, which will pass keys to a job, is step 7c). A program
-started from a script run with `micropython` (not KoraCLI) writes to the
-screen directly, unless the script calls `kora.serve_jobs()`.
+A program started from a script run with `micropython` (not KoraCLI)
+writes to the screen directly, unless the script calls
+`kora.serve_jobs()`.
+
+#### A job's input and `fg`
+
+*Works (step 7c).* A background job's input comes from KoraCLI too, not
+straight from the keyboard. When it reads, it waits, and KoraCLI says so
+once, above the prompt: `[12] waiting for input  ask.py`. `job.fg()` (or
+`fg` in OS mode) brings the job to the front until it ends:
+
+- what it wrote and KoraCLI has not shown yet comes first, its last line
+  too even without a newline (a question it asks, say);
+- what it writes then goes straight to the screen (not into `job.output`),
+  and the keys you type are its input, a whole line at a time unless it
+  asks for raw keys;
+- Ctrl+C is its break (which ends it unless it handles breaks), as for a
+  program run in front;
+- when it ends, the prompt comes back with its exit status, which is not
+  reported again at the next prompt; it is also in `kora.status`.
+
+The other jobs' output waits meanwhile, as while any command runs. A job in
+front stays there until it ends: there is no key that sends it back to the
+background. While in the background, a job's requests to change the console
+(its mode, ESC as a break) wait for `fg` with its reads; others (a font, a
+bar, the screen's size) are refused.
 
 #### Job objects
 
@@ -264,17 +286,22 @@ screen directly, unless the script calls `kora.serve_jobs()`.
 | `job.wait()` | Waits for its end and gives its status; Ctrl+C stops waiting, and the job goes on |
 | `job.kill()` | Ends it: `True`, or `False` if it had ended already |
 | `job.output` | What it wrote, stdout and stderr in order (the last 64 KB; step 7b) |
+| `job.waiting` | `True` while it waits to read its input (step 7c) |
+| `job.fg()` | Brings it to the front until it ends, and gives its status (step 7c) |
 | `kora.jobs()` | The jobs still running, the first started first |
 
-Shown at the prompt, a job reads `[12] running  render scene.k`, then `[12]
-done, exit 0  render scene.k`. A job you waited for or killed is not reported
+Shown at the prompt, a job reads `[12] running  render scene.k` (`[12]
+waiting for input  ...` while it waits to read), then `[12]
+done, exit 0  render scene.k`. A job you waited for, brought to the front or killed is not reported
 at the prompt again: you have its status. `!cmd &` alone keeps nothing and
 gives nothing back (`[12] started` says it went).
 
 **Differences:** in BASIC mode `!cmd &` runs it in the background too;
 BASIC has no job objects, but `%j = !cmd &` keeps one in Python, and `!jobs`
-and `!kill 12` work. In OS mode `jobs` lists the jobs and `kill <pid>` ends
-one.
+`!fg 12` and `!kill 12` work. In OS mode `jobs` lists the jobs, `fg [pid]`
+brings one to the front (with no pid, the last started that waits for
+input, else the last started; then `[12] exited with 0`) and `kill <pid>`
+ends one.
 
 **Today:** Ctrl+C while a program runs in front is passed on to it, which
 ends it unless it handles breaks; ESC is the program's own key. Keys typed
@@ -322,7 +349,7 @@ Python mode: F2 once for OS mode, F2 again to go back.
 A plain command shell with the `$` prompt: every line is an OS command, found
 and run as with `!` above, with the same `&`, `@N` and redirection.
 
-- `cd`, `pwd`, `volumes`, `sync`, `assign`, `jobs`, `kill`, `help` and
+- `cd`, `pwd`, `volumes`, `sync`, `assign`, `jobs`, `fg`, `kill`, `help` and
   `exit` are built in. `help` lists the commands; `help word` is help on a word, as in
   the other modes (see [Help](#help)).
 - A volume or assign name on its own (`dh0:`) changes directory.

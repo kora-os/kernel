@@ -22,6 +22,8 @@
 //   serve_jobs(on)                   background jobs' output to us, held
 //   job_output()                     what they wrote since: (pid, str) each
 //   jobs_shown()                     and it has been printed
+//   waiting()                        the jobs whose stdin waits for fg
+//   fg(pid)                          one in front until it ends
 //   kill(pid)                        end a program
 //   assign(name[, target])           set an assign, or (no target) remove it
 //   peek(a), peek16, peek32, peek64  memory: a byte, or a 16, 32 or 64-bit
@@ -334,17 +336,28 @@ static void capture_close(capture_t *c) {
 // by the VM hook once JOBS_DEFER_US have passed while Python runs on. A job that
 // forbid()s, holding the kernel's lock once answered, would otherwise hold
 // up the drawing of its own line.
+//
+// Its stdin is the same port (step 7c): a read, and what goes with reading
+// (CON_MODE, CON_ESC_BREAK), waits in the slot, unanswered, until the job is
+// brought to the front (fg()); waiting() says which jobs have one. Other
+// requests are refused while it is in the background. In front, fg() serves
+// its port itself: writes printed at once, reads answered from our own stdin
+// (hal.c's), the rest done on our console as for a program run in front.
 
 #define JOBS_MAX 16
 #define JOBS_HELD 65536
 #define JOBS_DEFERRED 8
 #define JOBS_DEFER_US 50000
+#define JOB_REQUESTS 4
 
 static struct {
     int pid;   // 0 for a free slot
     int port;  // 0 once the job has been reaped
     vstr_t text;
+    struct con_packet *request[JOB_REQUESTS];  // its stdin's, unanswered, oldest first
+    int requests;
 } jobs[JOBS_MAX];
+static int fg_slot = -1;  // the slot of the job in front (fg()), which it serves
 static int jobs_bit = -1;
 static bool jobs_on;
 static size_t jobs_held;
@@ -382,6 +395,7 @@ static int job_open(void) {
                 return -1;
             }
             jobs[i].port = port;
+            jobs[i].requests = 0;
             vstr_init(&jobs[i].text, 64);
             return i;
         }
@@ -396,10 +410,12 @@ static void job_abandon(int i) {
     vstr_clear(&jobs[i].text);
 }
 
-// Serve one job's port: writes held (while there is room), the rest refused.
+// Serve one job's port: writes held (while there is room), reads and modes
+// kept for fg(), the rest refused.
 static void job_serve(int i) {
     struct port_message got;
-    while (jobs[i].port > 0 && jobs_held < JOBS_HELD && port_get(jobs[i].port, &got) == 1) {
+    while (i != fg_slot && jobs[i].port > 0 && jobs_held < JOBS_HELD &&
+           port_get(jobs[i].port, &got) == 1) {
         if (got.kind != PORT_MESSAGE) {
             continue;
         }
@@ -416,11 +432,25 @@ static void job_serve(int i) {
                 deferred[deferred_count++] = packet;  // answered once shown
                 continue;
             }
+        } else if ((packet->op == CON_READ || packet->op == CON_MODE ||
+                    packet->op == CON_ESC_BREAK) && jobs[i].requests < JOB_REQUESTS) {
+            jobs[i].request[jobs[i].requests++] = packet;  // until fg()
+            jobs_new = true;  // for the note that it waits
+            continue;
         } else {
-            packet->result = -1;  // no console here: its stdin stays the console
+            packet->result = -1;  // no console for it in the background
         }
         port_reply(packet);
     }
+}
+
+// The requests a job left waiting, refused: it has ended.
+static void job_refuse(int i) {
+    for (int k = 0; k < jobs[i].requests; k++) {
+        jobs[i].request[k]->result = -1;
+        port_reply(jobs[i].request[k]);
+    }
+    jobs[i].requests = 0;
 }
 
 static void jobs_serve(void) {
@@ -438,6 +468,7 @@ static void job_reaped(int pid) {
         if (jobs[i].pid == pid && jobs[i].port > 0) {
             job_serve(i);
             kora_jobs_release();
+            job_refuse(i);
             port_delete(jobs[i].port);  // what is left unserved goes back
             jobs[i].port = 0;
             if (jobs[i].text.len == 0) {
@@ -554,6 +585,13 @@ static mp_obj_t kora_jobs_shown(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(kora_jobs_shown_obj, kora_jobs_shown);
 
+// A break for program `pid`, passed on from ours.
+static void break_job(int pid) {
+    if (sig_send(pid, SIG_MASK(SIG_BREAK)) != 0) {
+        kill(pid);  // its main thread has ended: nobody takes a break
+    }
+}
+
 // execute(argv, stdin=None, stdout=None, append=False, core=-1,
 //         background=False, capture=False): run the program argv[0] (a name
 // from c:, or a path) with the arguments argv[1:].
@@ -641,6 +679,9 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
 
     int slot = background ? job_open() : -1;  // its output to us (serve_jobs)
     if (slot >= 0) {
+        if (in < 0) {
+            std[0] = (struct std_handle){STD_PORT, jobs[slot].port};  // reads wait for fg()
+        }
         if (out < 0) {
             std[1] = (struct std_handle){STD_PORT, jobs[slot].port};
         }
@@ -688,8 +729,8 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
                 capture_serve(&cap[0]);
                 capture_serve(&cap[1]);
             }
-            if ((got & SIG_MASK(SIG_BREAK)) && sig_send(pid, SIG_MASK(SIG_BREAK)) != 0) {
-                kill(pid);  // its main thread has ended: nobody takes a break
+            if (got & SIG_MASK(SIG_BREAK)) {
+                break_job(pid);
             }
             if (waitpid(pid, &code, WNOHANG) == pid) {
                 break;
@@ -812,6 +853,151 @@ static mp_obj_t kora_wait(mp_obj_t pid_obj) {
     return wait_result(true, got == pid ? pid : 0, code);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(kora_wait_obj, kora_wait);
+
+// waiting(): the jobs whose stdin waits for fg(), by pid.
+static mp_obj_t kora_waiting(void) {
+    jobs_serve();
+    mp_obj_t list = mp_obj_new_list(0, NULL);
+    for (int i = 0; i < JOBS_MAX; i++) {
+        if (jobs[i].pid != 0 && jobs[i].port > 0 && jobs[i].requests > 0) {
+            mp_obj_list_append(list, MP_OBJ_NEW_SMALL_INT(jobs[i].pid));
+        }
+    }
+    return list;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(kora_waiting_obj, kora_waiting);
+
+// One request of the job in front: true once answered, false while it waits
+// (a read with nothing come yet).
+static bool fg_request(int pid, struct con_packet *packet) {
+    switch (packet->op) {
+        case CON_WRITE:
+            fwrite(packet->buf, 1, packet->length, stdout);
+            fflush(stdout);
+            packet->result = (long)packet->length;
+            break;
+        case CON_READ: {
+            int got = packet->length > 0 ? kora_input_take(packet->buf, packet->length) : 0;
+            if (got == -1) {
+                break_job(pid);  // Ctrl+C: its break; the read goes on
+                return false;
+            }
+            if (got == -3) {
+                return false;
+            }
+            packet->result = got >= 0 ? got : -1;
+            break;
+        }
+        case CON_MODE:
+            packet->result = kora_console_mode((int)packet->length);
+            break;
+        case CON_ESC_BREAK:
+            packet->result = console_esc_break((int)packet->length);
+            break;
+        case CON_FONT:
+            packet->result = __con_font(packet->buf, packet->length);
+            break;
+        case CON_BAR: {
+            const struct con_bar *bar = packet->buf;
+            packet->result = __con_bar(bar->which, bar->text, bar->length);
+            break;
+        }
+        case CON_SIZE:
+            packet->result = __con_size(packet->buf);
+            break;
+        case CON_ROW:
+            fflush(stdout);
+            packet->result = __con_row(packet->buf);
+            break;
+        default:
+            packet->result = -1;
+    }
+    port_reply(packet);
+    return true;
+}
+
+// Serve the job in front, in order: what waited first, then its port.
+static void fg_serve(int i, int pid) {
+    for (;;) {
+        while (jobs[i].requests > 0) {
+            if (!fg_request(pid, jobs[i].request[0])) {
+                return;
+            }
+            jobs[i].requests--;
+            memmove(jobs[i].request, jobs[i].request + 1,
+                    (size_t)jobs[i].requests * sizeof jobs[i].request[0]);
+        }
+        struct port_message got;
+        if (port_get(jobs[i].port, &got) != 1) {
+            return;
+        }
+        if (got.kind == PORT_MESSAGE) {
+            jobs[i].request[jobs[i].requests++] = got.msg;
+        }
+    }
+}
+
+// fg(pid): background program `pid` in front until it ends: what it writes
+// shown at once, our stdin its (a read that waited answered now), Ctrl+C
+// passed on to it as a break, the console cooked for it, as for a program
+// run in front (execute()); the other jobs' output held meanwhile. As
+// wait(): (True, its exit status), or (True, None) when it is not there to
+// reap. What it wrote before is printed first, if job_output() has not
+// taken it.
+static mp_obj_t kora_fg(mp_obj_t pid_obj) {
+    int pid = mp_obj_get_int(pid_obj);
+    int code = 0;
+    int got = pid > 0 ? waitpid(pid, &code, WNOHANG) : -1;
+    if (got != 0) {
+        return wait_result(true, got == pid ? pid : 0, code);
+    }
+    int bit = sig_alloc(-1);
+    if (bit < 0) {
+        mp_raise_OSError(MP_ENOMEM);
+    }
+    sig_on_end(pid, bit);  // if it has ended already, waitpid below says so
+    int slot = -1;
+    for (int i = 0; i < JOBS_MAX; i++) {
+        if (jobs[i].pid == pid && jobs[i].port > 0) {
+            slot = i;
+        }
+    }
+    if (slot >= 0) {
+        job_serve(slot);  // what it wrote before, in order
+        fwrite(jobs[slot].text.buf, 1, jobs[slot].text.len, stdout);
+        jobs_held -= jobs[slot].text.len;
+        jobs[slot].text.len = 0;
+        fg_slot = slot;
+    }
+    fflush(stdout);
+    kora_jobs_release();
+    int mode = kora_console_get_mode();
+    bool esc = esc_on;
+    kora_console_mode(CON_COOKED);  // the console as programs expect it
+    if (esc) {
+        console_esc_break(0);
+    }
+    unsigned mask = SIG_MASK(bit) | SIG_MASK(SIG_BREAK) | kora_jobs_mask() | kora_input_mask();
+    for (;;) {
+        if (slot >= 0) {
+            fg_serve(slot, pid);
+        }
+        jobs_serve();  // held for the prompt: the screen is this job's
+        kora_jobs_release();
+        if (waitpid(pid, &code, WNOHANG) == pid) {
+            break;
+        }
+        if (sig_wait(mask) & SIG_MASK(SIG_BREAK)) {
+            break_job(pid);
+        }
+    }
+    fg_slot = -1;
+    sig_free(bit);
+    console_esc_break(esc);  // as it was, whatever the job asked
+    kora_console_mode(mode);
+    return wait_result(true, pid, code);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(kora_fg_obj, kora_fg);
 
 // kill(pid): end program `pid`. False if there is none.
 static mp_obj_t kora_kill(mp_obj_t pid) {
@@ -1153,6 +1339,8 @@ static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_execute), MP_ROM_PTR(&kora_execute_obj) },
     { MP_ROM_QSTR(MP_QSTR_reap), MP_ROM_PTR(&kora_reap_obj) },
     { MP_ROM_QSTR(MP_QSTR_wait), MP_ROM_PTR(&kora_wait_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fg), MP_ROM_PTR(&kora_fg_obj) },
+    { MP_ROM_QSTR(MP_QSTR_waiting), MP_ROM_PTR(&kora_waiting_obj) },
     { MP_ROM_QSTR(MP_QSTR_serve_jobs), MP_ROM_PTR(&kora_serve_jobs_obj) },
     { MP_ROM_QSTR(MP_QSTR_job_output), MP_ROM_PTR(&kora_job_output_obj) },
     { MP_ROM_QSTR(MP_QSTR_jobs_shown), MP_ROM_PTR(&kora_jobs_shown_obj) },
