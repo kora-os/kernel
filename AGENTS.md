@@ -66,8 +66,10 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   `sys:koracli`. The `kora` module is `user/python/kora.py` (`sys:python`)
   over the C module `_kora` (`user/micropython/modkora.c`): `kora.run`,
   `kora.capture` and `kora.cmd` are Python; `!` lines are translated by
-  `user/koracli/bang.py`. The editor is pure Python over key events and tested on
-  the unix port (`tests/micropython/koracli_editor.py`); its full-screen
+  `user/koracli/bang.py`. Background jobs are `kora.Job`s (a job table in
+  `kora.py` over `_kora`'s `execute`, `reap`, `wait` and `kill`; tested by
+  `tests/micropython/kora_jobs.py` and `tests/user/jobprobe.py`). The editor is pure Python over key
+  events and tested on the unix port (`tests/micropython/koracli_editor.py`); its full-screen
   style (`config.editor = "full"`) reads the screen back through
   `kora.screen_line` and is tested over a stand-in terminal
   (`koracli_fullscreen.py`). Help is one text file,

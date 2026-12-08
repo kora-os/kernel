@@ -2740,6 +2740,56 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(rb"\$ ")
     yield "koracli help: help(), ?, HELP, F1 on a word and help in OS mode", koracli_help
 
+    def koracli_jobs():
+        # Job objects (step 7a): jobprobe.py waits for a job's end (woken by
+        # it), and on one that never ends until Ctrl+C stops the wait; then
+        # at KoraCLI's prompt job = !cmd & is a Job, listed by OS mode's
+        # jobs, and killed it is not reported at the next prompt.
+        q.send("micropython sys:tests/jobprobe.py\r")
+        q.expect(rb"^jobprobe: waiting", timeout=30)
+        time.sleep(0.3)
+        q.key("ctrl-c")
+        m = q.expect(rb"^jobprobe: (ok|FAILED.*)\r?$")
+        if m.group(1) != b"ok":
+            raise Failure("koracli jobs: %s" % m.group(1).decode(errors="replace"))
+        q.expect(rb"\] exited with 0")
+        q.expect(rb"\$ ")
+        time.sleep(0.3)
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("j = !conprobe hang &\r")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("j\r")
+        m = q.expect(rb"^\[(\d+)\] running  conprobe hang\r?$")
+        pid = m.group(1)
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+        time.sleep(0.3)
+        q.send("jobs\r")
+        q.expect(rb"^\[" + pid + rb"\] running  conprobe hang\r?$")
+        q.expect(rb"\$ ")
+        time.sleep(0.3)
+        q.key("f3")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.send("j.kill(), j.running\r")
+        m = q.expect(rb"(?s)^\(True, False\)\r?\n(.*?)>>> ")
+        if b"done, exit" in m.group(1):
+            raise Failure("koracli jobs: a killed job reported: %r" % m.group(1))
+        time.sleep(0.3)
+        q.send("kora.jobs()\r")
+        q.expect(rb"^\[\]\r?$")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
+        q.key("f2")
+        q.expect(rb"\x1b\[J\$ ")
+    yield ("koracli jobs: job.wait() woken by a job's end and stopped by Ctrl+C, job = !cmd &, "
+           "jobs, job.kill() not reported"), koracli_jobs
+
     def shell_restart():
         # The last step: exit ends the shell and its screen, so screens ends
         # and the kernel's console has the display back; init starts them

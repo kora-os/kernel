@@ -124,6 +124,7 @@ KoraCLI OS mode (F2 back, F3 Python, F4 BASIC):
   <program> [args...] < in > out  read stdin from a file, write stdout
                   to one (>> appends); the console otherwise
   ps              list tasks and the core each runs on
+  jobs            list the background jobs still running
   kill <pid>      end a program (a background job)
   Ctrl+C ends the program in front
 programs in /bin: hello, echo, gfxdemo, termdemo, condemo, jobdemo, pindemo,
@@ -137,9 +138,24 @@ Classic  !ls   SYS "ls"
 BBC      !ls   *ls   OSCLI "ls"
 
 Runs a program, its output on the screen (run, !) or kept (capture,
-x = !...: a str with .status, .lines and .stderr). background=True,
-core=N, stdin="file", stdout="file", append=True; in a ! line, &, @N, <,
+x = !...: a str with .status, .lines and .stderr). background=True
+(a job: help jobs), core=N, stdin="file", stdout="file", append=True; in a ! line, &, @N, <,
 > and >>, and {expr} for a Python value.
+
+@ jobs job kora.jobs kora.Job kora.reap job.wait job.kill job.status job.running &
+Python   job = !render scene.k &   job = kora.run("render", "scene.k",
+         background=True)   job.wait()   job.kill()   kora.jobs()
+Classic  !render scene.k &
+BBC      !render scene.k &
+OS mode  render scene.k &   jobs   kill <pid>
+
+A program in the background: the prompt comes back at once, and its end
+is reported at a prompt later ("[12] done, exit 0"). From Python it is a
+job: job.pid, job.command, job.running, job.status (its exit status, None
+while it runs), job.wait() (waits for its end and gives its status; Ctrl+C
+stops waiting, the job goes on) and job.kill() (ends it). One waited for
+or killed is not reported. kora.jobs() and OS mode's jobs list the jobs
+still running.
 
 @ kora.row kora.cursor kora.screen_line kora.size
 Python   kora.row(n)   kora.cursor()   kora.screen_line(n)   kora.size()

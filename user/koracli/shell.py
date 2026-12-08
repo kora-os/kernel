@@ -267,9 +267,10 @@ def run(text, mode, ns, state):
 
 
 def report_jobs():
-    """Background jobs that ended, as the shell before reported them."""
-    for pid, code in kora.reap():
-        print("[%d] done, exit %d" % (pid, code))
+    """Background jobs that ended, as the shell before reported them (one
+    waited for or killed is not: kora.reap() leaves it out)."""
+    for job in kora.reap():
+        print("[%d] done, exit %d" % (job.pid, job.status))
 
 
 def read_action(ed, state):

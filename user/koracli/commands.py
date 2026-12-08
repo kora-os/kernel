@@ -71,6 +71,14 @@ def kill(*args):
         print("kill: no such program: %s" % args[0])
 
 
+def jobs(*args):
+    if args:
+        print("usage: jobs")
+        return
+    for job in kora.jobs():
+        print(job)
+
+
 def sync(*args):
     if args:
         print("usage: sync")
@@ -82,5 +90,5 @@ def sync(*args):
 
 
 def register():
-    for fn in (help, exit, cd, pwd, volumes, assign, kill, sync):
+    for fn in (help, exit, cd, pwd, volumes, assign, jobs, kill, sync):
         kora.cmd.register(fn)

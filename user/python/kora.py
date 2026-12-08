@@ -26,10 +26,15 @@
 # peek64; poke(a, v) and the same sizes; call(code, *args); address(buf);
 # and Fault, the exception a fault in them raises.
 #
-# Both take background=True (start it and return its pid; its end is
-# reported later), core=N (the core it runs on), stdin="file",
+# Both take background=True (start it and return a Job: its end is
+# reported at the prompt later), core=N (the core it runs on), stdin="file",
 # stdout="file" and append=True. `cmd` is found as a wrapper first, then as
 # a program in c:; a path (with / or :) is always the program.
+#
+#   Job                       a program in the background (step 7a): .pid,
+#                             .command, .running, .status, wait(), kill()
+#   jobs()                    the jobs still running
+#   reap()                    the jobs that ended since, each given once
 
 try:
     from _kora import *
@@ -186,9 +191,124 @@ def _execute(name, args, capture, background, core, stdin, stdout, append, repor
                          background=background, capture=capture, report=report)
 
 
+# Background jobs (step 7a). A program started with background=True is a
+# Job, kept in _jobs until its end has been given out: by reap(), which the
+# shell reports at the prompt, or to whoever waited for it or killed it.
+
+_jobs = []
+
+
+def _command(name, args):
+    words = [str(w) for w in (name,) + tuple(args)]
+    return " ".join('"%s"' % w if " " in w or not w else w for w in words)
+
+
+def _collect():
+    """The background programs that ended, from _kora.reap(), marked so in
+    their Jobs (one started otherwise, by _kora itself, gets a Job here)."""
+    if _kora is None:
+        return
+    for pid, code in _kora.reap():
+        job = _find(pid)
+        if job is None:
+            job = Job(pid, "")
+        job._end(code)
+
+
+def _find(pid):
+    for job in _jobs:
+        if job.pid == pid:
+            return job
+    return None
+
+
+class Job:
+    """A program running in the background, as kora.run(..., background=True)
+    and `job = !cmd &` give it: .pid, .command (its words), .running, .status
+    (its exit status once it has ended, None until then), wait() for its end
+    and kill() to end it. Its end is reported at the prompt ("[12] done, exit
+    0") unless it was waited for or killed."""
+
+    def __init__(self, pid, command):
+        self.pid = pid
+        self.command = command
+        self._status = None
+        self._ended = False
+        _jobs.append(self)
+
+    def _end(self, code):
+        self._status = code
+        self._ended = True
+
+    def _forget(self):
+        if self in _jobs:
+            _jobs.remove(self)
+
+    @property
+    def running(self):
+        if not self._ended:
+            _collect()
+        return not self._ended
+
+    @property
+    def status(self):
+        if not self._ended:
+            _collect()
+        return self._status
+
+    def wait(self):
+        """Waits for the job to end (Ctrl+C stops waiting, the job goes on):
+        its exit status."""
+        if not self._ended:
+            code = _kora.wait(self.pid)
+            if code is None:
+                _collect()  # reaped meanwhile
+                if not self._ended:
+                    self._end(None)  # not ours to reap: nothing more to know
+            else:
+                self._end(code)
+        self._forget()
+        return self._status
+
+    def kill(self):
+        """Ends the job: True, or False when it had ended already. Its exit
+        status is then in .status."""
+        if self._ended:
+            self._forget()
+            return False
+        killed = _kora.kill(self.pid)
+        self.wait()  # killed, or ending by itself: reaped now either way
+        return killed
+
+    def __repr__(self):
+        if self.running:
+            state = "running"
+        elif self._status is None:
+            state = "ended"
+        else:
+            state = "done, exit %d" % self._status
+        return "[%d] %s%s" % (self.pid, state, "  " + self.command if self.command else "")
+
+
+def jobs():
+    """The background jobs still running, the first started first."""
+    _collect()
+    return [job for job in _jobs if not job._ended]
+
+
+def reap():
+    """The background jobs that ended since it was last called, each once:
+    the shell reports them at the prompt."""
+    _collect()
+    ended = [job for job in _jobs if job._ended]
+    for job in ended:
+        job._forget()
+    return ended
+
+
 def run(name, *args, background=False, core=None, stdin=None, stdout=None, append=False,
         report=False):
-    """Run `name`: a wrapper's result, or the program's exit status (its pid
+    """Run `name`: a wrapper's result, or the program's exit status (a Job
     with background=True). With report=True a program's end is reported as
     KoraOS's shells do: "[pid] exited with N", or "[pid] started"."""
     global status
@@ -196,20 +316,22 @@ def run(name, *args, background=False, core=None, stdin=None, stdout=None, appen
     if wrapper is not None:
         return wrapper(*args)
     code = _execute(name, args, False, background, core, stdin, stdout, append, report)
-    if not background:
-        status = code
+    if background:
+        return Job(code, _command(name, args))
+    status = code
     return code
 
 
 def capture(name, *args, background=False, core=None, stdin=None, stdout=None, append=False):
     """Run `name` with its output kept: a wrapper's result, or a Captured
-    (a pid with background=True, the output then shown)."""
+    (a Job with background=True, the output then shown)."""
     global status
     wrapper = cmd.find(name)
     if wrapper is not None:
         return wrapper(*args)
     if background:
-        return _execute(name, args, False, True, core, stdin, stdout, append)
+        pid = _execute(name, args, False, True, core, stdin, stdout, append)
+        return Job(pid, _command(name, args))
     code, out, err = _execute(name, args, True, False, core, stdin, None, False)
     status = code
     return _captured(out, code, err)

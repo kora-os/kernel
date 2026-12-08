@@ -189,7 +189,7 @@ def names_of(obj, ns):
 
 class Helper:
     """help at KoraCLI's prompt: help() the overview, help(plot) or
-    help("PSET") an entry."""
+    help("PSET") an entry; an object without one, its type's (help(job))."""
 
     def __init__(self, ns):
         self.ns = ns
@@ -202,7 +202,8 @@ class Helper:
             show(obj)
             return
         names = names_of(obj, self.ns)
-        for name in names:
+        kind = getattr(type(obj), "__name__", None)
+        for name in names + ([kind] if isinstance(kind, str) else []):
             if find(name) is not None:
                 show(name)
                 return

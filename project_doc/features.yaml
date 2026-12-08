@@ -361,8 +361,9 @@ categories:
         prs: [152]
       - id: koracli-jobs
         name: Job objects
-        status: planned
+        status: in_progress
         description: Background jobs as Python objects, with jobs and fg.
+        prs: [157]
       - id: basic-transpiler
         name: BASIC transpiler
         status: planned

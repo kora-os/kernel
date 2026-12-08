@@ -162,6 +162,7 @@ tests/run-micropython-tests.sh
 |------|--------|
 | `basics.py` | The interpreter runs a script: integers past 64 bits, floats, generators, dicts, formatting, exceptions, Unicode string lengths |
 | `kora_screen.py` | The console's text read back (step 6b, `user/python/kora.py`): `kora.screen_line` over a stand-in for `_kora.row`, joining the rows a line wrapped across (from any of them, the cursor's row by default, down to the grid's last row, past its top); `row`, `cursor` and `screen_line` are None on the host |
+| `kora_jobs.py` | Background jobs (step 7a, `user/python/kora.py`) over a stand-in `_kora` (programs started, ended by the test): `run`, `capture` and `!cmd &` giving `kora.Job`s (pid, command with a quoted word, running, status, repr), `kora.jobs()` in the order started, `kora.reap()` giving each ended job once, `wait()` (its status; Ctrl+C stopping it with the job still running), `kill()` (True, then False; one that ended first), neither reported; a pid without a Job, a wrapper run in front, `!nosuch &`; the prompt's `[pid] done, exit N` and OS mode's `jobs`; `help(job)` by its type |
 | `kora_machine.py` | `kora.Machine` (`user/python/kora.py`, step 4b): the board, revision, RAM and peripheral base a Pi 3 and virt report, the region holding an address (edges included, nothing past the map), the map printed; `kora.machine` is None on the host |
 | `koracli_bang.py` | KoraCLI's `!` (`user/koracli/bang.py`) and kora's command helpers (`user/python/kora.py`, loaded without `_kora`): words, quotes, `{expr}` with `{{ }}`, errors, redirection glued or not, `&` and `@N` only as bare trailing words; `!` lines translated at a statement's start and not inside brackets or comparisons, capture by assignment; the arguments at run time (a list alone expanded, a value joined into a word, a list inside a word refused); wrappers registered, found, never for a path, run and captured, shown at the prompt, listed and taken away; the captured `str` |
 | `koracli_basic.py` | KoraCLI's Classic BASIC (`user/koracli/classic.py`, `basic.py`): the program store (keywords in capitals, `?` as PRINT, a number alone deleting its line, line numbers to 63999); numbers as PRINT and STR$ give them; `VAL` and INPUT's numbers; type-in listings whose output (`.exp`) is what a C64 would print: loops, zones, TAB and SPC, operator precedence, names containing keywords, case, GOSUB, ON, IF with ELSE, arrays, DATA with READ and RESTORE, DEF FN, the string and number functions, WHILE and WEND, integers and SWAP, a sieve and a bubble sort; the errors by line; lines typed without a number (GOTO, RUN 30, STOP and CONT, LIST ranges); ESC as a break and CONT, which an edit stops; INPUT with `??`, REDO FROM START and EXTRA IGNORED; GET |
@@ -216,6 +217,12 @@ with a noise beat on voice 0 played out, a chord on voices 1 to 3 in
 sync, a voice's queue of 16 notes
 behind one for ever, and `quiet()` emptying every voice. Run on a Pi, it
 is part of the hardware test.
+`jobprobe.py` checks job objects from Python (KoraCLI step 7a):
+`kora.run(..., background=True)` giving a Job listed by `kora.jobs()`,
+`job.wait()` sleeping until a job (the script again, as `jobprobe.py
+sleep`) ends with 5, a wait on `conprobe hang` stopped by the smoke test's
+Ctrl+C with the job still running, `job.kill()` and nothing left for
+`kora.reap()`.
 `canvasprobe.py` checks the palette surface on a screen (KoraCLI step 5c):
 `framebuf` draws 320x200 indexes (VGA's blue, a white box flood filled
 red, a colour redefined, yellow text) and `_canvas` shows them on a screen
@@ -244,6 +251,11 @@ The `koracli help` step (KoraCLI step 6d) asks for help each way: `help(plot)`
 and `circle?` in Python, `%HELP GCOL`, F1 on `sound` (its entry, then the
 line typed back at the prompt) and `help pin` in OS mode, each checked by a
 line of its entry.
+The `koracli jobs` step (KoraCLI step 7a) runs `jobprobe.py` in OS mode
+(`job.wait()` woken by a job's end, a wait on `conprobe hang` stopped by
+Ctrl+C, the job killed), then at the prompt keeps `j = !conprobe hang &`,
+sees it in OS mode's `jobs`, kills it with `j.kill()` (no `done` line at
+the next prompt) and checks that `kora.jobs()` is empty.
 The `koracli canvas` step draws on the canvas (KoraCLI step 5d) at
 KoraCLI's prompt in Python mode, a disc, a line and text, and checks a
 screendump: the canvas stays in front after the command. The next command's

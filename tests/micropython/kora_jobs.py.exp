@@ -1,0 +1,26 @@
+== !sleep 1 &
+[15] started
+== !nosuch &
+koracli: no such program: nosuch
+== jobs
+[15] running  sleep 1
+[16] running  sleep 2
+usage: jobs
+== the prompt's report
+[15] done, exit 0
+[16] done, exit 0
+== help(job)
+Python   job = !render scene.k &   job = kora.run("render", "scene.k",
+         background=True)   job.wait()   job.kill()   kora.jobs()
+Classic  !render scene.k &
+BBC      !render scene.k &
+OS mode  render scene.k &   jobs   kill <pid>
+
+A program in the background: the prompt comes back at once, and its end
+is reported at a prompt later ("[12] done, exit 0"). From Python it is a
+job: job.pid, job.command, job.running, job.status (its exit status, None
+while it runs), job.wait() (waits for its end and gives its status; Ctrl+C
+stops waiting, the job goes on) and job.kill() (ends it). One waited for
+or killed is not reported. kora.jobs() and OS mode's jobs list the jobs
+still running.
+kora jobs: all passed
