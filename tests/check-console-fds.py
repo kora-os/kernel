@@ -34,6 +34,10 @@ ALLOWED = {
         {"write(1)"},
         "its stdio is the console it tests; it reports to the kernel console, "
         "which the smoke test reads on the serial line"),
+    "tests/user/forbidprobe.c": (
+        {"write(1)"},
+        "`hold` reports to the kernel console, read on the serial line: its "
+        "stdout may be a port whose server cannot run while it holds the lock"),
     "tests/user/threadprobe.c": (
         {"read(0)", "write(1)"},
         "it tests the kernel: a thread blocked in a console read, and whole "
