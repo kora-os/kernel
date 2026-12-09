@@ -241,6 +241,43 @@ back to KoraCLI when it ends.
 **Differences:** `{expr}` works in Python and BASIC modes only, not in OS
 mode.
 
+### Pipes
+
+*Partly working (step 8b1); a pipe into a program is planned (8b2).*
+`a | b` gives what `a` gives to `b`, in OS mode and after `!`:
+
+```
+$ ls | grep txt
+notes.txt
+README.TXT
+$ dir | sort -r size | head 3
+>>> big = !dir | sort -r size | head 3
+>>> big[0].name
+```
+
+- From a **wrapper** to a wrapper, the object itself passes: `dir | grep
+  txt` gives `File`s, shown as `dir` shows them.
+- From a **program**, its output passes as text (`ls | sort`). Its error
+  output still goes to the screen, and `kora.status` is its status.
+- `< file` gives the file's text to the first command, if it reads a pipe
+  (`grep apple < notes.txt`); `> file` and `>> file` write what the last
+  one gives, as it would be shown.
+- Not yet: a pipe into a program (`dir | cat`, planned in 8b2) and a
+  pipeline in the background with `&`. Both say so and run nothing.
+
+The filters are built in, and work on text lines and on objects alike;
+they give what they kept as it came (`File`s stay a listing of files):
+
+| Filter | Keeps |
+|---|---|
+| `grep [-v] text` | the items whose line contains `text`, in any case (`-v`: the others). A `File`'s line is its name; plain text, no patterns |
+| `head [n]`, `tail [n]` | the first or last `n` items (10) |
+| `sort [-r] [field]` | all of them, sorted by their line, or by a field (`dir \| sort size`); `-r` the other way |
+| `wc` | how many lines, words and characters (`.lines`, `.words`, `.chars`) |
+
+A wrapper of your own reads a pipe when it is registered with `pipe=True`
+(see [Wrappers](#wrappers-new-commands-in-python)).
+
 ### Background jobs and cores
 
 These words at the very end of the line change how the program runs:
@@ -348,6 +385,7 @@ while a program runs, and not read by it, reach the prompt afterwards.
 | `out = !cmd a b` | `out = kora.capture("cmd", "a", "b")` |
 | `!cmd &` and `!cmd @2` | `background=True` (which gives a job), `core=2` |
 | `< in.txt`, `> out.txt`, `>> out.txt` | `stdin="in.txt"`, `stdout="out.txt"`, `append=True` |
+| `!ls \| grep txt` | `kora.cmd.grep("txt", input=kora.capture("ls"))` |
 
 ### Wrappers: new commands in Python
 
@@ -363,6 +401,16 @@ Calling the program by its full path keeps the wrapper from calling itself.
 At the prompt, `!randombin` shows what the wrapper returns (unless that is
 `None`); `x = !randombin` keeps it. `kora.cmd.names()` lists the wrappers,
 and `kora.cmd.unregister("name")` takes one away.
+
+A wrapper that reads a pipe is registered with `pipe=True`. After a `|`,
+or with `< file`, it is called with `input=`, what came before it: a
+wrapper's object, or a program's output or a file's text as a str.
+
+```python
+@kora.cmd.register(pipe=True)
+def upper(*args, input=None):
+    return str(input).upper()
+```
 Wrappers kept in your folder are loaded by the startup file at every start.
 They are KoraCLI's only extension mechanism: there is no separate shell
 scripting language.
@@ -384,6 +432,8 @@ and run as with `!` above, with the same `&`, `@N` and redirection.
   `exit` are built in. `help` lists the commands; `help word` is help on a word, as in
   the other modes (see [Help](#help)).
 - A volume or assign name on its own (`dh0:`) changes directory.
+- Pipes and the filters `grep`, `head`, `tail`, `sort` and `wc`, as with
+  `!` (see [Pipes](#pipes)).
 
 **Differences:** no prefixes, no line numbers and no `{expr}`. OS mode is not
 for scripting: use Python mode for that.

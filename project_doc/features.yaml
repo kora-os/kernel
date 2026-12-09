@@ -373,8 +373,9 @@ categories:
         completed: 2026-12-09
       - id: koracli-pipes
         name: Pipes in OS mode
-        status: planned
-        description: Commands joined with |, passing Python objects between wrappers and text between programs.
+        status: in_progress
+        description: Commands joined with |, passing Python objects between wrappers and text between programs; filters grep, head, tail, sort and wc.
+        prs: [164]
       - id: koracli-help-panel
         name: Help panel
         status: planned

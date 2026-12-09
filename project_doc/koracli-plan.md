@@ -948,7 +948,32 @@ shown once).
   navigation` (`dir` in OS mode, `files = !dir` in Python).
 - [ ] **8b. Pipes in OS mode.** `ls | grep txt`; Python objects passed
   between wrappers rather than text where both ends are wrappers (spec
-  §5.4), text between programs. A design pass first.
+  §5.4), text between programs. Designed 2026-12-09 (spec §5.4), split:
+  - [x] **8b1. Pipelines in Python.** (#164)
+    Built: `|` in `bang.py` (a command line's `pipe`, the stages after
+    the first; `<` only in the first, `>` only in the last); `kora._bang`
+    gives a pipeline, or a lone wrapper, to `kora._pipeline`, which checks
+    every stage before running any, keeps a program's output (a
+    `Captured`, its error output shown), passes a wrapper's object on,
+    feeds `< file`'s text to a wrapper that reads it, and shows, keeps or
+    writes (`>`, `>>`, synced) the last result. `kora.cmd.register(...,
+    pipe=True)` and `reads_pipe`; `kora._listed` gives a str itself and a
+    `File` its name. The filters in `commands.py`: `grep [-v]`, `head`,
+    `tail`, `sort [-r] [field]`, `wc` (a `Count`), giving a list of the
+    kind that came. Refused, nothing run: a pipe into a program or into a
+    wrapper that does not read one, `&` on a pipeline.
+    Tests: `koracli_pipes.py` (unix port: parsing and its mistakes, the
+    Python a `!` line becomes, OS mode's line; pipelines over a stand-in
+    for programs: output to filters, the core, the status, Files through
+    filters, `<` into a filter, `>` and `>>`, the refusals, a wrapper of
+    one's own, filters from code); `koracli_help.py` (the new words); the
+    smoke step `ls /bin lists the programs` (`ls /bin | grep hel`, `dir /bin |
+    sort -r size | head 1`).
+  - [ ] **8b2. Programs in a pipeline.** A port in `_kora` joining two
+    programs (a write waits for the reader; the writer's end is the
+    reader's end of file, the reader's end fails the writer's writes),
+    programs running together; a wrapper's text to a program's stdin
+    (`dir | cat`); `&` on a pipeline.
 - [ ] **8c. The F1 help panel.** F1 on a word opens a side panel with its
   `help.txt` entry and examples, instead of printing it (spec §13).
 - [ ] **8d. Classic BASIC transpiled.** A program compiled to Python the

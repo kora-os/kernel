@@ -7,6 +7,12 @@
 # shell's. dir, volumes, assign, jobs and pwd give objects (step 8a: kora.py's
 # Listing, File, Volume, Assign and Job; pwd a str), which show as the lines
 # they printed before: x = !volumes keeps them.
+#
+# grep, head, tail, sort and wc are filters (step 8b): they read a pipe
+# (dir | grep txt, ls | sort, grep x < notes.txt) and give what they kept
+# as what came: a list of the same kind (Files stay Files), or text's
+# lines as a Listing. An item's line (kora._listed) is what grep and sort
+# look at: a File's name, a Volume's listed line, the text's line.
 
 import os
 
@@ -119,6 +125,129 @@ def sync(*args):
         print("sync: failed")
 
 
+def _items(input):
+    """What came through the pipe, as a list: text's lines, a list's items,
+    a single object alone, nothing for None."""
+    if input is None:
+        return []
+    if isinstance(input, str):
+        lines = input.split("\n")
+        if lines and lines[-1] == "":
+            lines.pop()
+        return lines
+    if isinstance(input, (list, tuple)):
+        return list(input)
+    return [input]
+
+
+def _unfed(name):
+    print("%s: nothing to read: use it after a |, or with < file" % name)
+
+
+def _like(input, items):
+    """`items` as what came: a Listing of the same kind (Files stay Files),
+    else a Listing."""
+    if isinstance(input, kora.Listing):
+        return type(input)(items)
+    return kora.Listing(items)
+
+
+def grep(*args, input=None):
+    if input is None:
+        return _unfed("grep")
+    args = list(args)
+    invert = bool(args) and args[0] == "-v"
+    if invert:
+        args.pop(0)
+    if len(args) != 1:
+        print("usage: grep [-v] text")
+        return None
+    text = args[0].lower()
+    return _like(input, [x for x in _items(input)
+                         if (text in kora._listed(x).lower()) != invert])
+
+
+def _how_many(name, args):
+    if len(args) > 1 or (args and not args[0].isdigit()):
+        print("usage: %s [n]" % name)
+        return None
+    return int(args[0]) if args else 10
+
+
+def head(*args, input=None):
+    if input is None:
+        return _unfed("head")
+    n = _how_many("head", args)
+    return None if n is None else _like(input, _items(input)[:n])
+
+
+def tail(*args, input=None):
+    if input is None:
+        return _unfed("tail")
+    n = _how_many("tail", args)
+    return None if n is None else _like(input, _items(input)[-n:] if n else [])
+
+
+def _key(value):
+    if isinstance(value, str):
+        return (False, value.lower())
+    return (value is None, value)
+
+
+def sort(*args, input=None):
+    if input is None:
+        return _unfed("sort")
+    args = list(args)
+    reverse = "-r" in args
+    if reverse:
+        args.remove("-r")
+    if len(args) > 1:
+        print("usage: sort [-r] [field]")
+        return None
+    items = _items(input)
+    try:
+        if args:
+            keyed = [(_key(getattr(x, args[0])), x) for x in items]
+        else:
+            keyed = [(_key(kora._listed(x)), x) for x in items]
+    except AttributeError:
+        print("sort: no field %s" % args[0])
+        return None
+    try:
+        keyed.sort(key=lambda kx: kx[0], reverse=reverse)
+    except TypeError:
+        print("sort: cannot compare %s" % (args[0] if args else "these"))
+        return None
+    return _like(input, [x for _, x in keyed])
+
+
+class Count:
+    """What wc gives: .lines, .words and .chars."""
+
+    def __init__(self, lines, words, chars):
+        self.lines = lines
+        self.words = words
+        self.chars = chars
+
+    def __repr__(self):
+        return "%d line%s, %d word%s, %d character%s" % (
+            self.lines, "" if self.lines == 1 else "s", self.words,
+            "" if self.words == 1 else "s", self.chars, "" if self.chars == 1 else "s")
+
+
+def wc(*args, input=None):
+    if input is None:
+        return _unfed("wc")
+    if args:
+        print("usage: wc")
+        return None
+    lines = [kora._listed(x) for x in _items(input)]
+    chars = len(input) if isinstance(input, str) else sum(len(t) + 1 for t in lines)
+    return Count(len(lines), sum(len(t.split()) for t in lines), chars)
+
+
 def register():
     for fn in (help, exit, cd, pwd, dir, volumes, assign, jobs, fg, kill, sync):
         kora.cmd.register(fn)
+    for fn in (grep, head, tail, sort, wc):
+        kora.cmd.register(fn, pipe=True)

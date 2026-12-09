@@ -33,7 +33,7 @@ words += list(shell.MACHINE_NAMES) + list(shell.CANVAS_NAMES) + list(shell.SOUND
 words += ["config", "kora", "help", "canvas", "synth", "kora.run", "kora.capture", "kora.row",
           "kora.cursor", "kora.screen_line", "kora.machine", "kora.address", "config.save",
           "jobs", "kora.jobs", "job.wait", "job.kill", "job.fg", "dir", "kora.files",
-          "volumes", "assign", "pwd"]
+          "volumes", "assign", "pwd", "grep", "head", "tail", "sort", "wc", "|"]
 missing = [w for w in words if w not in ("BY", "OF") and helptext.find(w) is None]
 check(not missing, "words without an entry: %s" % " ".join(missing))
 
