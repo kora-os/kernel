@@ -218,7 +218,7 @@ between tasks on different cores waited up to a tick each way. KoraCLI's
 pipes (step 8b2) made it matter: 100 KB through `cat | cat` took over 90 s
 across a Pi 3's cores, against 7.8 s on one, so a follow-up added them:
 
-8. **Reschedule IPIs** (in progress): a wake-up for another core sends it an
+8. **Reschedule IPIs** (in progress, #166): a wake-up for another core sends it an
    inter-processor interrupt (SGI 0 on the GICv2, GICv3 and the Pi 4's
    GIC-400; mailbox 0 of the BCM2836 local controller on the Pi 3), so an
    idle core runs the woken task at once and a busy one switches on its way
