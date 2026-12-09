@@ -103,13 +103,14 @@ def run_os(text):
         return
     words = [tuple(w) for w in c["words"]]
     if len(words) == 1 and len(words[0][0]) > 1 and words[0][0].endswith(":") and \
-            c["stdin"] is None and c["stdout"] is None and not c["background"] and \
+            not c["pipe"] and c["stdin"] is None and c["stdout"] is None and not c["background"] and \
             c["core"] is None:
         kora.run("cd", words[0][0])
         return
     kora._bang(False, words, stdin=tuple(c["stdin"]) if c["stdin"] else None,
                stdout=tuple(c["stdout"]) if c["stdout"] else None, append=c["append"],
-               background=c["background"], core=c["core"], report=True)
+               background=c["background"], core=c["core"], report=True,
+               pipe=[[tuple(w) for w in stage] for stage in c["pipe"]])
 
 
 def basic(state, dialect=None):

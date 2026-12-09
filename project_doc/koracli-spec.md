@@ -233,7 +233,7 @@ Trailing, space-separated tokens at the **end** of the line control how the prog
 - Prompt: `$`. Mode indicator: `OS`.
 - Behaves as a **plain command shell**: every line is an OS command, resolved and run exactly as `!command` (§5.2), including the `&` and `@N` suffixes.
 - **No scripting and no prefixes**: no `%`, no line numbers, no `{expr}` interpolation. Scripting is done in Python mode, and new commands are added as wrappers (§5.3).
-- Shell conveniences: quoting; **redirection** to and from files (`<`, `>`, `>>`); a volume or assign name alone (`dh0:`) changes directory; wildcards *(proposed)*. Pipes are deferred; if added, passing Python objects between commands is preferred over text.
+- Shell conveniences: quoting; **redirection** to and from files (`<`, `>`, `>>`); a volume or assign name alone (`dh0:`) changes directory; wildcards *(proposed)*. **Pipes** (`a | b`, decided 2026-12-09), in OS mode and after `!`: Python objects pass between wrappers, text from a program; a wrapper reads a pipe when registered with `pipe=True` (called with `input=`); the filters `grep`, `head`, `tail`, `sort` and `wc` are built-in wrappers working on text lines and objects alike. Programs in a pipeline run together, joined by a port `_kora` serves (as AmigaOS's `PIPE:` is a handler), with no kernel pipe.
 - **What the shell before KoraCLI had is kept** (`user/shell.c`, which KoraCLI replaces): programs from `c:`, quoting, `&`, `@N`, redirection and the built-ins `cd`, `pwd`, `volumes`, `sync`, `assign`, `kill`, `help` and `exit`. The built-ins are wrappers in `kora.cmd`; `cd` has to be one, since it changes the interpreter's own directory. All of it is there before `shell.c` is removed (phase 1b).
 
 ### 5.5 Paren-less function calls (not planned)

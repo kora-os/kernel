@@ -473,7 +473,22 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
             q.expect(rb"^" + name + rb"\r?$")
         q.expect(rb"exited with 0")
         q.expect(PROMPT)
-    yield "ls /bin lists the programs", ls
+        # Pipes (KoraCLI step 8b1): a program's output to a filter, Files
+        # through filters, a pipe into a program refused.
+        q.send("ls /bin | grep hel\r")
+        q.expect(rb"^hello\r?$")
+        q.expect(PROMPT)
+        q.send("dir /bin | sort -r size | head 1\r")
+        q.expect(rb"^[^ \r\n]+ +\d+\r?$")
+        q.expect(rb"^1 file, \d+ bytes, 0 directories\r?$")
+        q.expect(PROMPT)
+        q.send("ls /bin | wc\r")
+        q.expect(rb"^\d+ lines, \d+ words, \d+ characters\r?$")
+        q.expect(PROMPT)
+        q.send("ls | cat\r")
+        q.expect(rb"koracli: a pipe into a program \(cat\) is not done yet")
+        q.expect(PROMPT)
+    yield "ls /bin lists the programs; pipes and filters", ls
 
     def hello():
         q.send("hello\r")

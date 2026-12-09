@@ -15,7 +15,10 @@
 #   - {expr} a Python value: a list or tuple alone as a word gives one
 #     argument per item, any other value str(value), inside a word or not;
 #     {{ and }} are braces;
-#   - < file, > file, >> file: redirection;
+#   - < file, > file, >> file: redirection, < in the first command, > and
+#     >> in the last;
+#   - a | b: a pipeline (step 8b), the first command's result the next's
+#     input;
 #   - & and @N as the last words: in the background, on core N.
 #
 # OS mode reads its lines the same way, without {expr} (interpolate=False).
@@ -60,7 +63,7 @@ def _expression(text, i):
 
 
 def tokens(text, interpolate=True):
-    """The command line's tokens: ("op", "<" or ">" or ">>"), or ("word",
+    """The command line's tokens: ("op", "<", ">", ">>" or "|"), or ("word",
     pieces, quoted), a piece being text or ("expr", source)."""
     out = []
     i = 0
@@ -70,7 +73,7 @@ def tokens(text, interpolate=True):
         if c in " \t":
             i += 1
             continue
-        if c in "<>":
+        if c in "<>|":
             op = ">>" if text.startswith(">>", i) else c
             out.append(("op", op))
             i += len(op)
@@ -88,7 +91,7 @@ def tokens(text, interpolate=True):
                 quoted = True  # an escaped & or @N is no suffix
                 i += 2
                 continue
-            if quote is None and c in " \t<>":
+            if quote is None and c in " \t<>|":
                 break
             if quote is None and c in "'\"":
                 quote = c
@@ -139,8 +142,9 @@ def _suffix(token):
 
 
 def parse(text, interpolate=True):
-    """A command line: a dict with words (each a list of pieces), stdin and
-    stdout (a word's pieces, or None), append, background and core."""
+    """A command line: a dict with words (each a list of pieces), pipe (the
+    words of each command after a |), stdin and stdout (a word's pieces, or
+    None), append, background and core."""
     toks = tokens(text, interpolate)
     background = False
     core = None
@@ -155,29 +159,39 @@ def parse(text, interpolate=True):
         else:
             break
         toks.pop()
-    words = []
+    stages = [[]]
     stdin = stdout = None
     append = False
     i = 0
     while i < len(toks):
         t = toks[i]
+        if t == ("op", "|"):
+            if not stages[-1]:
+                raise CommandError("| needs a command before it")
+            if stdout is not None:
+                raise CommandError("> goes in the last command, after the last |")
+            stages.append([])
+            i += 1
+            continue
         if t[0] == "op":
             if i + 1 >= len(toks) or toks[i + 1][0] != "word":
                 raise CommandError("%s needs a file" % t[1])
             target = toks[i + 1][1]
             if t[1] == "<":
+                if len(stages) > 1:
+                    raise CommandError("< goes in the first command, before the first |")
                 stdin = target
             else:
                 stdout = target
                 append = t[1] == ">>"
             i += 2
             continue
-        words.append(t[1])
+        stages[-1].append(t[1])
         i += 1
-    if not words:
-        raise CommandError("no command")
-    return {"words": words, "stdin": stdin, "stdout": stdout, "append": append,
-            "background": background, "core": core}
+    if not stages[-1]:
+        raise CommandError("| needs a command after it" if len(stages) > 1 else "no command")
+    return {"words": stages[0], "pipe": stages[1:], "stdin": stdin, "stdout": stdout,
+            "append": append, "background": background, "core": core}
 
 
 def _pieces_code(pieces):
@@ -195,6 +209,9 @@ def command_code(text, capturing):
     c = parse(text)
     words = "[%s]" % ", ".join(_pieces_code(w) for w in c["words"])
     args = [repr(capturing), words]
+    if c["pipe"]:
+        args.append("pipe=[%s]" % ", ".join(
+            "[%s]" % ", ".join(_pieces_code(w) for w in stage) for stage in c["pipe"]))
     if c["stdin"] is not None:
         args.append("stdin=" + _pieces_code(c["stdin"]))
     if c["stdout"] is not None:
