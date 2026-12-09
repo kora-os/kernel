@@ -14,10 +14,14 @@
 #                       With kora.serve_jobs (step 7b) the jobs' output comes
 #                       here: the sleeper's in .output and new_output(), and
 #                       a flood's past what _kora holds (the wait goes on).
+#                       What _kora holds for a job survives collections: a
+#                       job's text, held while Python allocates and calls
+#                       gc.collect(), comes out byte for byte.
 #                       Prints "jobprobe: ok".
 #   jobprobe.py sleep   prints a line, sleeps a second, prints a word with no
 #                       newline after it, then exits with 5.
 #   jobprobe.py flood   prints 100000 bytes, then exits.
+#   jobprobe.py held    prints HELD_LINES numbered lines in bursts, then exits.
 #   jobprobe.py tick    prints "jobprobe: tick N" for N from 1 to 5, 0.4 s
 #                       apart: KoraCLI shows them above the prompt.
 #   jobprobe.py ask     asks "jobprobe: name? " and reads a line (step 7c: in
@@ -25,16 +29,32 @@
 #                       "jobprobe: hello NAME" and exits with 3.
 #
 # A failed check prints "jobprobe: FAILED ..." and the script exits with 1.
+import gc
 import sys
 
+import _kora
 import kora
 import time
+
+HELD_LINES = 64
 
 
 def check(ok, what):
     if not ok:
         print("jobprobe: FAILED", what)
         sys.exit(1)
+
+
+def held_line(n):
+    return "jobprobe: held %02d %s\n" % (n, chr(ord("a") + n % 26) * (40 + n % 23))
+
+
+def churn(fill):
+    """Allocations enough for collections, the last ones kept: they take the
+    blocks a collection freed, and fill them with `fill`."""
+    junk = [bytes([fill]) * (48 + n % 300) for n in range(300)]
+    gc.collect()
+    return junk
 
 
 if sys.argv[1:] == ["sleep"]:
@@ -46,6 +66,12 @@ if sys.argv[1:] == ["flood"]:
     line = "x" * 99 + "\n"
     for _ in range(1000):
         print(line, end="")
+    sys.exit(0)
+if sys.argv[1:] == ["held"]:
+    for n in range(HELD_LINES):
+        print(held_line(n), end="")
+        if n % 8 == 7:
+            time.sleep(0.02)
     sys.exit(0)
 if sys.argv[1:] == ["ask"]:
     name = input("jobprobe: name? ")
@@ -81,6 +107,29 @@ check(flood.wait() == 0, "a flood waited for: %r" % (flood,))
 check(len(flood.output) == kora.OUTPUT_KEPT and flood.output.endswith("x\n"),
       "its last %d characters kept: %d" % (kora.OUTPUT_KEPT, len(flood.output)))
 check(len(kora.new_output()) == 100000, "all of it to show")
+
+# The job's text is held in _kora (no kora.Job takes it) while we allocate
+# and collect, before and after its end; then taken and compared.
+held = _kora.execute(["micropython", "sys:tests/jobprobe.py", "held"], background=True)
+keep = None
+for tries in range(300):
+    keep = churn(0x23 + tries % 64)
+    time.sleep(0.02)  # served meanwhile
+    if any(pid == held for pid, _ in _kora.reap()):
+        break
+else:
+    check(False, "the held job never ended")
+for fill in (0x41, 0x5A, 0x7E):
+    keep = churn(fill)
+taken = "".join(text for pid, text in _kora.job_output() if pid == held)
+keep = None
+expected = "".join(held_line(n) for n in range(HELD_LINES))
+if taken != expected:
+    at = 0
+    while at < min(len(taken), len(expected)) and taken[at] == expected[at]:
+        at += 1
+    check(False, "held text after collections: %d bytes, %d expected, apart at %d: %r"
+          % (len(taken), len(expected), at, taken[at:at + 24]))
 
 print("jobprobe: waiting")
 try:
