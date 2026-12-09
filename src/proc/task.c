@@ -20,6 +20,7 @@
 #include "proc/task.h"
 #include "arch/irq.h"
 #include "arch/percpu.h"
+#include "arch/smp.h"
 #include "arch/spinlock.h"
 #include "lib/panic.h"
 #include "arch/systick.h"
@@ -61,10 +62,11 @@ static task_t *volatile bkl_holder;  // diagnostics
 #define current (this_cpu()->curr)
 
 // Every core's idle task: what it runs when none of its tasks can. It waits
-// for interrupts and looks for work after each one (its own tick, every 10 ms,
-// at the latest: there are no inter-processor interrupts). A secondary core's
-// idle task is its boot thread; core 0's has a stack of its own, because core
-// 0's boot thread is task 0, which blocks like any other task.
+// for interrupts and looks for work after each one: a wake-up from another
+// core sends a reschedule IPI, and its own tick comes every 10 ms. A
+// secondary core's idle task is its boot thread; core 0's has a stack of its
+// own, because core 0's boot thread is task 0, which blocks like any other
+// task.
 static task_t idle_tasks[MAX_CPUS];
 static uint8_t idle0_stack[KSTACK_PAGES * PAGE_SIZE] __attribute__((aligned(16)));
 
@@ -285,8 +287,17 @@ void proc_messages_back(struct process *p) {
 // core's run queue. One IRQ-safe sched_lock covers all of them: wake-ups often
 // cross cores (a keyboard interrupt on core 0 wakes a shell on core 1, a child
 // exiting wakes its parent elsewhere), and with at most four cores under the
-// BKL a lock per queue would only add lock ordering. The woken task's core
-// notices on its next interrupt (its tick, within 10 ms): no IPIs.
+// BKL a lock per queue would only add lock ordering.
+//
+// A wake-up sets the woken task's core's need_resched. For a task of another
+// core it also sends that core a reschedule IPI (smp_send_reschedule, under
+// sched_lock: an MMIO or system register write, no lock), so the core looks
+// at once rather than on its next tick: an idle one leaves WFI and switches
+// to the task, one running a program switches on its way back to EL0, and
+// one in the kernel when it returns to EL0 or blocks, as before. One IPI per
+// core is in flight at a time (cpu.ipi_pending), however many tasks a wake
+// makes runnable there. Without it every message between tasks on different
+// cores waited up to a tick (10 ms) each way.
 
 // Run-queue slot 0 is the boot task, slot i + 1 is tasks[i].
 static task_t *slot_task(int slot) {
@@ -417,6 +428,7 @@ static void make_runnable(task_t *t) {
     t->wq = NULL;
     t->wq_next = NULL;
     cpus[t->core].need_resched = true;  // its own core, maybe another one
+    smp_send_reschedule(t->core);        // nothing if it is this one
 }
 
 // Is `t` blocked for `why` on `what` (for BLOCK_CHILD, or on any child)?

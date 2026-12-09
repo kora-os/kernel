@@ -2,7 +2,8 @@
 //
 // Legacy Broadcom interrupt controller for the Raspberry Pi 3 (and QEMU
 // raspi3b): BCM2835 enable/pending registers for peripheral IRQs 0..63, and
-// the BCM2836 per-core local controller for the generic timer. See intc.h.
+// the BCM2836 per-core local controller for the generic timer and the
+// inter-processor interrupt (mailbox 0 of each core). See intc.h.
 
 #include "peripherals/irq.h"
 
@@ -25,6 +26,14 @@ static uintptr_t irq_source(void) {
     return CORE0_IRQ_SOURCE + 4 * this_cpu()->id;
 }
 
+static uintptr_t mbox_intcntl(void) {
+    return CORE0_MBOX_INTCNTL + 4 * this_cpu()->id;
+}
+
+static uintptr_t mbox0_rdclr(unsigned core) {
+    return CORE0_MBOX0_RDCLR + 16 * core;
+}
+
 void intc_init(void) {
     // Mask every peripheral IRQ to start from a known-quiet state.
     write32(DISABLE_IRQS_1, 0xFFFFFFFF);
@@ -35,6 +44,8 @@ void intc_init(void) {
 
 void intc_init_cpu(void) {
     write32(timer_irqcntl(), 0);
+    write32(mbox_intcntl(), 0);
+    write32(mbox0_rdclr(this_cpu()->id), 0xFFFFFFFF);  // nothing left from before
     asm volatile("dsb sy" ::: "memory");
 }
 
@@ -46,6 +57,14 @@ static void route_local_timer(unsigned irq, int on) {
     write32(timer_irqcntl(), on ? (cntl | bit) : (cntl & ~bit));
 }
 
+// Local sources 4..7 are the core's mailboxes 0..3, enabled (as IRQs, bits
+// 0..3) in its mailbox interrupt control register.
+static void route_local_mailbox(unsigned irq, int on) {
+    uint32_t bit = 1u << (irq - IRQ_LOCAL_BASE - 4);
+    uint32_t cntl = read32(mbox_intcntl());
+    write32(mbox_intcntl(), on ? (cntl | bit) : (cntl & ~bit));
+}
+
 void intc_enable(unsigned irq) {
     if (irq < 32) {
         write32(ENABLE_IRQS_1, 1u << irq);
@@ -53,6 +72,8 @@ void intc_enable(unsigned irq) {
         write32(ENABLE_IRQS_2, 1u << (irq - 32));
     } else if (irq < IRQ_LOCAL_BASE + 4) {
         route_local_timer(irq, 1);
+    } else if (irq < IRQ_LOCAL_BASE + 8) {
+        route_local_mailbox(irq, 1);
     }
     asm volatile("dsb sy" ::: "memory");
 }
@@ -64,6 +85,8 @@ void intc_disable(unsigned irq) {
         write32(DISABLE_IRQS_2, 1u << (irq - 32));
     } else if (irq < IRQ_LOCAL_BASE + 4) {
         route_local_timer(irq, 0);
+    } else if (irq < IRQ_LOCAL_BASE + 8) {
+        route_local_mailbox(irq, 0);
     }
     asm volatile("dsb sy" ::: "memory");
 }
@@ -76,11 +99,25 @@ static void dispatch_pending(uint32_t pending, unsigned base) {
     }
 }
 
+// Setting a bit in a core's mailbox 0 raises its interrupt until the core
+// clears the mailbox again.
+void intc_send_ipi(unsigned core) {
+    asm volatile("dsb ishst" ::: "memory");  // the waker's stores first
+    write32(CORE0_MBOX0_SET + 16 * core, 1);
+}
+
 void intc_handle(void) {
     uint32_t source = read32(irq_source());
 
-    // Local per-core sources: generic-timer events (bits 0..3).
-    dispatch_pending(source & 0xF, IRQ_LOCAL_BASE);
+    // Mailbox 0 is only ever the reschedule IPI: clear it before handling it,
+    // so one sent meanwhile raises the interrupt again.
+    if (source & CORE_IRQ_MBOX0) {
+        write32(mbox0_rdclr(this_cpu()->id), 0xFFFFFFFF);
+    }
+
+    // Local per-core sources: generic-timer events (bits 0..3), mailbox 0
+    // (bit 4).
+    dispatch_pending(source & (0xF | CORE_IRQ_MBOX0), IRQ_LOCAL_BASE);
 
     // Peripheral (GPU) IRQs are signalled by one aggregate bit; the specific
     // lines come from the BCM2835 pending registers.

@@ -8,6 +8,8 @@ void gic3_init_cpu(void);
 void gic3_enable(unsigned irq);
 void gic3_disable(unsigned irq);
 void gic3_handle(void);
+// Raise SGI `sgi` on `core` (one that has run gic3_init_cpu).
+void gic3_send_sgi(unsigned core, unsigned sgi);
 
 // Shared with the GICv2 code: make the virtio-mmio SPIs the device tree marks
 // rising-edge edge-triggered in GICD_ICFGR (same layout in both versions).

@@ -6,14 +6,19 @@
 // non-secure group before the kernel starts, so the kernel, running
 // non-secure at EL1, owns the distributor and CPU interface from here. All
 // interrupts go to core 0 at one priority, level-triggered: the same setup as
-// Circle's interruptgic.cpp.
+// Circle's interruptgic.cpp. SGI 0 is the reschedule IPI between cores.
 
 #include "peripherals/irq.h"
 
 #if RPI_VERSION == 4 || defined(KORAOS_VIRT)
 
+#include "arch/percpu.h"
 #include "intc.h"
 #include "memory_access.h"
+
+// Each core's CPU interface bit, for GICD_SGIR's target list: what the core
+// reads in the banked GICD_ITARGETSR0 (usually 1 << core).
+static uint8_t cpu_target[MAX_CPUS];
 
 #ifdef KORAOS_VIRT
 #include "gic3.h"
@@ -89,6 +94,9 @@ void intc_init_cpu(void) {
 #endif
     write32(GICC_PMR, GICC_PMR_ALLOW_ALL);  // let every priority through
     write32(GICC_CTLR, GICC_CTLR_ENABLE);
+    unsigned id = this_cpu()->id;
+    uint8_t target = (uint8_t)read32(GICD_ITARGETSR0);  // the SGI 0 byte: ourselves
+    cpu_target[id] = target != 0 ? target : (uint8_t)(1u << id);
     asm volatile("dsb sy" ::: "memory");
 }
 
@@ -114,6 +122,18 @@ void intc_disable(unsigned irq) {
     asm volatile("dsb sy" ::: "memory");
 }
 
+void intc_send_ipi(unsigned core) {
+#ifdef KORAOS_VIRT
+    if (gic3()) {
+        gic3_send_sgi(core, IRQ_IPI);
+        return;
+    }
+#endif
+    asm volatile("dsb ishst" ::: "memory");  // the waker's stores first
+    // Target list filter 0: the cores in bits 23:16.
+    write32(GICD_SGIR, (uint32_t)cpu_target[core] << 16 | IRQ_IPI);
+}
+
 void intc_handle(void) {
 #ifdef KORAOS_VIRT
     if (gic3()) {
@@ -122,7 +142,8 @@ void intc_handle(void) {
     }
 #endif
     // Acknowledge until the CPU interface reports nothing pending. Reading IAR
-    // activates the IRQ; writing the same value to EOIR completes it.
+    // activates the IRQ; writing the same value to EOIR completes it (for an
+    // SGI, IAR also names the sending core, which EOIR needs back).
     for (;;) {
         uint32_t iar = read32(GICC_IAR);
         unsigned irq = iar & GICC_IAR_ID_MASK;

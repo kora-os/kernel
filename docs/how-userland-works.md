@@ -150,8 +150,9 @@ pointer) saved by `cpu_switch` when it is switched out
   core with the fewest tasks, or the one asked for (`SPAWN_CORE(n)`, the
   shell's `cmd @n`). Each core runs only its own tasks, so programs on
   different cores run in parallel; a core with nothing to do runs its idle task
-  in `WFI` and picks up new work on its next tick (no inter-processor
-  interrupts), so a wake-up from another core takes up to 10 ms to start.
+  in `WFI`. A task woken from another core (a message, a signal, a child's
+  end) gets its core a reschedule IPI, so it runs within microseconds, not
+  at that core's next tick.
 - Each core's 100 Hz timer tick ends the running task's time slice; the switch
   to that core's next runnable task (round robin) happens on its way back to EL0. The kernel
   itself is not preemptible: a task in a syscall runs until it returns or

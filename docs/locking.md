@@ -24,7 +24,10 @@ in `WFE` and releasing with `STLR`, which wakes the waiters.
 Per-CPU data ([`arch/percpu.h`](../include/arch/percpu.h)) lives in a
 `struct cpu` that `TPIDR_EL1` points at: the running task, the
 reschedule flag, the FP/SIMD owner and the held-lock count. Only the owning core
-writes its entry, so it needs no lock.
+writes its entry, so it needs no lock, except the two fields wake-ups set
+from other cores: the reschedule flag (under `sched`) and whether a
+reschedule IPI is on its way (`ipi_pending`, atomic exchanges; see
+[smp.md](smp.md#reschedule-ipis)).
 
 ## The big kernel lock
 
@@ -92,7 +95,9 @@ Take locks only in this order (a lock may be skipped, never taken backwards):
    and signals (a thread's received bits and the ones it waits for, set from
    any context, interrupts included); held across a context switch and
    released by the task switched to. Ports set signals after releasing
-   `ports`
+   `ports`. A wake-up for another core sends it a reschedule IPI under
+   `sched`: sending is a store to the interrupt controller and takes no
+   lock, and the IPI's handler takes none either
 8. `heap` (`src/mm/kmalloc.c`), then `frames` (`src/mm/frame_alloc.c`)
 9. `irq table` (`src/arch/irq.c`): handler registration against dispatch
 10. `printf` (`src/lib/panic.c`): whole writes to the serial line (`printf`

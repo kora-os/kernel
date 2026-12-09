@@ -8,7 +8,8 @@
 // interrupt (SPI) to core 0. Each core owns a redistributor frame, found by
 // matching its MPIDR, which holds its SGI/PPI state (the timer); the CPU
 // interface is the ICC_* system registers. Everything is Group 1 at one
-// priority, level-triggered, like the GICv2 setup.
+// priority, level-triggered, like the GICv2 setup. SGIs, the reschedule IPI,
+// go out through ICC_SGI1R_EL1, addressed by the target core's affinity.
 
 #ifdef KORAOS_VIRT
 
@@ -43,6 +44,9 @@
 #define GICR_WAKER_ASLEEP  BIT(2)
 
 #define ICC_IAR_SPECIAL    1020      // 1020..1023: nothing (more) to handle
+
+// Each core's MPIDR, recorded by gic3_init_cpu, for ICC_SGI1R_EL1.
+static uint64_t core_mpidr[MAX_CPUS];
 
 static void wait_distributor(void) {
     while (read32(GICD_CTLR) & GICD_CTLR_RWP) {
@@ -104,6 +108,9 @@ void gic3_init(void) {
 }
 
 void gic3_init_cpu(void) {
+    uint64_t mpidr;
+    asm volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    core_mpidr[this_cpu()->id] = mpidr;
     uintptr_t rd = find_redistributor();
     this_cpu()->gic_redist = rd;
     if (rd == 0) {
@@ -160,6 +167,18 @@ void gic3_disable(unsigned irq) {
         wait_distributor();
     }
     asm volatile("dsb sy" ::: "memory");
+}
+
+// ICC_SGI1R_EL1: Aff3 [55:48], Aff2 [39:32], INTID [27:24], Aff1 [23:16] and
+// the target list [15:0], one bit per Aff0 (0..15, as on virt) in that cluster.
+void gic3_send_sgi(unsigned core, unsigned sgi) {
+    uint64_t mpidr = core_mpidr[core];
+    uint64_t sgi1r = ((mpidr >> 32) & 0xff) << 48 | ((mpidr >> 16) & 0xff) << 32 |
+                     (uint64_t)(sgi & 0xf) << 24 | ((mpidr >> 8) & 0xff) << 16 |
+                     (1ull << (mpidr & 0xf));
+    // The waker's stores first: a system register write is not ordered with
+    // memory by a DMB.
+    asm volatile("dsb ishst\n\tmsr icc_sgi1r_el1, %0\n\tisb" ::"r"(sgi1r) : "memory");
 }
 
 void gic3_handle(void) {

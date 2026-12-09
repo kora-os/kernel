@@ -42,6 +42,7 @@
 #define GICD_IPRIORITYR0 (GICD_BASE + 0x400)  // 8 bits per IRQ
 #define GICD_ITARGETSR0  (GICD_BASE + 0x800)  // 8 bits per IRQ (CPU mask)
 #define GICD_ICFGR0      (GICD_BASE + 0xC00)  // 2 bits per IRQ
+#define GICD_SGIR        (GICD_BASE + 0xF00)  // software generated interrupts
 
 #define GICC_CTLR (GICC_BASE + 0x000)
 #define GICC_PMR  (GICC_BASE + 0x004)
@@ -62,6 +63,7 @@
 #define GIC_SPI(n) (32 + (n))
 
 #define IRQ_VC(n)        GIC_SPI(64 + (n))
+#define IRQ_IPI          0            // SGI 0: reschedule (arch/smp.h)
 #define IRQ_TIMER_CNTPNS GIC_PPI(14)  // non-secure physical timer (CNTP_EL0)
 #define IRQ_PCIE_INTA    GIC_SPI(143) // PCIe INTA: the VL805 xHCI controller
 #define IRQ_COUNT        256
@@ -89,7 +91,10 @@
 #define LOCAL_PRESCALER        (LOCAL_BASE + 0x008)
 #define LOCAL_GPU_ROUTING      (LOCAL_BASE + 0x00C)
 #define CORE0_TIMER_IRQCNTL    (LOCAL_BASE + 0x040)
+#define CORE0_MBOX_INTCNTL     (LOCAL_BASE + 0x050)  // + 4 * core
 #define CORE0_IRQ_SOURCE       (LOCAL_BASE + 0x060)
+#define CORE0_MBOX0_SET        (LOCAL_BASE + 0x080)  // + 16 * core, write-only
+#define CORE0_MBOX0_RDCLR      (LOCAL_BASE + 0x0C0)  // + 16 * core, write 1s to clear
 
 // CORE0_TIMER_IRQCNTL bits: route each generic-timer event to this core's IRQ.
 #define LOCAL_TIMER_IRQ_CNTPNS BIT(1)  // non-secure physical timer (CNTP_EL0)
@@ -99,6 +104,7 @@
 #define CORE_IRQ_CNTPNS BIT(1)
 #define CORE_IRQ_CNTHP  BIT(2)
 #define CORE_IRQ_CNTV   BIT(3)
+#define CORE_IRQ_MBOX0  BIT(4)  // mailboxes 0..3 are bits 4..7
 #define CORE_IRQ_GPU    BIT(8)  // a peripheral IRQ is pending (read BCM2835 regs)
 
 // Peripheral IRQs occupy 0..63 exactly as in the BCM2835 pending registers;
@@ -106,6 +112,7 @@
 #define IRQ_VC(n)        (n)
 #define IRQ_LOCAL_BASE   64
 #define IRQ_TIMER_CNTPNS (IRQ_LOCAL_BASE + 1)  // matches CORE_IRQ_CNTPNS bit
+#define IRQ_IPI          (IRQ_LOCAL_BASE + 4)  // mailbox 0: reschedule (arch/smp.h)
 #define IRQ_COUNT        96
 
 #endif

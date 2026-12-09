@@ -493,6 +493,12 @@ program killed while it sleeps in `port_wait`. `sigprobe` checks signals:
 allocation, set, clear and wait, a thread waking another (on another core
 when there is one), 50 messages and a child's end served from one
 `sig_wait`, as a console handler does, and a program killed in `sig_wait`.
+`wakeprobe` measures wake-ups across cores: two threads pass a message back
+and forth over two ports, 200 round trips on one core, then on two idle
+cores and with the receiver's core busy running a spinner; the smoke test
+prints the averages and worst cases, and it fails if a round trip across
+cores averages a quarter of a tick (the reschedule IPI makes it tens of
+microseconds; without it, one to two ticks).
 `faultprobe` checks machine access (KoraCLI step 4a): the memory map from
 `machine_info` (its regions listed, its stack and heap in RAM, nothing past
 4 GB, the Pi's peripherals a device region), a handler catching a read of

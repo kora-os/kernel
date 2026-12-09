@@ -5,7 +5,9 @@
 
 // Per-CPU data. Each core's TPIDR_EL1 points at its own struct cpu, so
 // this_cpu() is a single register read and needs no lock: only the owning
-// core touches its own entry (other cores may read it for diagnostics).
+// core touches its own entry (other cores may read it for diagnostics), but
+// for need_resched (set under sched_lock) and ipi_pending (atomic), which
+// wake-ups set from any core.
 
 #define MAX_CPUS 4
 
@@ -19,6 +21,8 @@ struct cpu {
     struct task *switched_from;  // the task the last context switch left
     struct task *idle;        // its boot thread (task 0 on core 0)
     volatile bool need_resched;  // switch tasks on the next return to EL0
+    bool ipi_pending;         // a reschedule IPI is on its way (set by others)
+    uint64_t ipis;            // reschedule IPIs this core took
     struct task *fp_owner;    // whose state is in this core's FP/SIMD registers
     int locks_held;           // spinlocks this core holds (debug checks)
     bool panicking;           // panic(): bypass locks so the message gets out
