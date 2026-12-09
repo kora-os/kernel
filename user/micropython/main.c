@@ -69,6 +69,12 @@ int main(int argc, char **argv) {
         return 1;
     }
     gc_init(heap, heap + MICROPY_KORA_HEAP_FIRST);
+    char *pystack = malloc(MICROPY_KORA_PYSTACK_SIZE);  // Python's frames (mpconfigport.h)
+    if (pystack == NULL) {
+        fputs("micropython: out of memory\n", stderr);
+        return 1;
+    }
+    mp_pystack_init(pystack, pystack + MICROPY_KORA_PYSTACK_SIZE);
     sig_alloc(SIG_BREAK);  // Ctrl+C is KeyboardInterrupt (hal.c)
     mp_init();
     readline_init0();

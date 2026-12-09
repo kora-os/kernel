@@ -202,8 +202,11 @@ def nested(dims, default):
 
 
 def base_name(key):
-    """A variable's name without its type suffix: what Python calls it."""
-    return key[:-1] if key[-1:] in ("$", "%") else key
+    """A variable's name without its type suffix: what Python calls it.
+    (No slice for a name without one: a slice is an allocation of two of
+    the heap's blocks, and those in a loop slow MicroPython's allocator.)"""
+    c = key[-1]
+    return key[:-1] if c == "$" or c == "%" else key
 
 
 def from_python(suffix, v):
@@ -352,18 +355,24 @@ class Runtime:
         self.created = set()  # Python names BASIC made (RUN takes them away)
         self.unresolved = set()  # names Python has none for, until it runs again
         self.vars = {}
+        # The values BASIC reads, by key, while Python cannot change them:
+        # cleared whenever Python may have run (a line typed, SYS), filled
+        # by reads and writes. Lines compiled to Python (step 8d) read it.
+        self.fast = {}
+        self.to_python = False  # compile lines to Python (a dialect that can)
+        self.compiling = None  # the number of the line being compiled
         self.arrays = {}
         self.stack = []
         self.data = None
         self.data_pos = 0
-        self.code = {}  # line number: (text, statements, keywords)
+        self.code = {}  # line number: (text, statements, keywords, function)
         self.order = []
         self.index = {}
         self.order_version = -1
         self.wends = {}  # a WHILE's place: the place after its end
         self.li = -1
         self.si = 0
-        self.direct = ([], [])
+        self.direct = ([], [], None)
         self.halted = None
         self.no_cont = False  # stopped inside a call: CONT cannot go back into it
         self.cont = None
@@ -424,18 +433,50 @@ class Runtime:
                 if n not in self.program.lines:
                     del self.code[n]
 
+    def set_python(self, on):
+        """Lines compiled to Python (step 8d), or to closures only: the
+        lines compiled the other way are compiled again."""
+        on = bool(on)
+        if on != self.to_python:
+            self.to_python = on
+            self.code = {}
+
+    def _compile(self, text):
+        """A line's statements, their keywords, and the line as one Python
+        function (or None): compile_line gives the first two, or all three
+        in a dialect that compiles lines to Python."""
+        got = self.compile_line(text)
+        return got if len(got) == 3 else (got[0], got[1], None)
+
     def compiled(self, li):
-        """Line `li`'s statements and their keywords."""
+        """Line `li`'s statements, their keywords, and its function: called
+        with the statement to start at, it runs to the line's end (None) or
+        until one moved the program (True), as the statements would."""
         if li < 0:
             return self.direct
+        c = self._line(li)
+        return c[1], c[2], c[3]
+
+    def _line(self, li):
+        """Line `li` compiled: (text, statements, keywords, function), the
+        tuple kept, so the run makes no new one for every line it goes to
+        (a line typed without a number is a new one: it runs once)."""
+        if li < 0:
+            d = self.direct
+            return None, d[0], d[1], d[2]
         number = self.order[li]
         text = self.program.lines[number]
         c = self.code.get(number)
         if c is not None and c[0] is text:
-            return c[1], c[2]
-        stmts, kinds = self.compile_line(text)
-        self.code[number] = (text, stmts, kinds)
-        return stmts, kinds
+            return c
+        self.compiling = number
+        try:
+            stmts, kinds, fn = self._compile(text)
+        finally:
+            self.compiling = None
+        c = (text, stmts, kinds, fn)
+        self.code[number] = c
+        return c
 
     # Running.
 
@@ -449,8 +490,9 @@ class Runtime:
         names = self.names  # in place: compiled lines hold this dict
         for b in [b for b, py in names.items() if py not in self.created]:
             del names[b]
+        self.fast.clear()
         try:
-            self.direct = self.compile_line(text)
+            self.direct = self._compile(text)
         except BasicError as e:
             self.report(e, None)
             return
@@ -500,23 +542,34 @@ class Runtime:
         or a typed line's), True when one halted the program."""
         li = self.li
         i = self.si
-        stmts = self.compiled(li)[0]
+        c = self._line(li)
+        stmts = c[1]
+        fn = c[3]
+        program = self.program
+        version = program.version
         while True:
-            n = len(stmts)
-            while i < n:
-                self.si = i
-                if stmts[i]():
-                    break
-                i += 1
+            if fn is not None:
+                moved = fn(i)  # the line compiled to Python
             else:
-                i = -1
-            if i >= 0:
+                moved = None
+                n = len(stmts)
+                while i < n:
+                    self.si = i
+                    if stmts[i]():
+                        moved = True
+                        break
+                    i += 1
+            if moved:
                 # Moved: a jump, a skip to the line's end, or an end.
                 if self.halted is not None:
                     return True
-                li = self.li
                 i = self.si
-                stmts = self.compiled(li)[0]
+                if self.li != li or program.version != version:
+                    li = self.li
+                    version = program.version
+                    c = self._line(li)
+                    stmts = c[1]
+                    fn = c[3]
                 if i < len(stmts):
                     continue
             # Past this line's end: the next line, if there is one.
@@ -528,7 +581,9 @@ class Runtime:
             li += 1
             self.li = li
             self.si = i = 0
-            stmts = self.compiled(li)[0]
+            c = self._line(li)
+            stmts = c[1]
+            fn = c[3]
 
     def trap(self, e):
         """Whether the program handles error `e` itself (BBC's ON ERROR),
@@ -585,9 +640,13 @@ class Runtime:
         if j < 0:
             raise BasicError("NEXT WITHOUT FOR")
         _, k, limit, step, li, si = stack[j]
-        del stack[j + 1:]
-        v = finite(self.scalar_get(k) + step)
-        self.scalar_set(k, v if not k.endswith("%") else to_int(v))
+        if j + 1 < len(stack):
+            del stack[j + 1:]
+        v = self.fast.get(k, MISSING)
+        if v is MISSING:
+            v = self.scalar_get(k)
+        v = finite(v + step)
+        self.scalar_set(k, v if k[-1] != "%" else to_int(v))
         if (step >= 0 and v <= limit) or (step < 0 and v >= limit):
             self.li = li
             self.si = si
@@ -675,6 +734,7 @@ class Runtime:
         self.names.clear()
         self.unresolved.clear()
         self.vars.clear()
+        self.fast.clear()
         self.arrays.clear()
         self.stack.clear()
         self.data = None
@@ -689,6 +749,7 @@ class Runtime:
         base = base_name(key)
         suffix = key[len(base):]
         variables = self.vars
+        fast = self.fast
         ns = self.ns
         exports = self.exports
         names = self.names
@@ -711,12 +772,34 @@ class Runtime:
             if conv is not None:
                 v = conv(v)
             variables[key] = v
+            fast[key] = v
             py = names.get(base)
             if py is None:
                 py = self.name_for(base, spelling)
             ns[py] = v
             exports[py] = v
         return get, set_
+
+    def read(self, key, spelling):
+        """Variable `key`'s value, as a scalar()'s read gives it, kept in
+        `fast` for the reads after it (a line compiled to Python reads
+        there first)."""
+        base = base_name(key)
+        py = self.names.get(base)
+        if py is None:
+            py = self.resolve(base, spelling)
+        if py is not None:
+            v = self.ns.get(py, MISSING)
+            if v is not MISSING and v is not self.exports.get(py, MISSING):
+                v = from_python(key[len(base):], v)  # Python's, newer
+                self.vars[key] = v
+                self.fast[key] = v
+                return v
+        v = self.vars.get(key, MISSING)
+        if v is MISSING:
+            return self.unset(key)
+        self.fast[key] = v
+        return v
 
     def resolve(self, base, spelling):
         """The Python name BASIC's `base` reads, or None: the same spelling,
@@ -793,6 +876,7 @@ class Runtime:
 
     def scalar_set(self, key, v):
         self.vars[key] = v
+        self.fast[key] = v
         base = base_name(key)
         py = self.names.get(base)
         if py is None:
@@ -818,6 +902,7 @@ class Runtime:
             raise BasicError("PYTHON")
         finally:
             self.unresolved.clear()  # it may have made names
+            self.fast.clear()  # and changed them
             self.out.col = 0
 
     # Memory and machine code (phase 4).

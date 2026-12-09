@@ -96,7 +96,12 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   dialects share: the run, the stack, DATA, CONT, Python's variables, the
   program commands; tested under a toy dialect in `koracli_runtime.py`),
   loaded when BASIC is first used and tested with type-in listings on the
-  unix port (`tests/micropython/koracli_basic.py`). Its variables are
+  unix port (`tests/micropython/koracli_basic.py`). Its lines are compiled
+  to Python the first time they run (`classic.py`'s `Translator`, one
+  function per line kept with it; `config.compile_basic`; step 8d), so the
+  closures and the Python must stay alike: `koracli_compile.py` runs every
+  program both ways. KoraOS's MicroPython keeps its frames on a pystack
+  (`mpconfigport.h` says why). Its variables are
   KoraCLI's Python namespace (spec §7, `koracli_shared.py`); SAVE, LOAD,
   RENUM and AUTO are tested in `koracli_files.py`. BBC BASIC is
   `user/koracli/bbc.py`, a second dialect over `basic.Runtime` (F4 in

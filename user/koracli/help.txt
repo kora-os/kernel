@@ -90,6 +90,7 @@ Settings: config, in Python (from BASIC, %config...).
                                 function called, or one of KoraCLI's keys
   config.ready                  Classic BASIC's prompt ("READY.")
   config.font, config.display   as the font and display tools take them
+  config.compile_basic          Classic BASIC's lines as Python (True)
 config.save() keeps them in s:config.py; config.reset() puts them back.
 s:startup.py runs at every start, in KoraCLI's namespace.
 

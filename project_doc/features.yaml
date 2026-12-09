@@ -391,8 +391,9 @@ categories:
         completed: 2026-12-09
       - id: basic-transpiler
         name: BASIC transpiler
-        status: planned
+        status: in_progress
         description: A BASIC program compiled to Python on its first run and cached, for speed.
+        prs: [169]
       - id: koracli-graphics-layer
         name: Graphics over the console
         status: wish
