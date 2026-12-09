@@ -351,10 +351,44 @@ static void capture_close(capture_t *c) {
 #define JOBS_DEFER_US 50000
 #define JOB_REQUESTS 4
 
+// A job's text is malloc'd, not on the GC heap: only the stack is a root
+// (main.c's gc_collect), so a collection would free a buffer that only
+// this static table points to.
+typedef struct {
+    char *buf;  // NULL until something comes
+    size_t len, size;
+} held_t;
+
+static bool held_add(held_t *h, const char *s, size_t n) {
+    if (n == 0) {
+        return true;
+    }
+    if (h->len + n > h->size) {
+        size_t size = h->size ? h->size : 64;
+        while (size < h->len + n) {
+            size *= 2;
+        }
+        char *buf = realloc(h->buf, size);
+        if (buf == NULL) {
+            return false;
+        }
+        h->buf = buf;
+        h->size = size;
+    }
+    memcpy(h->buf + h->len, s, n);
+    h->len += n;
+    return true;
+}
+
+static void held_free(held_t *h) {
+    free(h->buf);
+    *h = (held_t){0};
+}
+
 static struct {
     int pid;   // 0 for a free slot
     int port;  // 0 once the job has been reaped
-    vstr_t text;
+    held_t text;
     struct con_packet *request[JOB_REQUESTS];  // its stdin's, unanswered, oldest first
     int requests;
 } jobs[JOBS_MAX];
@@ -401,7 +435,7 @@ static int job_open(void) {
             }
             jobs[i].port = port;
             jobs[i].requests = 0;
-            vstr_init(&jobs[i].text, 64);
+            jobs[i].text = (held_t){0};
             return i;
         }
     }
@@ -412,7 +446,7 @@ static int job_open(void) {
 static void job_abandon(int i) {
     port_delete(jobs[i].port);
     jobs[i].port = 0;
-    vstr_clear(&jobs[i].text);
+    held_free(&jobs[i].text);
 }
 
 // Serve one job's port: writes held (while there is room), reads and modes
@@ -426,7 +460,11 @@ static void job_serve(int i) {
         }
         struct con_packet *packet = got.msg;
         if (packet->op == CON_WRITE) {
-            vstr_add_strn(&jobs[i].text, packet->buf, packet->length);
+            if (!held_add(&jobs[i].text, packet->buf, packet->length)) {
+                packet->result = -1;  // no memory to hold it
+                port_reply(packet);
+                continue;
+            }
             jobs_held += packet->length;
             jobs_new = jobs_new || packet->length > 0;
             packet->result = (long)packet->length;
@@ -479,7 +517,7 @@ static void job_reaped(int pid) {
             port_delete(jobs[i].port);  // what is left unserved goes back
             jobs[i].port = 0;
             if (jobs[i].text.len == 0) {
-                vstr_clear(&jobs[i].text);
+                held_free(&jobs[i].text);
                 jobs[i].pid = 0;
             }
         }
@@ -574,7 +612,7 @@ static mp_obj_t kora_job_output(void) {
         }
         if (jobs[i].port == 0) {
             jobs_held -= jobs[i].text.len;
-            vstr_clear(&jobs[i].text);
+            held_free(&jobs[i].text);
             jobs[i].pid = 0;
         }
     }
@@ -1345,7 +1383,9 @@ static mp_obj_t kora_fg(mp_obj_t pid_obj) {
     }
     if (slot >= 0) {
         job_serve(slot);  // what it wrote before, in order
-        fwrite(jobs[slot].text.buf, 1, jobs[slot].text.len, stdout);
+        if (jobs[slot].text.len > 0) {
+            fwrite(jobs[slot].text.buf, 1, jobs[slot].text.len, stdout);
+        }
         jobs_held -= jobs[slot].text.len;
         jobs[slot].text.len = 0;
         fg_slot = slot;
