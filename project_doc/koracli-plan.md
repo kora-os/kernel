@@ -101,8 +101,8 @@ From the spec's §17, with the PRs of phases 0 and 1:
 | 4 | Machine access: PEEK/POKE, indirection, `SYS`, GPIO | 4a to 4e (done) |
 | 5 | The display's resolution; graphics and sound on a canvas screen | 5a to 5j (done) |
 | 6 | Startup file and configuration, full-screen editor, help | 6a to 6d (done) |
-| 7 | Job objects, `jobs`, `fg`, background output above the prompt | 7a to 7c |
-| 8 | BASIC transpiler, F1 help panel, extras | later |
+| 7 | Job objects, `jobs`, `fg`, background output above the prompt | 7a to 7c (done) |
+| 8 | Rich wrapper objects, pipes in OS mode, F1 help panel, BASIC transpiler | 8a to 8e |
 
 ## Steps (one PR each)
 
@@ -921,10 +921,26 @@ Phase 7, jobs, split on 2026-12-07. All three steps are user space
 
 Phase 7 is done.
 
-Later phases, in a line each, to be split into PRs when they come up:
+Phase 8, performance and extras, split on 2026-12-09. Calls without
+parentheses (spec §5.5) are left out: not convinced they are needed.
+Before it, a fix found while testing 7c (#160): `input()` in a
+`micropython` program on a cooked console echoed the line twice, the
+console's echo and then MicroPython's line editor's; the console is raw
+while the editor reads (`kora_readline` in `hal.c`), as for the REPL.
+Tested by the smoke step `koracli jobs` (the answer to `jobprobe.py ask`
+shown once).
 
-- **8. Performance and extras.** The BASIC transpiler, the F1 help panel,
-  paren-less calls, rich wrapper objects, pipes in OS mode.
+- [ ] **8a. Rich objects from wrappers.** `files = !dir` (and `ls`) gives
+  file objects (`.name`, `.size`, `.dir`), shown as a listing at the
+  prompt (spec §5.2).
+- [ ] **8b. Pipes in OS mode.** `ls | grep txt`; Python objects passed
+  between wrappers rather than text where both ends are wrappers (spec
+  §5.4), text between programs. A design pass first.
+- [ ] **8c. The F1 help panel.** F1 on a word opens a side panel with its
+  `help.txt` entry and examples, instead of printing it (spec §13).
+- [ ] **8d. Classic BASIC transpiled.** A program compiled to Python the
+  first time it runs, cached until it changes (spec §6.1).
+- [ ] **8e. BBC BASIC transpiled.** The same for the second dialect.
 
 ## Working rules
 
