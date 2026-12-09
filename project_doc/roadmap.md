@@ -211,10 +211,20 @@ There is no page-table sharing to manage.
    The smoke test's `--stress N` repeats the thread, kill and demo steps; the
    four-core virt profiles (GICv2/v3, EL1/EL2) and raspi3b run it in CI.
 
-Milestone 7 is complete. A known cost of deferring IPIs: a thread created
-for, or woken on, an idle core starts on that core's next tick, so short
-parallel jobs lose up to 10 ms at start and at join. A reschedule IPI would
-remove it if that ever matters.
+Milestone 7 is complete. A known cost of deferring IPIs was that a thread
+created for, or woken on, an idle core started on that core's next tick, so
+short parallel jobs lost up to 10 ms at start and at join, and every message
+between tasks on different cores waited up to a tick each way. KoraCLI's
+pipes (step 8b2) made it matter: 100 KB through `cat | cat` took over 90 s
+across a Pi 3's cores, against 7.8 s on one, so a follow-up added them:
+
+8. **Reschedule IPIs** (in progress, #166): a wake-up for another core sends it an
+   inter-processor interrupt (SGI 0 on the GICv2, GICv3 and the Pi 4's
+   GIC-400; mailbox 0 of the BCM2836 local controller on the Pi 3), so an
+   idle core runs the woken task at once and a busy one switches on its way
+   back to EL0. One IPI per core in flight; sent under the scheduler lock,
+   taking no lock. `wakeprobe` measures port round trips across cores in the
+   smoke test. `docs/smp.md`.
 
 **Risk**: PR 4 on real Pi 4 hardware is the least predictable step; QEMU does
 not reproduce every hardware or memory-ordering behaviour.

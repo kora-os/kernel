@@ -63,8 +63,8 @@ task table filtered by core is that core's run queue. One IRQ-safe scheduler
 lock covers them all: wake-ups regularly cross cores (a keyboard interrupt on
 core 0 wakes a shell on core 1, a child's exit wakes its parent elsewhere), and
 with at most four cores serialized by the BKL, separate locks would only add
-lock ordering. A task woken for another core sets that core's reschedule flag;
-the core notices on its next interrupt, its own tick at the latest.
+lock ordering. A task woken for another core sets that core's reschedule flag
+and sends it a reschedule IPI (below), so the core notices at once.
 
 Every core has an idle task that runs when none of its tasks can (`idleN` in
 `cpus`): it waits in `WFI` and looks for work after each interrupt. Core 0's
@@ -105,10 +105,49 @@ Two demos show both styles of placement:
   core 1 and the three light ones together on core 2, so all four finish at
   about the same time.
 
-Without inter-processor interrupts, a thread placed on an idle core starts on
-that core's next tick, and a thread woken from another core continues on its
-own next tick, so a parallel job pays up to 10 ms at each end. It only shows
-on short jobs (`jobdemo 64`).
+## Reschedule IPIs
+
+A wake-up that makes a task runnable on another core (`make_runnable` in
+[`src/proc/task.c`](../src/proc/task.c), under the scheduler lock) sets that
+core's `need_resched` and calls `smp_send_reschedule(core)`
+([`src/arch/smp.c`](../src/arch/smp.c)), which raises an inter-processor
+interrupt there:
+
+- **QEMU virt, GICv2, and the Pi 4's GIC-400**: SGI 0, written to `GICD_SGIR`
+  with the target core's CPU interface bit (read by each core from the banked
+  `GICD_ITARGETSR0`).
+- **QEMU virt, GICv3**: SGI 0 through `ICC_SGI1R_EL1`, addressed by the target
+  core's affinity (its `MPIDR`, recorded when it sets up its CPU interface).
+- **Raspberry Pi 3** (and QEMU raspi3b): mailbox 0 of the target core in the
+  BCM2836 local controller (`0x40000080 + 16 * core`), enabled as an IRQ in
+  its mailbox interrupt control register; the core clears the mailbox when it
+  takes the interrupt.
+
+The interrupt does no work of its own: taking it ends `WFI` on an idle core,
+whose idle loop then switches to the task, and a core running a program
+switches on its way back to EL0 (`sched_preempt_check`), as after its tick. A
+core in the kernel takes it and carries on; it reschedules when it returns to
+EL0 or blocks, as before (the kernel is not preemptible). A woken task thus
+preempts the program running on its core, which keeps its place in the round
+robin.
+
+One IPI per core is in flight at a time: the sender sets the core's
+`ipi_pending` and sends only if it was clear; the core clears it when it takes
+the interrupt. Both are atomic exchanges, so a sender that finds it still set
+knows the core has yet to look at its run queue. Sending takes no lock, a
+store (and a `DSB` first, so the woken task's state is visible before the
+interrupt is), so the scheduler sends under its own lock. Nothing is sent for
+the calling core itself, nor to a core that is not online. The debug
+console's `cpus` command counts the IPIs each core took, and `irqs` names the
+line `ipi (reschedule)`.
+
+Before these IPIs, an idle core noticed new work only on its own tick, so
+every exchange between tasks on different cores cost up to 10 ms each way: a
+pipe through two programs on separate cores moved 100 KB in over 90 s on a
+Pi 3, and short parallel jobs lost up to a tick at start and at join.
+`wakeprobe` (run by the smoke test) measures a round trip over two ports
+between threads on two cores, idle and with the receiver's core busy, and
+fails if one takes a quarter of a tick.
 
 ## Timers and interrupts
 

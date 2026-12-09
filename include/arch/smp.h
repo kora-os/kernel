@@ -8,7 +8,7 @@
 // Raspberry Pi; each one turns on its MMU and caches with the shared page
 // tables, installs the vectors, sets up its own interrupt controller
 // interface and timer, and idles in WFI. Device interrupts and Circle stay on
-// core 0.
+// core 0; the cores interrupt each other only to reschedule.
 
 // Start every other core and wait (up to a second each) for it to come
 // online. Call on core 0 once the MMU, interrupt controller and system tick
@@ -17,3 +17,11 @@ unsigned smp_start_secondaries(void);
 
 // Cores online, core 0 included.
 unsigned smp_cores_online(void);
+
+// Make `core` look at its run queue now: an inter-processor interrupt (a GIC
+// SGI, or a BCM2836 mailbox on the Pi 3) that wakes it from WFI, or, if it
+// runs a program, switches tasks on the way back to EL0 (the scheduler set
+// its need_resched first). One that is already on its way is not sent again.
+// Nothing for this core itself or one that is not online. Takes no lock, so
+// any context may call it (the scheduler does, under sched_lock).
+void smp_send_reschedule(unsigned core);

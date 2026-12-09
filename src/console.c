@@ -160,10 +160,11 @@ void console_cmd_tasks(const char *args) {
   }
 }
 
-// Every core: online, its own timer interrupts, and what it is running.
+// Every core: online, its own timer interrupts, the reschedule IPIs it took,
+// and what it is running.
 void console_cmd_cpus(const char *args) {
   (void)args;
-  printf("  cpu  state     ticks  running\n");
+  printf("  cpu  state     ticks     ipis  running\n");
   for (unsigned i = 0; i < MAX_CPUS; i++) {
     const struct cpu *c = &cpus[i];
     bool up = i == 0 || __atomic_load_n(&c->online, __ATOMIC_ACQUIRE);
@@ -172,8 +173,8 @@ void console_cmd_cpus(const char *args) {
       continue;
     }
     const struct task *t = c->curr;
-    printf("  %3u  online  %7lu  %s\n", i, (unsigned long)c->ticks,
-           t != NULL ? t->name : "-");
+    printf("  %3u  online  %7lu  %7lu  %s\n", i, (unsigned long)c->ticks,
+           (unsigned long)c->ipis, t != NULL ? t->name : "-");
   }
   printf("cpus: %u online, this is cpu %u\n", smp_cores_online(), this_cpu()->id);
 }

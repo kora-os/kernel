@@ -152,6 +152,12 @@ categories:
         milestone: 7
         completed: 2026-10-19
         prs: [60]
+      - id: reschedule-ipi
+        name: Cross-core wake-ups
+        status: in_progress
+        description: A task woken for another core runs at once, through a reschedule IPI, instead of on that core's next tick.
+        milestone: 7
+        prs: [166]
       - id: threads
         name: Threads and jobs
         status: completed

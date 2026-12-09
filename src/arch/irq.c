@@ -100,6 +100,8 @@ const char *irq_name(unsigned irq) {
     switch (irq) {
     case IRQ_TIMER_CNTPNS:
         return "timer (systick)";
+    case IRQ_IPI:
+        return "ipi (reschedule)";
 #ifndef KORAOS_VIRT
     case IRQ_USB:
         return "usb (DWC2)";

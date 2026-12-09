@@ -390,7 +390,7 @@ def kernel_steps(q, cores):
             q.debug("cpus")
             ticks = {}
             while True:
-                m = q.expect(rb"^\s+(\d+)\s+(online|offline)(?:\s+(\d+)\s+(\S+))?\r?\n|"
+                m = q.expect(rb"^\s+(\d+)\s+(online|offline)(?:\s+(\d+)\s+\d+\s+(\S+))?\r?\n|"
                              rb"^cpus: (\d+) online, this is cpu (\d+)")
                 if m.group(5):
                     if int(m.group(5)) != cores or m.group(6) != b"0":
@@ -1098,6 +1098,32 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(rb"\] exited with 0")
         q.expect(PROMPT)
     yield "signals: bits, threads, a port and a child's end in one wait, kill", signals
+
+    def cross_core_wakeups():
+        # wakeprobe: round trips over two ports between threads on one core,
+        # then on two cores, idle and busy. A wake-up for another core sends
+        # it a reschedule IPI, so a round trip across cores takes far less
+        # than a tick (wakeprobe fails at a quarter of one); without the IPI
+        # each took one or two ticks.
+        q.send("wakeprobe\r")
+        cases = [rb"one core \(cores \d+ and \d+\)"]
+        if cores > 1:
+            cases += [rb"idle cores \(cores \d+ and \d+\)", rb"busy core \(cores \d+ and \d+\)"]
+        times = {}
+        for case in cases:
+            m = q.expect(rb"^wakeprobe: (?:(" + case + rb"): \d+ round trips, average (\d+) us, "
+                         rb"worst (\d+) us|FAIL ([^\r\n]*))\r?\n", timeout=60)
+            if m.group(4) is not None:
+                raise Failure("wakeprobe: %s" % m.group(4).decode(errors="replace"))
+            times[m.group(1).decode()] = (int(m.group(2)), int(m.group(3)))
+        m = q.expect(rb"^wakeprobe: (?:(all passed)|FAIL ([^\r\n]*))\r?\n", timeout=60)
+        if m.group(2) is not None:
+            raise Failure("wakeprobe: %s" % m.group(2).decode(errors="replace"))
+        q.expect(rb"\] exited with 0")
+        q.expect(PROMPT)
+        print("    round trips (average, worst us): %s" % "; ".join(
+            "%s %d, %d" % (name, avg, worst) for name, (avg, worst) in times.items()))
+    yield "wake-ups across cores: reschedule IPIs, round trips well under a tick", cross_core_wakeups
 
     def faults():
         # faultprobe: faults caught by a handler (a read of an unmapped

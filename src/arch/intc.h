@@ -18,9 +18,14 @@ void intc_init_cpu(void);
 
 // Enable / disable one IRQ at the controller. Peripheral (shared) IRQs are
 // routed to core 0; per-core sources (the generic timer: a GIC PPI, or a BCM
-// local timer event) are enabled for the calling core.
+// local timer event; IRQ_IPI) are enabled for the calling core.
 void intc_enable(unsigned irq);
 void intc_disable(unsigned irq);
+
+// Raise IRQ_IPI on `core` (another online core): an SGI on the GIC, mailbox
+// 0 on the BCM local controller. Normal memory stores before the call are
+// visible to that core when it takes the interrupt. Takes no lock.
+void intc_send_ipi(unsigned core);
 
 // Called from handle_irq(): acknowledge every pending IRQ and pass each one to
 // irq_dispatch().

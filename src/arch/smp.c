@@ -16,6 +16,8 @@
 #include "arch/irq.h"
 #include "arch/percpu.h"
 #include "arch/systick.h"
+#include "intc.h"
+#include "peripherals/irq.h"
 #include "lib/printf.h"
 #include "lib/timer.h"
 #include "mm/mmu.h"
@@ -44,6 +46,7 @@ void secondary_main(unsigned id) {
     exception_init();
     task_init_idle();
     irq_init_this_core();
+    irq_enable_this_core(IRQ_IPI);
     systick_init_this_core();
 
     __atomic_store_n(&this_cpu()->online, true, __ATOMIC_RELEASE);
@@ -88,6 +91,29 @@ static void release_from_spin_table(unsigned core) {
 
 #endif
 
+// The reschedule IPI. Its work is done by the time it is taken: the waker set
+// need_resched, and the interrupt alone ends WFI or leads through
+// sched_preempt_check on the way back to EL0. It only says another may come.
+// The exchange pairs with the sender's: a sender that still finds the flag
+// set knows this core has yet to look at its run queue.
+static void ipi_handler(void *ctx) {
+    (void)ctx;
+    struct cpu *c = this_cpu();
+    __atomic_exchange_n(&c->ipi_pending, false, __ATOMIC_ACQ_REL);
+    c->ipis++;
+}
+
+void smp_send_reschedule(unsigned core) {
+    if (core >= MAX_CPUS || core == this_cpu()->id ||
+        (core != 0 && !__atomic_load_n(&cpus[core].online, __ATOMIC_ACQUIRE))) {
+        return;
+    }
+    if (__atomic_exchange_n(&cpus[core].ipi_pending, true, __ATOMIC_ACQ_REL)) {
+        return;
+    }
+    intc_send_ipi(core);
+}
+
 static bool wait_online(unsigned core) {
     uint64_t deadline = timer_us() + 1000000;
     while (!__atomic_load_n(&cpus[core].online, __ATOMIC_ACQUIRE)) {
@@ -123,6 +149,8 @@ static void start_core(unsigned core, uint64_t mpidr) {
 }
 
 unsigned smp_start_secondaries(void) {
+    // Core 0's side of the reschedule IPI; each other core enables its own.
+    irq_connect(IRQ_IPI, ipi_handler, NULL);
 #ifdef KORAOS_VIRT
     const struct virt_platform *machine = virt_platform_get();
     if (machine->psci_method == VIRT_PSCI_NONE) {
