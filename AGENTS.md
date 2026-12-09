@@ -71,7 +71,9 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   `Volume`, `Assign`; `tests/micropython/koracli_commands.py`); `a | b`
   pipes objects between wrappers and a program's output as text
   (`kora._pipeline`, the filters `grep`, `head`, `tail`, `sort`, `wc` in
-  `commands.py`; `koracli_pipes.py`). Background jobs are `kora.Job`s (a job table in
+  `commands.py`; `koracli_pipes.py`); programs next to each other run
+  together, joined by `_kora`'s pipes (`modkora.c`, a port each served
+  with the jobs', no kernel pipe; `tests/user/pipeprobe.py`). Background jobs are `kora.Job`s (a job table in
   `kora.py` over `_kora`'s `execute`, `reap`, `wait` and `kill`; tested by
   `tests/micropython/kora_jobs.py` and `tests/user/jobprobe.py`). In
   KoraCLI their stdout and stderr come to `_kora` (`serve_jobs`, a port a

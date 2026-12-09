@@ -243,8 +243,8 @@ mode.
 
 ### Pipes
 
-*Partly working (step 8b1); a pipe into a program is planned (8b2).*
-`a | b` gives what `a` gives to `b`, in OS mode and after `!`:
+*Works (steps 8b1 and 8b2).* `a | b` gives what `a` gives to `b`, in OS
+mode and after `!`:
 
 ```
 $ ls | grep txt
@@ -259,11 +259,26 @@ $ dir | sort -r size | head 3
   txt` gives `File`s, shown as `dir` shows them.
 - From a **program**, its output passes as text (`ls | sort`). Its error
   output still goes to the screen, and `kora.status` is its status.
-- `< file` gives the file's text to the first command, if it reads a pipe
-  (`grep apple < notes.txt`); `> file` and `>> file` write what the last
-  one gives, as it would be shown.
-- Not yet: a pipe into a program (`dir | cat`, planned in 8b2) and a
-  pipeline in the background with `&`. Both say so and run nothing.
+- **Into a program**, a wrapper's result passes as text, the lines it
+  shows (`dir | cat`), and a program's output as it comes: programs next
+  to each other run together, each one's output the next one's input
+  (`ls | cat | cat`). A program waits while the next has not read what it
+  wrote. When the writer ends, the reader's input ends; when the reader
+  ends first, the writer's writes fail and it gets a break, as Ctrl+C
+  gives it. KoraCLI waits for them all; `kora.status` is the last one's,
+  and Ctrl+C breaks them all.
+- A pipeline's programs run on KoraCLI's core, unless `@N` puts them all
+  on core N. KoraCLI passes on every write, and the kernel wakes a
+  program on another core only at that core's next tick (up to 10 ms),
+  so a pipeline spread over the cores would wait that long for each
+  line.
+- `< file` gives the file's text to the first command, a program or a
+  wrapper that reads a pipe (`grep apple < notes.txt`); `> file` and `>>
+  file` write what the last one gives, as it would be shown.
+- `&` runs the programs at the end of a pipeline in the background, as
+  one job (`ls | cat &`): what comes before them runs first, in front.
+  The job's number is the last program's; killing it ends the others.
+  A pipeline that ends with a wrapper cannot run in the background.
 
 The filters are built in, and work on text lines and on objects alike;
 they give what they kept as it came (`File`s stay a listing of files):

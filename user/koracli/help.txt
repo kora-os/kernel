@@ -163,11 +163,13 @@ are listed: x = !volumes is a list of Volumes (.device, .label, .boot,
 Python   !ls | grep txt   big = !dir | sort -r size | head 3
 Classic  !dir | grep bas
 BBC      !dir | grep bbc
-OS mode  dir | sort size   grep apple < notes.txt   ls | wc > count.txt
+OS mode  dir | sort size   grep apple < notes.txt   dir | cat   ls | cat &
 
 a | b gives what a gives to b. Between commands of KoraCLI's own the
-objects pass (dir's Files); a program's output passes as text. A pipe
-into a program is not done yet. The filters work on both:
+objects pass (dir's Files); a program's output passes as text, and a
+program reads what comes as text. Programs next to each other run
+together; & runs those at the end in the background. The filters work
+on both:
   grep [-v] text     the items whose line contains text, in any case
                      (-v: the others); a File's line is its name
   head [n]  tail [n] the first or last n (10)

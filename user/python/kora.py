@@ -601,50 +601,97 @@ def capture(name, *args, background=False, core=None, stdin=None, stdout=None, a
 # Pipelines (step 8b): a | b | c. A wrapper's result goes on as it is (a
 # list of Files, say), a program's output as text (a Captured); a wrapper
 # after a | reads it (registered with pipe=True), and so does the first
-# one with < file. The last result is shown, kept (x = !a | b) or written
-# with > file. A program after a | (text to its stdin) is not done yet.
+# one with < file. Programs next to each other run together, joined by
+# _kora's pipes (step 8b2), a wrapper's result before them their stdin as
+# text (as it would be shown). The last result is shown, kept (x = !a | b)
+# or written with > file; with & the programs at the end run in the
+# background, what comes before them first.
 
-_failed = None  # the program a pipeline could not run
+
+def _runs(stages):
+    """The stages as runs: ("wrapper", argv), or ("programs", [argv, ...])
+    for programs next to each other."""
+    runs = []
+    for argv in stages:
+        if cmd.find(argv[0]) is not None:
+            runs.append(("wrapper", argv))
+        elif runs and runs[-1][0] == "programs":
+            runs[-1][1].append(argv)
+        else:
+            runs.append(("programs", [argv]))
+    return runs
 
 
-def _pipeline(stages, capturing, stdin, stdout, append, core):
+def _programs(argvs, text, capture, background, core, stdin, stdout, append, report=False):
+    return _kora.execute([[str(a) for a in argv] for argv in argvs], text=text, stdin=stdin,
+                         stdout=stdout, append=append, core=-1 if core is None else core,
+                         background=background, capture=capture, report=report)
+
+
+def _as_text(value):
+    """What a wrapper's result gives a program to read: as it is shown."""
+    if value is None or isinstance(value, str):
+        return value or ""
+    text = str(value)
+    return text + "\n" if text else ""
+
+
+def _pipeline(stages, capturing, stdin, stdout, append, core, background=False,
+              report=False):
     """Run the stages; the last result kept (capturing), written to stdout,
     or shown. Each stage is checked before any runs."""
-    global status, _failed
+    global status
     for i, argv in enumerate(stages):
         name = argv[0]
-        fed = i > 0 or stdin is not None
-        if cmd.find(name) is None:
-            if i > 0:
-                print("koracli: a pipe into a program (%s) is not done yet" % name)
-                return None
-        elif fed and not cmd.reads_pipe(name):
+        if cmd.find(name) is not None and (i > 0 or stdin is not None) and \
+                not cmd.reads_pipe(name):
             print("koracli: %s does not read %s" % (name, "a pipe" if i else "a file"))
             return None
+    if background and cmd.find(stages[-1][0]) is not None:
+        print("koracli: a pipeline in the background ends with a program")
+        return None
+    runs = _runs(stages)
     value = None
-    for i, argv in enumerate(stages):
-        name, args = argv[0], argv[1:]
-        wrapper = cmd.find(name)
-        if wrapper is None:  # the first stage, not the last: its output kept
-            _failed = name
-            code, out, err = _execute(name, args, True, False, core, stdin, None, False)
-            _failed = None
-            status = code
-            if err:
-                print(err, end="" if err.endswith("\n") else "\n")
-            value = _captured(out, code, err)
-        elif i == 0 and stdin is not None:
-            try:
-                with open(stdin) as f:
-                    text = f.read()
-            except OSError:
-                print("koracli: cannot open %s" % stdin)
+    for r, (kind, what) in enumerate(runs):
+        last = r == len(runs) - 1
+        if kind == "wrapper":
+            name, args = what[0], what[1:]
+            if r == 0 and stdin is not None:
+                try:
+                    with open(stdin) as f:
+                        text = f.read()
+                except OSError:
+                    print("koracli: cannot open %s" % stdin)
+                    return None
+                value = cmd.find(name)(*args, input=text)
+            elif r > 0:
+                value = cmd.find(name)(*args, input=value)
+            else:
+                value = cmd.find(name)(*args)
+            continue
+        text = _as_text(value) if r > 0 else None
+        into = stdin if r == 0 else None
+        try:
+            if last and background:
+                pid = _programs(what, text, False, True, core, into, stdout, append, report)
+                job = Job(pid, " | ".join(_command(a[0], a[1:]) for a in stages))
+                return job if capturing else None
+            if last and not capturing:
+                status = _programs(what, text, False, False, core, into, stdout, append, report)
                 return None
-            value = wrapper(*args, input=text)
-        elif i > 0:
-            value = wrapper(*args, input=value)
-        else:
-            value = wrapper(*args)
+            code, out, err = _programs(what, text, True, False, core, into, None, False)
+        except OSError as e:
+            k = e.args[1] if len(e.args) > 1 else 0
+            if core is not None:
+                print("koracli: cannot run %s on cpu %d (no such program, or no such core)"
+                      % (what[k][0], core))
+            else:
+                print("koracli: no such program: %s" % what[k][0])
+            return None
+        status = code
+        if err:
+            print(err, end="" if err.endswith("\n") else "\n")
+        value = _captured(out, code, err)
     if capturing:
         return value
     text = "" if value is None else str(value)
@@ -697,7 +744,6 @@ def _bang(capturing, words, stdin=None, stdout=None, append=False, background=Fa
     """A command line typed with ! (or in OS mode, with report=True): the
     output captured or not; a background job's start reported; a program
     that cannot run said so, as KoraOS's shells say it."""
-    global _failed
     argv = _argv(words)
     if not argv:
         raise ValueError("no command")
@@ -711,17 +757,8 @@ def _bang(capturing, words, stdin=None, stdout=None, append=False, background=Fa
     stdin = _word(stdin) if stdin is not None else None
     stdout = _word(stdout) if stdout is not None else None
     if len(stages) > 1 or (cmd.find(argv[0]) is not None and not background):
-        if background:
-            print("koracli: a pipeline cannot run in the background yet")
-            return None
-        _failed = None
-        try:
-            return _pipeline(stages, capturing, stdin, stdout, append, core)
-        except OSError:
-            if _failed is None:
-                raise  # a wrapper's own
-            print("koracli: no such program: %s" % _failed)
-            return None
+        return _pipeline(stages, capturing, stdin, stdout, append, core, background,
+                         report or background)
     try:
         if capturing:
             return capture(argv[0], *argv[1:], background=background, core=core,

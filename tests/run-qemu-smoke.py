@@ -473,8 +473,8 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
             q.expect(rb"^" + name + rb"\r?$")
         q.expect(rb"exited with 0")
         q.expect(PROMPT)
-        # Pipes (KoraCLI step 8b1): a program's output to a filter, Files
-        # through filters, a pipe into a program refused.
+        # Pipes (KoraCLI steps 8b1 and 8b2): a program's output to a
+        # filter, Files through filters, programs together.
         q.send("ls /bin | grep hel\r")
         q.expect(rb"^hello\r?$")
         q.expect(PROMPT)
@@ -485,8 +485,9 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.send("ls /bin | wc\r")
         q.expect(rb"^\d+ lines, \d+ words, \d+ characters\r?$")
         q.expect(PROMPT)
-        q.send("ls | cat\r")
-        q.expect(rb"koracli: a pipe into a program \(cat\) is not done yet")
+        q.send("ls /bin | cat | cat\r")
+        q.expect(rb"^termdemo\r?$")
+        q.expect(rb"exited with 0")
         q.expect(PROMPT)
     yield "ls /bin lists the programs; pipes and filters", ls
 
@@ -2883,6 +2884,40 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
     yield ("koracli jobs: job.wait() woken by a job's end and stopped by Ctrl+C, job = !cmd &, "
            "jobs, job.kill() not reported; output above the prompt; a read waiting for "
            "job.fg(), OS mode's fg and Ctrl+C"), koracli_jobs
+
+    def koracli_pipes():
+        # Pipes between programs (step 8b2): pipeprobe.py drives
+        # _kora.execute with programs joined (text, big text, a file, a
+        # reader that ends first, one that does not start, the background,
+        # kill); then OS mode's pipelines: a wrapper's listing into cat, and
+        # programs together in the background, their output above the
+        # prompt.
+        q.send("micropython sys:tests/pipeprobe.py\r")
+        m = q.expect(rb"^pipeprobe: (ok|FAILED.*?)\r?\n", timeout=90)
+        if m.group(1) != b"ok":
+            raise Failure("koracli pipes: %s" % m.group(1).decode(errors="replace"))
+        q.expect(rb"\] exited with 0")
+        q.expect(rb"\$ ")
+        time.sleep(0.3)
+        q.send("dir /bin | grep hel | cat\r")
+        q.expect(rb"^hello +\d+\r?$")
+        q.expect(rb"^1 file, \d+ bytes, 0 directories\r?$")
+        q.expect(rb"\] exited with 0")
+        q.expect(rb"\$ ")
+        time.sleep(0.3)
+        q.send("echo piped along | cat &\r")
+        q.expect(rb"^\[(\d+)\] started\r?$")
+        q.expect(rb"piped along")
+        time.sleep(1)
+        q.send("\r")  # a job's end is reported at the next prompt
+        q.expect(rb"\[\d+\] done, exit 0", timeout=30)
+        time.sleep(0.3)
+        q.send("jobs\r")
+        m = q.expect(rb"(?s)jobs\r\x1b\[\d+C\r?\n(.*?)\$ ")
+        if b"running" in m.group(1):
+            raise Failure("koracli pipes: a job left: %r" % m.group(1))
+    yield ("koracli pipes: programs joined by _kora's pipes (pipeprobe), a listing into "
+           "cat, a pipeline in the background"), koracli_pipes
 
     def shell_restart():
         # The last step: exit ends the shell and its screen, so screens ends

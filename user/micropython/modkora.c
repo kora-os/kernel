@@ -43,6 +43,7 @@
 // programs is step 1c; memory and machine code are step 4b; sound, 5h.
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -366,6 +367,10 @@ static struct con_packet *deferred[JOBS_DEFERRED];
 static int deferred_count;
 static clock_t deferred_since;
 
+static void pipes_serve(void);
+static void pipe_ended(int pid);
+static bool pipe_member(int pid);
+
 // The writes held unanswered until shown, answered.
 void kora_jobs_release(void) {
     for (int i = 0; i < deferred_count; i++) {
@@ -459,11 +464,13 @@ static void jobs_serve(void) {
             job_serve(i);
         }
     }
+    pipes_serve();  // on the same signal
 }
 
 // Job `pid` was reaped: what it wrote last served, its port deleted. The
 // slot stays while it holds text.
 static void job_reaped(int pid) {
+    pipe_ended(pid);  // the last of a pipeline: its pipe's reader
     for (int i = 0; i < JOBS_MAX; i++) {
         if (jobs[i].pid == pid && jobs[i].port > 0) {
             job_serve(i);
@@ -592,23 +599,271 @@ static void break_job(int pid) {
     }
 }
 
+// Pipes (KoraCLI step 8b2): the programs of a pipeline run together, each
+// one's stdout a port of ours that is the next one's stdin, as AmigaOS's
+// PIPE: is a handler and not the kernel's. A write waits, unanswered, until
+// the reader has taken all of it, a read until there is something to take;
+// the writer's end is the reader's end of file, and once the reader has
+// ended a write fails and its writer gets a break (Unix's SIGPIPE). A pipe
+// can be fed from text instead (a wrapper's result: execute(text=)), copied
+// out of the GC heap, which only the stack roots. To a reader a pipe is a
+// console that takes any mode (cat asks for the cooked one) and has nothing
+// else. The ports set jobs_bit and are served with the jobs' (jobs_serve).
+//
+// Every program of a pipeline but the last is a member: the pipes reap it
+// (pipes_reap, on its SPAWN_SIGNAL), and reap() leaves it out. The last is
+// reaped as a program on its own is (execute(), or reap() as the job), and
+// pipe_ended() then says so to its pipe.
+
+#define PIPES_MAX 16
+#define PIPELINE_MAX 8
+
+static struct {
+    int port;  // 0 for a free pipe
+    int writer;  // the program writing, 0 for text
+    int reader;  // the program reading
+    int owner;  // the pipeline's last program
+    bool reader_member;  // the reader is reaped here (not the last)
+    bool writer_done, reader_done;
+    struct con_packet *write;  // the write being taken, unanswered
+    size_t taken;  // of it
+    struct con_packet *read;  // the read waiting
+    char *text;  // malloc'd, or NULL
+    size_t text_len, text_at;
+} pipes[PIPES_MAX];
+
+// The signal the jobs' and the pipes' ports set: its bit, or -1.
+static int serve_bit(void) {
+    if (jobs_bit < 0) {
+        jobs_bit = sig_alloc(-1);
+    }
+    return jobs_bit;
+}
+
+static int pipe_open(void) {
+    if (serve_bit() < 0) {
+        return -1;
+    }
+    for (int i = 0; i < PIPES_MAX; i++) {
+        if (pipes[i].port == 0) {
+            int port = port_create(NULL);
+            if (port <= 0) {
+                return -1;
+            }
+            if (port_signal(port, jobs_bit) != 0) {
+                port_delete(port);
+                return -1;
+            }
+            memset(&pipes[i], 0, sizeof pipes[i]);
+            pipes[i].port = port;
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void pipe_answer(struct con_packet **packet, long result) {
+    if (*packet != NULL) {
+        (*packet)->result = result;
+        port_reply(*packet);
+        *packet = NULL;
+    }
+}
+
+// The pipe's packets answered (a write failed, a read at its end), its port
+// deleted (what is left in it goes back unanswered: a failed request).
+static void pipe_free(int i) {
+    pipe_answer(&pipes[i].write, -1);
+    pipe_answer(&pipes[i].read, 0);
+    port_delete(pipes[i].port);
+    free(pipes[i].text);
+    memset(&pipes[i], 0, sizeof pipes[i]);
+}
+
+// Take what came to pipe `i`, move what can be moved, and free it once both
+// ends are done.
+static void pipe_serve(int i) {
+    struct port_message got;
+    while (port_get(pipes[i].port, &got) == 1) {
+        if (got.kind != PORT_MESSAGE) {
+            continue;
+        }
+        struct con_packet *packet = got.msg;
+        if (packet->op == CON_WRITE && pipes[i].write == NULL && packet->length > 0 &&
+            !pipes[i].reader_done) {
+            pipes[i].write = packet;
+            pipes[i].taken = 0;
+        } else if (packet->op == CON_READ && pipes[i].read == NULL && packet->length > 0) {
+            pipes[i].read = packet;
+        } else {
+            bool fails = packet->op == CON_WRITE && pipes[i].reader_done;
+            packet->result = packet->op == CON_MODE || packet->op == CON_ESC_BREAK ? 0
+                           : packet->op == CON_WRITE && !fails ? 0 : -1;
+            port_reply(packet);
+            if (fails && pipes[i].writer > 0 && !pipes[i].writer_done) {
+                break_job(pipes[i].writer);
+            }
+        }
+    }
+    if (pipes[i].read != NULL) {
+        const char *from = NULL;
+        size_t there = 0;
+        if (pipes[i].write != NULL) {
+            from = (const char *)pipes[i].write->buf + pipes[i].taken;
+            there = pipes[i].write->length - pipes[i].taken;
+        } else if (pipes[i].text != NULL) {
+            from = pipes[i].text + pipes[i].text_at;
+            there = pipes[i].text_len - pipes[i].text_at;
+        }
+        if (there > 0) {
+            size_t n = there < pipes[i].read->length ? there : pipes[i].read->length;
+            memcpy(pipes[i].read->buf, from, n);
+            pipe_answer(&pipes[i].read, (long)n);
+            if (pipes[i].write != NULL) {
+                pipes[i].taken += n;
+                if (pipes[i].taken == pipes[i].write->length) {
+                    pipe_answer(&pipes[i].write, (long)pipes[i].write->length);
+                }
+            } else if ((pipes[i].text_at += n) == pipes[i].text_len) {
+                free(pipes[i].text);
+                pipes[i].text = NULL;
+                pipes[i].writer_done = true;
+            }
+        } else if (pipes[i].writer_done) {
+            pipe_answer(&pipes[i].read, 0);  // its end of file
+        }
+    }
+    if (pipes[i].reader_done) {
+        if (pipes[i].write != NULL) {
+            pipe_answer(&pipes[i].write, -1);
+            if (pipes[i].writer > 0 && !pipes[i].writer_done) {
+                break_job(pipes[i].writer);
+            }
+        }
+        if (pipes[i].text != NULL) {
+            free(pipes[i].text);
+            pipes[i].text = NULL;
+            pipes[i].writer_done = true;
+        }
+    }
+    if (pipes[i].writer_done && pipes[i].reader_done) {
+        pipe_free(i);
+    }
+}
+
+// Program `pid` has ended (and been reaped): its pipes told.
+static void pipe_ended(int pid) {
+    for (int i = 0; i < PIPES_MAX; i++) {
+        if (pipes[i].port == 0) {
+            continue;
+        }
+        if (pipes[i].writer == pid) {
+            pipes[i].writer_done = true;
+        }
+        if (pipes[i].reader == pid) {
+            pipes[i].reader_done = true;
+        }
+        if (pipes[i].writer == pid || pipes[i].reader == pid) {
+            pipe_serve(i);
+        }
+    }
+}
+
+// Whether `pid` is a pipeline's member still running.
+static bool pipe_member(int pid) {
+    for (int i = 0; i < PIPES_MAX; i++) {
+        if (pipes[i].port != 0 && pid > 0 &&
+            ((pipes[i].writer == pid && !pipes[i].writer_done) ||
+             (pipes[i].reader == pid && pipes[i].reader_member && !pipes[i].reader_done))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The members that ended, reaped.
+static void pipes_reap(void) {
+    for (int i = 0; i < PIPES_MAX; i++) {
+        int pids[2] = {pipes[i].writer, pipes[i].reader_member ? pipes[i].reader : 0};
+        for (int k = 0; k < 2; k++) {
+            int code;
+            if (pids[k] > 0 && pipe_member(pids[k])) {
+                int got = waitpid(pids[k], &code, WNOHANG);
+                if (got == pids[k] || got < 0) {  // ended, or reaped elsewhere
+                    pipe_ended(pids[k]);
+                }
+            }
+        }
+    }
+}
+
+static void pipes_serve(void) {
+    pipes_reap();
+    for (int i = 0; i < PIPES_MAX; i++) {
+        if (pipes[i].port != 0) {
+            pipe_serve(i);
+        }
+    }
+}
+
+// The core we run on, for life (-1 if task_info does not say): a pipeline's
+// programs run there unless told otherwise. The kernel wakes a task on
+// another core only at that core's next tick (no IPIs, proc/task.c), which
+// every line through a pipe would wait for, up to 10 ms each way; on our
+// core it runs as soon as we wait.
+static int own_core(void) {
+    static int core = -2;
+    if (core == -2) {
+        core = -1;
+        struct task_info t;
+        for (unsigned i = 0; task_info(i, &t) == 1; i++) {
+            if (t.tid == gettid()) {
+                core = (int)t.core;
+                break;
+            }
+        }
+    }
+    return core;
+}
+
+// The members of the pipeline whose last program is `pid`, ended.
+static void pipes_kill(int pid) {
+    for (int i = 0; i < PIPES_MAX; i++) {
+        if (pipes[i].port != 0 && pipes[i].owner == pid && pipes[i].writer > 0 &&
+            !pipes[i].writer_done) {
+            kill(pipes[i].writer);
+        }
+    }
+}
+
 // execute(argv, stdin=None, stdout=None, append=False, core=-1,
-//         background=False, capture=False): run the program argv[0] (a name
-// from c:, or a path) with the arguments argv[1:].
+//         background=False, capture=False, report=False, text=None): run the
+// program argv[0] (a name from c:, or a path) with the arguments argv[1:];
+// or, argv a list of such lists, a pipeline: those programs together, each
+// one's stdout the next one's stdin (step 8b2, the pipes above).
 //   - stdin, stdout: files to read from and write to (stdout appended to
-//     with append) instead of the console;
-//   - core: the core it runs on, -1 for the kernel's choice;
-//   - background: start it and return its pid at once (reap() later);
-//   - capture: its stdout and stderr kept instead of shown: the result is
-//     (status, stdout, stderr), the texts as str;
-//   - report: "[pid] exited with N" printed when it ends in front, "[pid]
-//     started" when it goes to the background, as KoraOS's shells say.
-// Otherwise it runs in front, with the console cooked for it, and the result
-// is its exit status. Ctrl+C meanwhile is passed on to it as a break (which
-// ends it unless it handles breaks), and ESC is a key again for it.
+//     with append) instead of the console: stdin the first program's,
+//     stdout the last one's;
+//   - text: a str the first program reads as its stdin instead (a pipe);
+//   - core: the core they run on, -1 for the kernel's choice (for a
+//     pipeline, or text: ours, own_core());
+//   - background: start them and return the last one's pid at once (reap()
+//     later); the others go with it, their errors too;
+//   - capture: the last one's stdout and all their stderr kept instead of
+//     shown: the result is (status, stdout, stderr), the texts as str;
+//   - report: "[pid] exited with N" printed when the last ends in front,
+//     "[pid] started" when it goes to the background, as KoraOS's shells say.
+// Otherwise they run in front, with the console cooked for them, and the
+// result is the last one's exit status, once all have ended. Ctrl+C
+// meanwhile is passed on to them as a break (which ends a program unless it
+// handles breaks), and ESC is a key again for them. A program that cannot
+// start (none of that name, or no such core) is OSError(ENOENT, its index),
+// the ones started before it ended.
+static char *execute_argv[PIPELINE_MAX][MAX_ARGV + 1];  // kept off the stack
+
 static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwargs) {
     enum { ARG_argv, ARG_stdin, ARG_stdout, ARG_append, ARG_core, ARG_background, ARG_capture,
-           ARG_report };
+           ARG_report, ARG_text };
     static const mp_arg_t allowed[] = {
         { MP_QSTR_argv, MP_ARG_OBJ | MP_ARG_REQUIRED, {.u_rom_obj = MP_ROM_NONE} },
         { MP_QSTR_stdin, MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
@@ -618,30 +873,55 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
         { MP_QSTR_background, MP_ARG_BOOL, {.u_bool = false} },
         { MP_QSTR_capture, MP_ARG_BOOL, {.u_bool = false} },
         { MP_QSTR_report, MP_ARG_BOOL, {.u_bool = false} },
+        { MP_QSTR_text, MP_ARG_OBJ, {.u_rom_obj = MP_ROM_NONE} },
     };
     mp_arg_val_t vals[MP_ARRAY_SIZE(allowed)];
     mp_arg_parse_all(n_args, args, kwargs, MP_ARRAY_SIZE(allowed), allowed, vals);
 
-    size_t argc;
-    mp_obj_t *items;
-    mp_obj_get_array(vals[ARG_argv].u_obj, &argc, &items);
-    if (argc == 0 || argc > MAX_ARGV) {
-        mp_raise_ValueError(MP_ERROR_TEXT("1 to 16 arguments"));
+    size_t count;
+    mp_obj_t *stages;
+    mp_obj_get_array(vals[ARG_argv].u_obj, &count, &stages);
+    bool pipeline = count > 0 && !mp_obj_is_str(stages[0]);
+    if (!pipeline) {
+        count = 1;
     }
-    char *argv[MAX_ARGV + 1];
-    for (size_t i = 0; i < argc; i++) {
-        argv[i] = (char *)mp_obj_str_get_str(items[i]);
+    if (count == 0 || count > PIPELINE_MAX) {
+        mp_raise_ValueError(MP_ERROR_TEXT("1 to 8 programs"));
     }
-    argv[argc] = NULL;
+    int argcs[PIPELINE_MAX];
+    for (size_t k = 0; k < count; k++) {
+        size_t argc;
+        mp_obj_t *items;
+        mp_obj_get_array(pipeline ? stages[k] : vals[ARG_argv].u_obj, &argc, &items);
+        if (argc == 0 || argc > MAX_ARGV) {
+            mp_raise_ValueError(MP_ERROR_TEXT("1 to 16 arguments"));
+        }
+        for (size_t i = 0; i < argc; i++) {
+            execute_argv[k][i] = (char *)mp_obj_str_get_str(items[i]);
+        }
+        execute_argv[k][argc] = NULL;
+        argcs[k] = (int)argc;
+    }
     mp_int_t core = vals[ARG_core].u_int;
     if (core < -1 || core > 3) {
         mp_raise_ValueError(MP_ERROR_TEXT("core 0 to 3"));
     }
+    size_t text_len = 0;
+    const char *text = NULL;
+    if (vals[ARG_text].u_obj != mp_const_none) {
+        if (vals[ARG_stdin].u_obj != mp_const_none) {
+            mp_raise_ValueError(MP_ERROR_TEXT("stdin or text, not both"));
+        }
+        text = mp_obj_str_get_data(vals[ARG_text].u_obj, &text_len);
+    }
+    if (core == -1 && (count > 1 || text != NULL)) {
+        core = own_core();  // the pipes' handovers at once, not at a tick
+    }
     bool background = vals[ARG_background].u_bool;
     bool capturing = vals[ARG_capture].u_bool && !background;
 
-    struct std_handle std[3];
-    if (std_handles(std) != 0) {
+    struct std_handle mine[3];
+    if (std_handles(mine) != 0) {
         mp_raise_OSError(MP_EIO);
     }
     int in = -1, out = -1;
@@ -650,7 +930,6 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
         if (in < 0) {
             mp_raise_OSError(MP_ENOENT);
         }
-        std[0] = (struct std_handle){STD_FILE, in};
     }
     if (vals[ARG_stdout].u_obj != mp_const_none && !capturing) {
         out = open(mp_obj_str_get_str(vals[ARG_stdout].u_obj),
@@ -661,7 +940,6 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
             }
             mp_raise_OSError(MP_EIO);
         }
-        std[1] = (struct std_handle){STD_FILE, out};
     }
     capture_t cap[2];
     if (capturing) {
@@ -673,23 +951,39 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
             vstr_clear(&cap[0].text);
             goto no_ports;
         }
-        std[1] = (struct std_handle){STD_PORT, cap[0].port};
-        std[2] = (struct std_handle){STD_PORT, cap[1].port};
+    }
+    // The pipes: joined[k] between programs k and k + 1, fed the text.
+    int joined[PIPELINE_MAX], fed = -1;
+    size_t opened = 0;
+    for (; opened + 1 < count; opened++) {
+        if ((joined[opened] = pipe_open()) < 0) {
+            break;
+        }
+    }
+    if (opened + 1 < count || (text != NULL && (fed = pipe_open()) < 0)) {
+        for (size_t k = 0; k < opened; k++) {
+            pipe_free(joined[k]);
+        }
+        if (capturing) {
+            capture_close(&cap[0]);
+            capture_close(&cap[1]);
+            vstr_clear(&cap[0].text);
+            vstr_clear(&cap[1].text);
+        }
+        goto no_ports;
+    }
+    if (fed >= 0) {
+        pipes[fed].text = text_len > 0 ? malloc(text_len) : NULL;
+        if (pipes[fed].text != NULL) {
+            memcpy(pipes[fed].text, text, text_len);
+            pipes[fed].text_len = text_len;
+        } else {
+            pipes[fed].writer_done = true;  // nothing (or no memory): its end at once
+        }
     }
 
     int slot = background ? job_open() : -1;  // its output to us (serve_jobs)
-    if (slot >= 0) {
-        if (in < 0) {
-            std[0] = (struct std_handle){STD_PORT, jobs[slot].port};  // reads wait for fg()
-        }
-        if (out < 0) {
-            std[1] = (struct std_handle){STD_PORT, jobs[slot].port};
-        }
-        std[2] = (struct std_handle){STD_PORT, jobs[slot].port};
-    }
     int end_bit = background ? -1 : sig_alloc(-1);
-    int flags = SPAWN_NOWAIT | (core >= 0 ? SPAWN_CORE(core) : 0) |
-                (end_bit >= 0 ? SPAWN_SIGNAL(end_bit) : 0);
     int mode = kora_console_get_mode();
     bool esc = esc_on;
     if (!background) {
@@ -698,7 +992,64 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
             console_esc_break(0);  // ESC is the program's key
         }
     }
-    int pid = spawn_std(argv[0], (int)argc, argv, flags, std);
+    int pids[PIPELINE_MAX];
+    size_t started = 0;
+    for (; started < count; started++) {
+        size_t k = started;
+        bool first = k == 0, last = k + 1 == count;
+        struct std_handle std[3] = {mine[0], mine[1], mine[2]};
+        if (!first) {
+            std[0] = (struct std_handle){STD_PORT, pipes[joined[k - 1]].port};
+        } else if (in >= 0) {
+            std[0] = (struct std_handle){STD_FILE, in};
+        } else if (fed >= 0) {
+            std[0] = (struct std_handle){STD_PORT, pipes[fed].port};
+        } else if (slot >= 0) {
+            std[0] = (struct std_handle){STD_PORT, jobs[slot].port};  // reads wait for fg()
+        }
+        if (!last) {
+            std[1] = (struct std_handle){STD_PORT, pipes[joined[k]].port};
+        } else if (capturing) {
+            std[1] = (struct std_handle){STD_PORT, cap[0].port};
+        } else if (out >= 0) {
+            std[1] = (struct std_handle){STD_FILE, out};
+        } else if (slot >= 0) {
+            std[1] = (struct std_handle){STD_PORT, jobs[slot].port};
+        }
+        if (capturing) {
+            std[2] = (struct std_handle){STD_PORT, cap[1].port};
+        } else if (slot >= 0) {
+            std[2] = (struct std_handle){STD_PORT, jobs[slot].port};
+        }
+        int flags = SPAWN_NOWAIT | (core >= 0 ? SPAWN_CORE(core) : 0);
+        if (!last) {
+            flags |= SPAWN_SIGNAL(jobs_bit);  // a member: the pipes reap it
+        } else if (end_bit >= 0) {
+            flags |= SPAWN_SIGNAL(end_bit);
+        }
+        int pid = spawn_std(execute_argv[k][0], argcs[k], execute_argv[k], flags, std);
+        if (pid < 0) {
+            break;
+        }
+        pids[k] = pid;
+        if (!first) {
+            pipes[joined[k - 1]].reader = pid;
+            pipes[joined[k - 1]].reader_member = !last;
+        } else if (fed >= 0) {
+            pipes[fed].reader = pid;
+            pipes[fed].reader_member = !last;
+        }
+        if (!last) {
+            pipes[joined[k]].writer = pid;
+        }
+    }
+    if (in >= 0) {
+        close(in);  // the children have their own copies
+    }
+    if (out >= 0) {
+        close(out);
+    }
+    int pid = started == count ? pids[count - 1] : -1;
     if (slot >= 0) {
         if (pid >= 0) {
             jobs[slot].pid = pid;
@@ -706,34 +1057,59 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
             job_abandon(slot);
         }
     }
-    if (in >= 0) {
-        close(in);  // the child has its own copies
-    }
-    if (out >= 0) {
-        close(out);
-    }
     int code = 0;
+    if (pid < 0) {
+        // One did not start: the ones before it ended, the pipes freed.
+        for (size_t k = 0; k < started; k++) {
+            kill(pids[k]);
+            waitpid(pids[k], &code, 0);
+        }
+        for (size_t k = 0; k + 1 < count; k++) {
+            pipe_free(joined[k]);
+        }
+        if (fed >= 0) {
+            pipe_free(fed);
+        }
+    } else {
+        for (size_t k = 0; k + 1 < count; k++) {
+            pipes[joined[k]].owner = pid;
+        }
+        if (fed >= 0) {
+            pipes[fed].owner = pid;
+        }
+    }
     if (pid >= 0 && !background) {
         kora_jobs_release();
         unsigned wait_mask = SIG_MASK(end_bit) | SIG_MASK(SIG_BREAK) | kora_jobs_mask();
         if (capturing) {
             wait_mask |= SIG_MASK(cap[0].bit) | SIG_MASK(cap[1].bit);
         }
+        bool ended = false;
         for (;;) {
-            unsigned got = sig_wait(wait_mask);
-            if (got & kora_jobs_mask()) {
-                jobs_serve();  // held for the prompt: the screen is this program's
-                kora_jobs_release();
+            if (!ended && waitpid(pid, &code, WNOHANG) == pid) {
+                ended = true;
+                pipe_ended(pid);  // its writer's writes fail from now on
             }
+            jobs_serve();  // held for the prompt: the screen is theirs; the pipes
+            kora_jobs_release();
             if (capturing) {
                 capture_serve(&cap[0]);
                 capture_serve(&cap[1]);
             }
-            if (got & SIG_MASK(SIG_BREAK)) {
-                break_job(pid);
+            bool running = !ended;
+            for (size_t k = 0; k + 1 < count; k++) {
+                running = running || pipe_member(pids[k]);
             }
-            if (waitpid(pid, &code, WNOHANG) == pid) {
+            if (!running) {
                 break;
+            }
+            unsigned got = sig_wait(wait_mask);
+            if (got & SIG_MASK(SIG_BREAK)) {
+                for (size_t k = 0; k < count; k++) {
+                    if (k + 1 == count ? !ended : pipe_member(pids[k])) {
+                        break_job(pids[k]);
+                    }
+                }
             }
         }
     }
@@ -757,7 +1133,8 @@ static mp_obj_t kora_execute(size_t n_args, const mp_obj_t *args, mp_map_t *kwar
         result = MP_OBJ_NEW_SMALL_INT(background ? pid : code);
     }
     if (pid < 0) {
-        mp_raise_OSError(MP_ENOENT);  // no such program, or no such core
+        mp_obj_t failed[2] = {MP_OBJ_NEW_SMALL_INT(MP_ENOENT), MP_OBJ_NEW_SMALL_INT(started)};
+        nlr_raise(mp_obj_new_exception_args(&mp_type_OSError, 2, failed));
     }
     if (vals[ARG_report].u_bool) {
         printf(background ? "[%d] started\n" : "[%d] exited with %d\n", pid, code);
@@ -781,6 +1158,10 @@ static mp_obj_t kora_reap(void) {
     mp_obj_t list = mp_obj_new_list(0, NULL);
     int code, pid;
     while ((pid = waitpid(-1, &code, WNOHANG)) > 0) {
+        if (pipe_member(pid)) {
+            pipe_ended(pid);  // not a job of its own
+            continue;
+        }
         job_reaped(pid);
         mp_obj_t items[2] = {MP_OBJ_NEW_SMALL_INT(pid), MP_OBJ_NEW_SMALL_INT(code)};
         mp_obj_list_append(list, mp_obj_new_tuple(2, items));
@@ -999,8 +1380,10 @@ static mp_obj_t kora_fg(mp_obj_t pid_obj) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(kora_fg_obj, kora_fg);
 
-// kill(pid): end program `pid`. False if there is none.
+// kill(pid): end program `pid` (and the pipeline it ends). False if there
+// is none.
 static mp_obj_t kora_kill(mp_obj_t pid) {
+    pipes_kill(mp_obj_get_int(pid));  // a pipeline's other programs with it
     return mp_obj_new_bool(kill(mp_obj_get_int(pid)) == 0);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(kora_kill_obj, kora_kill);
