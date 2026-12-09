@@ -378,6 +378,49 @@ categories:
         status: wish
         description: BASICs without line numbers, such as QBasic or AmigaBASIC, as applications of their own.
 
+  - id: emulators
+    name: Emulators
+    description: Existing emulator cores ported as userland programs and packaged with Kora Distribution.
+    features:
+      - id: emulator-zx
+        name: ZX Spectrum 48K (gozx)
+        status: completed
+        description: Fuse libretro runs original or OpenSE BASIC on a dedicated screen and loads TAP, TZX, and 48K Z80 images.
+        completed: 2026-12-09
+      - id: emulator-volume
+        name: Emulator volume and media
+        status: completed
+        description: The emulators assign provides per-machine directories for configuration, ROMs, and program images.
+        completed: 2026-12-09
+      - id: emulator-distribution
+        name: Kora Distribution
+        status: completed
+        description: One build assembles the kernel, userland, and emulator for QEMU or a Raspberry Pi SD card.
+        platforms: [rpi3, rpi4, qemu-virt]
+        completed: 2026-12-09
+      - id: emulator-c64
+        name: Commodore 64 (go64)
+        status: wish
+        description: Proposed userland Commodore 64 port with VICE x64sc as the candidate core.
+      - id: emulator-msx
+        name: MSX (gomsx)
+        status: wish
+      - id: emulator-bbc-master
+        name: BBC Master (gobbc)
+        status: wish
+      - id: emulator-amiga
+        name: Commodore Amiga (goamiga)
+        status: wish
+      - id: emulator-atari-st
+        name: Atari ST (gost)
+        status: wish
+      - id: emulator-pc
+        name: PC (gopc)
+        status: wish
+      - id: emulator-arcade
+        name: Arcade (gomame)
+        status: wish
+
   - id: storage
     name: Storage and filesystems
     features:

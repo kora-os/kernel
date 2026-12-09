@@ -210,6 +210,7 @@ See `tests/README.md` for what each covers and how to add tests.
 
 ## Further Documentation
 
+- [Emulators](emulators.md) – using `gozx`, adding media, and porting other machines.
 - [filesystem.md](filesystem.md) – FAT32 volumes, reads/writes, the ramdisk and disposable write testing.
 - [how-userland-works.md](how-userland-works.md) – what happens when a program is loaded, where it lives in memory, the memory map (with a drawing), how processes coexist, and the (deliberate) lack of memory protection.
 - [syscalls.md](syscalls.md) – the full system-call ABI.
