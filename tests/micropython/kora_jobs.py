@@ -181,7 +181,8 @@ import shell
 
 print("== jobs")
 commands.register()
-kora.run("jobs")
+kora._bang(False, [("jobs",)])  # !jobs: shown
+check(kora.run("jobs") == kora.jobs() and len(kora.run("jobs")) == 2, "a list of the Jobs")
 kora.run("jobs", "x")
 for job in kora.jobs():
     k.end(job.pid, 0)

@@ -31,6 +31,13 @@
 # stdout="file" and append=True. `cmd` is found as a wrapper first, then as
 # a program in c:; a path (with / or :) is always the program.
 #
+#   files(path)               a directory's entries as File objects (.name,
+#                             .path, .size, .dir), a Files listing: what
+#                             KoraCLI's dir command gives (step 8a)
+#   Listing                   a list a command gives (dir, volumes, assign,
+#                             jobs), shown as its lines; Volume and Assign
+#                             are what volumes and assign list
+#
 #   Job                       a program in the background (step 7a): .pid,
 #                             .command, .running, .status, wait(), kill(),
 #                             and in KoraCLI .output (step 7b), .waiting
@@ -83,6 +90,8 @@ machine = Machine(_kora.machine()) if _kora is not None else None
 
 # GPIO (step 4e, the gpio module): pin(n), pin(n, 1), pin(n, OUT),
 # pin(n, IN, UP); NoGPIO on a board without it.
+import os
+
 from gpio import IN, OUT, UP, DOWN, NoGPIO, Pins
 
 pins = Pins(_kora, machine)
@@ -153,6 +162,121 @@ def _captured(text, code, stderr):
     result.lines = lines
     result.stderr = stderr
     return result
+
+
+# Rich results (step 8a): what the built-in commands give, objects in a
+# list that shows as the lines the command printed before. Each object's
+# str is what it names as an argument (a File its path, a Volume "df0:"),
+# so !cat {files} works; each object's listed() is its line.
+
+class Listing(list):
+    """A list a command gives: shown (printed, or at the prompt) as its
+    items' lines, one each."""
+
+    def __str__(self):
+        return "\n".join(_listed(item) for item in self)
+
+    __repr__ = __str__
+
+
+def _listed(item):
+    f = getattr(item, "listed", None)
+    return f() if f is not None else repr(item)
+
+
+class File:
+    """A directory's entry, as files() and dir give it: .name, .path (the
+    directory's path joined), .size in bytes (0 for a directory) and .dir.
+    Its str is its path."""
+
+    def __init__(self, name, path, size, is_dir):
+        self.name = name
+        self.path = path
+        self.size = size
+        self.dir = is_dir
+
+    def __str__(self):
+        return self.path
+
+    def __repr__(self):
+        return "<File %s, %s>" % (self.path, "dir" if self.dir else "%d bytes" % self.size)
+
+
+class Files(Listing):
+    """files() and dir's listing: a line each (the directories first, each
+    group by name), then how many files, their bytes and directories."""
+
+    def __str__(self):
+        names = [f.name + "/" if f.dir else f.name for f in self]
+        width = max([len(n) for n in names] + [0])
+        lines = [n + " " * (width - len(n)) + " %10s" % ("(dir)" if f.dir else f.size)
+                 for n, f in zip(names, self)]
+        dirs = sum(1 for f in self if f.dir)
+        n, size = len(self) - dirs, sum(f.size for f in self if not f.dir)
+        lines.append("%d file%s, %d byte%s, %d director%s" % (
+            n, "" if n == 1 else "s", size, "" if size == 1 else "s",
+            dirs, "y" if dirs == 1 else "ies"))
+        return "\n".join(lines)
+
+    __repr__ = __str__
+
+
+def _join(path, name):
+    if path in ("", "."):
+        return name
+    return path + name if path[-1] in "/:" else path + "/" + name
+
+
+def files(path="."):
+    """The entries of directory `path` as Files: the directories first, then
+    the files, each group by name. OSError if there is no such directory."""
+    found = []
+    for name in os.listdir(path):
+        full = _join(path, name)
+        st = os.stat(full)
+        is_dir = st[0] & 0o170000 == 0o040000
+        found.append(File(name, full, 0 if is_dir else st[6], is_dir))
+    found.sort(key=lambda f: (not f.dir, f.name.lower()))
+    return Files(found)
+
+
+class Volume:
+    """A volume, as volumes lists it: .device ("df0"), .label (None if it has
+    none), .boot and .read_only. Its str is "df0:"."""
+
+    def __init__(self, device, label, boot, read_only):
+        self.device = device
+        self.label = label
+        self.boot = boot
+        self.read_only = read_only
+
+    def __str__(self):
+        return self.device + ":"
+
+    def listed(self):
+        return "%s: %s%s%s" % (self.device, self.label or "(unlabelled)",
+                               " [boot]" if self.boot else "",
+                               " [read-only]" if self.read_only else "")
+
+    __repr__ = listed
+
+
+class Assign:
+    """An assign, as assign lists it: .name ("c"), .target and .fixed. Its
+    str is "c:"."""
+
+    def __init__(self, name, target, fixed):
+        self.name = name
+        self.target = target
+        self.fixed = fixed
+
+    def __str__(self):
+        return self.name + ":"
+
+    def listed(self):
+        return "%s: = %s%s" % (self.name, self.target, " [fixed]" if self.fixed else "")
+
+    __repr__ = listed
 
 
 class Commands:
@@ -510,5 +634,7 @@ def _bang(capturing, words, stdin=None, stdout=None, append=False, background=Fa
             print("koracli: no such program: %s" % argv[0])
         return None
     if cmd.find(argv[0]) is not None and result is not None:
-        print(result)  # a wrapper's result is shown; a program's status is not
+        text = str(result)  # a wrapper's result is shown; a program's status is not
+        if text:
+            print(text)  # an empty list shows nothing
     return None

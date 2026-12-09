@@ -365,6 +365,20 @@ categories:
         description: Background jobs as Python objects, with jobs and fg; their output above the line being typed, and their input waiting for fg.
         prs: [157, 158, 159]
         completed: 2026-12-08
+      - id: koracli-rich-results
+        name: Objects from commands
+        status: completed
+        description: Built-in commands give Python objects that show as they list, dir's files with their sizes, volumes, assigns, jobs and the current directory.
+        prs: [163]
+        completed: 2026-12-09
+      - id: koracli-pipes
+        name: Pipes in OS mode
+        status: planned
+        description: Commands joined with |, passing Python objects between wrappers and text between programs.
+      - id: koracli-help-panel
+        name: Help panel
+        status: planned
+        description: F1 on a word opens a side panel with its help entry and examples.
       - id: basic-transpiler
         name: BASIC transpiler
         status: planned
