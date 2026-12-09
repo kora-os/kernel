@@ -969,11 +969,37 @@ shown once).
     one's own, filters from code); `koracli_help.py` (the new words); the
     smoke step `ls /bin lists the programs` (`ls /bin | grep hel`, `dir /bin |
     sort -r size | head 1`).
-  - [ ] **8b2. Programs in a pipeline.** A port in `_kora` joining two
-    programs (a write waits for the reader; the writer's end is the
-    reader's end of file, the reader's end fails the writer's writes),
-    programs running together; a wrapper's text to a program's stdin
-    (`dir | cat`); `&` on a pipeline.
+  - [x] **8b2. Programs in a pipeline.** (#165)
+    Built: pipes in `modkora.c`, one port each, setting `jobs_bit` and
+    served by `jobs_serve` (so wherever the jobs are): a write held until
+    the reader has taken it all, a read until there is something; the
+    writer's end the reader's end of file; once the reader has ended a
+    write fails and its writer gets a break (SIGPIPE's part); `CON_MODE`
+    and `CON_ESC_BREAK` answered 0 (`cat` asks for the cooked mode), the
+    rest refused. A pipe can be fed text (`execute(text=)`), copied with
+    `malloc` (the GC roots only the stack). `execute` takes a list of
+    programs: each but the last is a member, spawned with
+    `SPAWN_SIGNAL(jobs_bit)` and reaped by the pipes (`pipes_reap`;
+    `reap()` leaves members out); the last is reaped as before, and
+    `pipe_ended` tells its pipe. In front it waits for all of them, Ctrl+C
+    breaking each; in the background the last is the job, the others'
+    stderr and the first's stdin the job's port, and `kill` ends the
+    others too (`pipes_kill`). A program that does not start is
+    `OSError(ENOENT, index)`, the ones before it ended. Without `@N` the
+    programs run on our core (`own_core`, from `task_info`): the kernel
+    wakes a task on another core only at its next tick (no IPIs), which
+    cost 100000 bytes through `cat | cat` over 90 s on raspi3b's four
+    cores, each line waiting for ticks. `kora._pipeline`
+    groups programs next to each other into one `execute` (`_runs`), a
+    wrapper's result their text as shown (`_as_text`), `&` the programs
+    at the end (one `Job`, its command the whole line).
+    Tests: `pipeprobe.py` (QEMU: echo | cat, text, three programs, 100000
+    bytes through cat | cat, a file, a reader that ends first, one that
+    does not start, the background waited for and killed, members not
+    left for `reap()`); `koracli_pipes.py` (unix port, over a stand-in for
+    `_kora.execute`: runs, text, `<` and `>`, `&`, the program that did
+    not start named); the smoke step `koracli pipes` (the probe, `dir
+    /bin | grep hel | cat`, `echo piped along | cat &`).
 - [ ] **8c. The F1 help panel.** F1 on a word opens a side panel with its
   `help.txt` entry and examples, instead of printing it (spec §13).
 - [ ] **8d. Classic BASIC transpiled.** A program compiled to Python the

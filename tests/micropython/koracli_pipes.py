@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Pipelines (KoraCLI step 8b1) on the unix port: | in a command line
+# Pipelines (KoraCLI steps 8b1 and 8b2) on the unix port: | in a command line
 # (user/koracli/bang.py: stages, where < and > may go, the mistakes, the
 # Python a ! line becomes, OS mode's stages); running them (kora._pipeline
 # in user/python/kora.py) over a stand-in for the programs: a program's
 # output to a wrapper, objects from wrapper to wrapper, < file into a
-# filter, > and >> from a wrapper, x = !a | b, what is refused (a pipe into
-# a program or into a wrapper that does not read one, & on a pipeline);
+# filter, > and >> from a wrapper, x = !a | b, programs next to each other
+# run together (one _kora.execute), a wrapper's result as their text, &
+# with the programs at the end in the background, what is refused (a pipe
+# into a wrapper that does not read one, & ending with a wrapper), a
+# program that does not start named;
 # the filters (user/koracli/commands.py: grep, head, tail, sort, wc) over
 # text and over objects.
 
@@ -56,22 +59,36 @@ check(code == "x = kora._bang(True, [('ls',)], pipe=[[('grep',), ((word,),)]])",
 check(bang.translate("!ls|wc") == "kora._bang(False, [('ls',)], pipe=[[('wc',)]])", "!ls|wc")
 check(bang.os_line("dir | sort size")["pipe"] == [[["sort"], ["size"]]], "OS mode's line")
 
-# Running them, over a stand-in for the programs: ls gives three names.
+# Running them, over a stand-in for _kora.execute's programs, run in turn:
+# ls gives three names, cat copies its input, rev turns its lines round,
+# fails fails, nosuch is not there.
 ran = []
 
 
-def execute(name, args, capture, background, core, stdin, stdout, append, report=False):
-    ran.append((name, args, capture, core, stdin))
-    if name == "nosuch":
-        raise OSError(2)
-    if name == "ls":
-        return (0, "notes.txt\nREADME.TXT\nbin/\n", "") if capture else 0
-    if name == "fails":
-        return (3, "", "fails: broken\n")
-    return (0, "", "") if capture else 0
+def programs(argvs, text, capture, background, core, stdin, stdout, append, report=False):
+    ran.append(([a[0] for a in argvs], text, capture, background, core, stdin, stdout))
+    data, err, code = text or "", "", 0
+    for k, argv in enumerate(argvs):
+        if argv[0] == "nosuch":
+            raise OSError(2, k)
+        if argv[0] == "ls":
+            data = "notes.txt\nREADME.TXT\nbin/\n"
+        elif argv[0] == "rev":
+            data = "".join("".join(line[i] for i in range(len(line) - 1, -1, -1)) + "\n"
+                           for line in data.split("\n")[:-1])
+        elif argv[0] == "fails":
+            data, err, code = "", "fails: broken\n", 3
+    if background:
+        return 42
+    if capture:
+        return (code, data, err)
+    print(data + err, end="")
+    if report:
+        print("[7] exited with %d" % code)
+    return code
 
 
-kora._execute = execute
+kora._programs = programs
 commands.register()
 
 
@@ -85,10 +102,10 @@ def bang_line(text, capturing=False):
 
 print("== ls | grep txt")
 bang_line("ls | grep txt")
-check(ran[-1] == ("ls", [], True, None, None), "ls captured: %r" % (ran[-1],))
+check(ran[-1] == (["ls"], None, True, False, None, None, None), "ls captured: %r" % (ran[-1],))
 print("== ls @2 | sort -r")
 bang_line("ls | sort -r @2")
-check(ran[-1][3] == 2, "the core: %r" % (ran[-1],))
+check(ran[-1][4] == 2, "the core: %r" % (ran[-1],))
 print("== ls | grep -v txt | wc")
 bang_line("ls | grep -v txt | wc")
 x = bang_line("ls | head 1", True)
@@ -136,17 +153,48 @@ with open("sorted") as f:
 print("== mistakes")
 bang_line("grep x < missing")
 bang_line("dir < notes")
-bang_line("ls | cat")
 bang_line("ls | cd x")
 bang_line("ls | nosuch")
 bang_line("nosuch | grep x")
+bang_line("ls | rev | nosuch | cat @1")
 bang_line("ls | grep x &")
 bang_line("grep x")
 bang_line("ls | head x")
 bang_line("ls | grep")
 before = len(ran)
-bang_line("dir | cat")
+bang_line("ls | rev | cd x")
 check(len(ran) == before, "nothing run when a stage is refused")
+
+# Programs next to each other run together; a wrapper's result is their
+# text, as it is shown; the last program's status.
+print("== ls | rev | cat")
+bang_line("ls | rev | cat")
+check(ran[-1][:3] == (["ls", "rev", "cat"], None, False), "one run: %r" % (ran[-1],))
+print("== dir | grep txt | rev > reversed, pwd | cat")
+bang_line("dir | grep txt | rev > reversed")
+check(ran[-1][0] == ["rev"] and ran[-1][1].startswith("b.txt") and ran[-1][1].endswith("\n") and
+      ran[-1][6] == "reversed", "the text, and > to the last: %r" % (ran[-1],))
+bang_line("pwd | cat")
+print()
+check(ran[-1][1] == os.getcwd(), "a str as it is: %r" % (ran[-1][1],))
+bang_line("ls | grep nothing | cat")
+check(ran[-1][1] == "", "nothing to read")
+print("== ls | fails | rev | wc")
+bang_line("ls | fails | rev | wc")
+check(kora.status == 3 and ran[-1][2], "captured before wc")
+bang_line("cat < notes | rev")
+check(ran[-1][5] == "notes" and ran[-1][1] is None, "< to the first program")
+r = bang_line("ls | rev | head 1 | rev", True)
+check(r == "notes.txt\n" and ran[-1][2], "kept: %r" % r)
+
+# & : the programs at the end in the background, what is before them first.
+print("== dir | rev | cat &")
+job = bang_line("dir | rev | cat &", True)
+check(isinstance(job, kora.Job) and job.pid == 42 and ran[-1][3], "a Job: %r" % job)
+check(job.command == "dir | rev | cat", "its command: %r" % job.command)
+check(ran[-1][1].startswith("A.BAS"), "dir's text")
+bang_line("ls | rev | grep x &")
+kora._jobs.clear()
 
 # A wrapper of one's own: pipe=True, called with input=.
 seen = []

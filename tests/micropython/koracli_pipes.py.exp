@@ -35,15 +35,29 @@ notes         30
 == mistakes
 koracli: cannot open missing
 koracli: dir does not read a file
-koracli: a pipe into a program (cat) is not done yet
 koracli: cd does not read a pipe
-koracli: a pipe into a program (nosuch) is not done yet
 koracli: no such program: nosuch
-koracli: a pipeline cannot run in the background yet
+koracli: no such program: nosuch
+koracli: cannot run nosuch on cpu 1 (no such program, or no such core)
+koracli: a pipeline in the background ends with a program
 grep: nothing to read: use it after a |, or with < file
 usage: head [n]
 usage: grep [-v] text
-koracli: a pipe into a program (cat) is not done yet
+koracli: cd does not read a pipe
+== ls | rev | cat
+txt.seton
+TXT.EMDAER
+/nib
+== dir | grep txt | rev > reversed, pwd | cat
+21         txt.b
+7          txt.c
+seirotcerid 0 ,setyb 91 ,selif 2
+/private/tmp/koracli-pipes-test
+== ls | fails | rev | wc
+fails: broken
+0 lines, 0 words, 0 characters
+== dir | rev | cat &
+koracli: a pipeline in the background ends with a program
 == ls | upper, upper < notes
 NOTES.TXT
 README.TXT
