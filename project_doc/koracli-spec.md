@@ -236,8 +236,8 @@ Trailing, space-separated tokens at the **end** of the line control how the prog
 - Shell conveniences: quoting; **redirection** to and from files (`<`, `>`, `>>`); a volume or assign name alone (`dh0:`) changes directory; wildcards *(proposed)*. Pipes are deferred; if added, passing Python objects between commands is preferred over text.
 - **What the shell before KoraCLI had is kept** (`user/shell.c`, which KoraCLI replaces): programs from `c:`, quoting, `&`, `@N`, redirection and the built-ins `cd`, `pwd`, `volumes`, `sync`, `assign`, `kill`, `help` and `exit`. The built-ins are wrappers in `kora.cmd`; `cd` has to be one, since it changes the interpreter's own directory. All of it is there before `shell.c` is removed (phase 1b).
 
-### 5.5 Paren-less function calls (proposed, deferred)
-Optional REPL-only sugar so that `f 1 2` calls `f(1, 2)`. Only at the prompt, never in `.py` files. Only applied when the first token is a callable and the line is not otherwise valid Python. Not part of the MVP.
+### 5.5 Paren-less function calls (not planned)
+Optional REPL-only sugar so that `f 1 2` calls `f(1, 2)`. Only at the prompt, never in `.py` files. Only applied when the first token is a callable and the line is not otherwise valid Python. *(Left out of phase 8 on 2026-12-09: not convinced it is needed.)*
 
 ---
 
@@ -516,4 +516,4 @@ Still open: none at the moment. New questions are added here with the phase that
 | **5. Graphics & sound** | Shared library (native drawing primitives); BASIC keywords; canvas screen (§10.1) |
 | **6. Editing & help** | Full-screen editor; `HELP` / `help()` / `?`; F-key configuration; startup file |
 | **7. Jobs** | Job objects (`job = !cmd &`); `jobs` / `fg` (plain `&`, `@N` and `kill` come in 1b) |
-| **8. Performance & extras** | BASIC → Python transpile cache; F1 context help panel; paren-less call sugar; rich wrapper objects for built-in commands; pipes in OS mode |
+| **8. Performance & extras** | BASIC → Python transpile cache; F1 context help panel; rich wrapper objects for built-in commands; pipes in OS mode |

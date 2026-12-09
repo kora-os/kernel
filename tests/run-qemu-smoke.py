@@ -2817,7 +2817,9 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(rb"jobprobe: name\? ")
         time.sleep(0.3)
         q.send("kora\r")
-        q.expect(rb"jobprobe: hello kora\r?\n")
+        m = q.expect(rb"(?s)(.*?)jobprobe: hello kora\r?\n")
+        if m.group(1).count(b"kora") != 1:  # input() echoes the line once
+            raise Failure("koracli jobs: the answer echoed: %r" % m.group(1))
         q.expect(rb"^\(True, 3\)\r?$")
         q.expect(rb">>> ")
         time.sleep(0.3)

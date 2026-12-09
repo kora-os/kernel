@@ -21,6 +21,12 @@ void mp_hal_stdio_mode_orig(void);
 int kora_console_mode(int mode);
 int kora_console_get_mode(void);
 
+// input() reads with MicroPython's line editor, the console raw meanwhile
+// (hal.c): it echoes the line itself.
+struct _vstr_t;
+int kora_readline(struct _vstr_t *line, const char *prompt);
+#define mp_hal_readline kora_readline
+
 #include <stdbool.h>
 
 struct con_key_event;

@@ -220,6 +220,22 @@ int kora_console_mode(int mode) {
     return 0;
 }
 
+// input(): MicroPython's line editor, which echoes and edits the line
+// itself, as the REPL's does; so a cooked console is raw meanwhile, or the
+// line would show twice (the console's echo, then the editor's).
+int kora_readline(vstr_t *line, const char *prompt) {
+    input_ready();
+    bool cooked = in.port != 0 && in.mode == CON_COOKED;
+    if (cooked) {
+        kora_console_mode(CON_RAW);
+    }
+    int got = readline(line, prompt);
+    if (cooked) {
+        kora_console_mode(CON_COOKED);
+    }
+    return got;
+}
+
 int kora_console_get_mode(void) {
     return in.mode;
 }
