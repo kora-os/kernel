@@ -66,6 +66,15 @@ struct std_handle {
 // two are one line) and where the cursor is. Row -1 is the cursor's.
 // `result` is 0, or -1: no such row, or a handler without a grid.
 #define CON_ROW 8
+// A panel over the text grid's last columns, as tall as the grid: `buf` is
+// a struct con_panel, `length` its size. The handler copies the text and
+// shows it from the panel's top left ('\n' a new line, escapes as on the
+// grid), cut at the panel's edges; the grid's cells under the panel stay,
+// and show again when it goes. NULL text, or 0 columns, takes it away. A
+// copy of the text goes to the serial line when conlog is on, as the grid's.
+// `result` is 0, or -1: too wide for the grid (which keeps 8 columns at
+// least), too little memory, or a handler without a panel.
+#define CON_PANEL 9
 
 #define CON_BAR_TOP 0
 #define CON_BAR_BOTTOM 1
@@ -73,6 +82,12 @@ struct std_handle {
 struct con_bar {
     int which;           // CON_BAR_TOP or CON_BAR_BOTTOM
     const char *text;    // UTF-8, `length` bytes; NULL takes the bar away
+    unsigned long length;
+};
+
+struct con_panel {
+    int cols;            // its width, in the grid's columns
+    const char *text;    // UTF-8, `length` bytes; NULL takes the panel away
     unsigned long length;
 };
 
@@ -121,6 +136,7 @@ int __con_font(const void *font, unsigned long size);
 // Set or take away a bar (CON_BAR) of the console handler that stdout is: 0,
 // or -1 as for __con_font.
 int __con_bar(int which, const char *text, unsigned long length);
+int __con_panel(int cols, const char *text, unsigned long length);
 
 // Resize (CON_SIZE) the screen of the console handler that stdout is to
 // size->width by size->height pixels (both 0: leave it), and put its size,

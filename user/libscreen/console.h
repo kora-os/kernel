@@ -80,6 +80,18 @@ typedef struct console {
         term_t term;
         term_render_t render;
     } bars[2];
+    /* The panel (CON_PANEL), over the grid's last `cols` columns and as tall
+     * as the grid: a terminal of its own, its text written into it again
+     * when the layout changes. While it is shown the grid is drawn clipped
+     * to its left; the grid's cells under it stay, and show again. */
+    struct {
+        bool shown;
+        unsigned cols;
+        char *text;
+        size_t length;
+        term_t term;
+        term_render_t render;
+    } panel;
 } console_t;
 
 /* A console filling the screen `s`. NULL when out of memory or ports. */

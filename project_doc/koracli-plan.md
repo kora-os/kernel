@@ -1000,8 +1000,15 @@ shown once).
     `_kora.execute`: runs, text, `<` and `>`, `&`, the program that did
     not start named); the smoke step `koracli pipes` (the probe, `dir
     /bin | grep hel | cat`, `echo piped along | cat &`).
-- [ ] **8c. The F1 help panel.** F1 on a word opens a side panel with its
-  `help.txt` entry and examples, instead of printing it (spec §13).
+- [x] **8c. The F1 help panel.** F1 on a word opens a side panel with its
+  `help.txt` entry and examples, instead of printing it (spec §13). The
+  console's panel (`CON_PANEL`, libscreen's `console.c`: a terminal of its
+  own over the grid's last columns, the grid drawn clipped beside it and
+  its cells kept; libc's `__con_panel`, libk's `console_panel`, `_kora`'s
+  `panel`), laid out by `user/koracli/helppanel.py` (width, wrap, pages,
+  F1 paging and closing, Esc). Tested by `user/tests/console_test.c`,
+  `stdio_handles_test.c`, `tests/micropython/koracli_panel.py` and the
+  smoke step `koracli help panel`.
 - [ ] **8d. Classic BASIC transpiled.** A program compiled to Python the
   first time it runs, cached until it changes (spec §6.1).
 - [ ] **8e. BBC BASIC transpiled.** The same for the second dialect.

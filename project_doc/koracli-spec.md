@@ -79,7 +79,7 @@ Guiding principles:
 
 | Key | Python mode | BASIC mode | OS mode |
 |---|---|---|---|
-| F1 | Help (later: context help on keyword under cursor) | same | same |
+| F1 | Help on the word under the cursor, in a side panel (step 8c) | same | same |
 | F2 | OS mode | OS mode | Back to the language mode it came from |
 | F3 | Python mode (nothing if already there) | same | same |
 | F4 | BASIC mode | The other dialect, while no program is in memory (§6.3) | BASIC mode |
@@ -460,7 +460,7 @@ In the full-screen editor, Enter on a single line re-enters that line, as on the
 |---|---|
 | Python | `help(plot)` or `plot?` |
 | BASIC | `HELP PLOT` |
-| Later | **F1** on a keyword opens a side panel with a manpage-style entry and examples (in the spirit of Windows 3.x context help) |
+| Any mode | **F1** on a keyword opens a side panel with its entry and examples (in the spirit of Windows 3.x context help): F1 again pages, Esc closes (step 8c) |
 
 Help text for BASIC keywords and the matching Python functions should come from a single source.
 

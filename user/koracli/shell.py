@@ -19,7 +19,8 @@
 # the screen stores a program line where it stands, or enters the line again
 # at the prompt.
 # Help (helptext.py, help.txt): help(plot) and plot? in Python, HELP PLOT in
-# BASIC, help plot in OS mode, F1 on the word at the cursor.
+# BASIC, help plot in OS mode; F1 on the word at the cursor opens the help
+# panel beside the line (helppanel.py, step 8c), Esc closes it.
 
 import sys
 
@@ -32,6 +33,7 @@ import commands
 import config
 import dispatch
 import editor
+import helppanel
 import helptext
 import keys
 
@@ -296,6 +298,14 @@ def show_output(ed):
     kora.output_shown()
 
 
+def _panel(cols, text):
+    show = getattr(kora, "panel", None)  # KoraOS's console; None elsewhere
+    return show is not None and show(cols, text)
+
+
+panel = helppanel.Panel(_panel, lambda: kora.size())
+
+
 def read_action(ed, state):
     """One round at the prompt: the jobs that ended, a prompt, keys until
     there is something to do (the mode keys switch mode on the way)."""
@@ -308,6 +318,9 @@ def read_action(ed, state):
         key = kora.key(True, True)
         if key is None:
             show_output(ed)  # background jobs wrote
+            continue
+        if key[1] == keys.ESCAPE and panel.word is not None:
+            panel.close()  # Esc: the help panel goes
             continue
         action = ed.feed(*key)
         if held and not ed.on_screen:
@@ -368,9 +381,12 @@ def read_action(ed, state):
             else:
                 prompts(ed, state, start=False)
             continue
-        # F1: help on the word at the cursor, or the overview; the line
+        # F1: help on the word at the cursor, or the overview, in the panel
+        # beside the line (step 8c); without one, printed, and the line
         # typed comes back after it.
         word = ed.word()
+        if panel.f1(word if word and helptext.find(word) is not None else None):
+            continue
         state["typed"] = ed.text()
         ed.cancel(mark=False)
         helptext.show(word if word and helptext.find(word) is not None else None)
@@ -506,6 +522,7 @@ def follow_config(ed, state):
         state["config"] = snapshot
         bars(state)
     follow_width(ed, state)
+    panel.refresh()  # its size follows the grid's
 
 
 def main():
@@ -594,5 +611,6 @@ def main():
                     sys.print_exception(e)
     finally:
         kora.mode(kora.COOKED)
+        panel.close()
         kora.bar(kora.TOP, None)
         kora.bar(kora.BOTTOM, None)

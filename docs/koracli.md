@@ -1098,7 +1098,7 @@ pin positions): an LED on GPIO 17 (header pin 11) blinks with
 
 | Key | Where | What it does |
 |---|---|---|
-| F1 | All modes | Help on the word at the cursor, or the overview |
+| F1 | All modes | Help on the word at the cursor, or the overview, in the help panel; again, its next page |
 | F2 | Python and BASIC modes | OS mode |
 | F2 | OS mode | Back to the language mode you came from |
 | F3 | All modes | Python mode |
@@ -1107,7 +1107,7 @@ pin positions): an LED on GPIO 17 (header pin 11) blinks with
 | F5, F6, F7, F8 | Python and BASIC modes | `RUN`, `SAVE`, `LOAD`, `LIST` |
 | F9 to F12 | | Nothing, until you give them something |
 | ESC | While Python or BASIC runs | Interrupts it (`CONT` resumes BASIC) |
-| ESC | At the prompt | Nothing yet; may clear the line |
+| ESC | At the prompt | Closes the help panel; otherwise nothing yet |
 | Ctrl+C | While a program runs | Stops the program in front. A program may catch it; a second Ctrl+C stops it anyway |
 | PgUp, PgDn | At the prompt | History, a block at a time |
 | Shift+PgUp, Shift+PgDn | Anywhere | Scroll back through the screen |
@@ -1786,15 +1786,14 @@ are not KoraCLI do not read them.
 
 ## Help
 
-*Works (step 6d);* the panel beside the text, for F1, comes in phase 8.
+*Works (steps 6d and 8c).*
 
 | Where | How |
 |---|---|
 | Python | `help(plot)`, `help("PSET")`, `plot?` (or `?plot`); `help()` the overview |
 | BASIC | `HELP PLOT`, `HELP LEFT$`; `HELP` alone the overview (in Python mode, `%HELP PLOT`) |
 | OS mode | `help plot`; `help` alone lists the commands |
-| Any mode | F1 on a word: help on it, or the overview; what you typed comes back after it |
-| Later | F1 opens help on the word beside the text (phase 8) |
+| Any mode | F1 on a word: help on it in the help panel, or the overview |
 
 Help on a BASIC keyword and on the Python function behind it is the same
 entry, which says how each language writes it. `HELP PSET`, `HELP PLOT`
@@ -1808,6 +1807,35 @@ BBC      PLOT k, x, y   PLOT x, y (a point)   POINT x, y
 A point, in the drawing colour or c; PRESET in the background colour.
 ...
 ```
+
+### The help panel
+
+F1 shows the entry for the word at the cursor (or before it), or with no
+word the overview, in a panel over the right-hand side of the screen, as
+tall as the text, beside the line you are typing, which stays as it is:
+
+```
+10 PSET (100, 50), 4_          │ Help: pset                    │
+                               │ Python   plot(x, y[, c])      │
+                               │ Classic  PSET (x, y)[, c] ... │
+                               │ ...                           │
+                               │ F1 more  Esc close  1/2       │
+```
+
+- **Paging:** an entry taller than the screen comes in pages; F1 again on
+  the same word shows the next, and after the last closes the panel. F1 on
+  another word shows that one.
+- **Closing:** Esc at the prompt, or F1 past the last page.
+- **Commands:** the panel stays open while you type and run commands, and
+  follows a font or `display WxH`. Text written under it is kept and shows
+  again when it closes.
+- **Width:** half the screen, between 24 and 48 columns. On a screen too
+  narrow for that and 8 columns beside it, F1 prints the entry instead, and
+  what you typed comes back after it.
+
+**Differences:** none between the modes. The panel is the console's
+(`CON_PANEL`, `kora.panel(cols, text)` from Python, `console_panel` in
+libk): a program may show one of its own the same way.
 
 - **Words:** every keyword of both BASICs (statements, functions and
   operators), and every Python name KoraCLI gives at its prompt (`plot`,

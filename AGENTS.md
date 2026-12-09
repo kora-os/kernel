@@ -87,7 +87,9 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   `kora.screen_line` and is tested over a stand-in terminal
   (`koracli_fullscreen.py`). Help is one text file,
   `user/koracli/help.txt` (shipped with `sys:koracli`), read by
-  `helptext.py` for `help()`, `?`, BASIC's `HELP`, OS mode's `help` and F1;
+  `helptext.py` for `help()`, `?`, BASIC's `HELP`, OS mode's `help` and F1,
+  which shows it in the console's panel (`CON_PANEL`, `console.c`, laid
+  out by `helppanel.py`, `koracli_panel.py`);
   `koracli_help.py` checks that every keyword and prompt name has an entry,
   so a new keyword or name needs one. Classic BASIC is
   `user/koracli/classic.py`, a dialect over `basic.Runtime` (what the
