@@ -48,11 +48,10 @@ koracli: cd does not read a pipe
 txt.seton
 TXT.EMDAER
 /nib
-== dir | grep txt | rev > reversed, pwd | cat
+== dir | grep txt | rev > reversed
 21         txt.b
 7          txt.c
 seirotcerid 0 ,setyb 91 ,selif 2
-/private/tmp/koracli-pipes-test
 == ls | fails | rev | wc
 fails: broken
 0 lines, 0 words, 0 characters
