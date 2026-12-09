@@ -13,6 +13,12 @@
 #   POINT(x, y), POINT(n)     a point's colour; the last point (n 0 to 3)
 #   COLOR [f] [, b]           the drawing colour and the background
 #   PALETTE [i, c | i, r, g, b]
+#
+# With no canvas (SCREEN 0, text) COLOR and PALETTE are the text's, as in
+# GW-BASIC's SCREEN 0: COLOR f, b its colours (f 0 to 31, 16 up blinking
+# there and steady here; b 0 to 15) from CGA's 16, which PALETTE redefines
+# (the text in colour i takes the new one from then on). They open no
+# canvas.
 #   DRAW "..."                GW-BASIC's drawing language
 #
 # A point may be STEP(dx, dy), from the last point referenced: the end of
@@ -28,6 +34,11 @@ import math
 
 import canvas
 from basic import BasicError, QUANTITY, TYPE
+
+# The text's colours with no canvas: CGA's 16, as SCREEN 0's start.
+TEXT = ((0, 0, 0), (0, 0, 170), (0, 170, 0), (0, 170, 170), (170, 0, 0), (170, 0, 170),
+        (170, 85, 0), (170, 170, 170), (85, 85, 85), (85, 85, 255), (85, 255, 85),
+        (85, 255, 255), (255, 85, 85), (255, 85, 255), (255, 255, 85), (255, 255, 255))
 
 # Mode: (width, height). 0 is text: the canvas closed.
 MODES = {
@@ -79,9 +90,21 @@ class Graphics:
     """The state GW-BASIC keeps besides the canvas: the last point
     referenced and DRAW's angle, scale and colour."""
 
-    def __init__(self, cv=canvas):
+    def __init__(self, cv=canvas, write=None):
         self.cv = cv
+        self.write = write  # terminal codes to the console, for the text's colours
+        self.text_colours()
         self.reset()
+
+    def text_colours(self):
+        """The text's colours as they start: the terminal's own, CGA's 16."""
+        self.text_now = [None, None]  # COLOR's foreground and background
+        self.text_palette = list(TEXT)
+
+    def show_text(self, i):
+        if self.write is not None:
+            rgb = self.text_palette[self.text_now[i]]
+            self.write("\x1b[%d;2;%d;%d;%dm" % ((48 if i else 38,) + tuple(rgb)))
 
     def reset(self):
         self.last = None  # the last point referenced; None, the centre
@@ -134,6 +157,10 @@ class Graphics:
             self.cv.colour(INK.get(n, 15), background=0)
         else:
             raise BasicError(QUANTITY)
+        if self.text_now != [None, None] or self.text_palette != list(TEXT):
+            if self.write is not None:
+                self.write("\x1b[39;49m")  # the text's colours as they start
+            self.text_colours()
         self.reset()
 
     def open(self):
@@ -273,15 +300,38 @@ class Graphics:
         return float(whole(self.here()[n & 1]))
 
     def color(self, f, b):
+        if not self.open():
+            self.text_color(f, b)
+            return
         f = None if f is None else colour(f)
         b = None if b is None else colour(b)
         self.cv.colour(f, background=b)
 
+    def text_color(self, f, b):
+        """COLOR with no canvas: the text's colours."""
+        f = None if f is None else whole(f)
+        b = None if b is None else whole(b)
+        if f is not None and not 0 <= f <= 31 or b is not None and not 0 <= b <= 15:
+            raise BasicError(QUANTITY)
+        for i, c in enumerate((f, b)):
+            if c is not None:
+                self.text_now[i] = c & 15
+                self.show_text(i)
+
     def palette(self, i, rgb):
+        text = not self.open()
         if i is None:
-            self.do(self.cv.set_palette)
+            if text:
+                self.text_palette = list(TEXT)
+                for k in range(2):
+                    if self.text_now[k] is not None:
+                        self.show_text(k)
+            else:
+                self.do(self.cv.set_palette)
             return
-        i = colour(i)
+        i = whole(i) if text else colour(i)
+        if text and not 0 <= i <= 15:
+            raise BasicError(QUANTITY)
         if len(rgb) == 1:
             c = whole(rgb[0])
             if c == -1:  # GW-BASIC's "leave it"
@@ -291,7 +341,13 @@ class Graphics:
             rgb = ega(c)
         else:
             rgb = [colour(v) for v in rgb]
-        self.do(self.cv.set_palette, i, *rgb)
+        if not text:
+            self.do(self.cv.set_palette, i, *rgb)
+            return
+        self.text_palette[i] = tuple(rgb)
+        for k in range(2):  # the text in colour i: the new one
+            if self.text_now[k] == i:
+                self.show_text(k)
 
     # DRAW.
 

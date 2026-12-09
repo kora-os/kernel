@@ -194,7 +194,8 @@ BBC      GCOL [action,] c   (c from 128: the background)
 
 The drawing colour (15, white, at first) and the background (0). Colours
 are 0 to 255, VGA's palette at first. GCOL's action: 0 set, 1 OR, 2 AND,
-3 EOR, 4 invert, 5 nothing, 6 AND NOT, 7 OR NOT.
+3 EOR, 4 invert, 5 nothing, 6 AND NOT, 7 OR NOT. With no canvas Classic's
+COLOR f, b is the text's colours (CGA's 0 to 15), as COLOUR c is BBC's.
 
 @ plot pset preset
 Python   plot(x, y[, c])
@@ -278,7 +279,8 @@ Classic  PALETTE i, r, g, b   PALETTE i, c (EGA's 0 to 63)   PALETTE
 BBC      COLOUR l, r, g, b   COLOUR l, p (the BBC's 0 to 15)
 
 Colour i redefined, everywhere it is drawn; with no arguments VGA's
-palette back. palette(i) is colour i's (r, g, b).
+palette back. palette(i) is colour i's (r, g, b). With no canvas, PALETTE
+and COLOUR l, p redefine the text's colours (16), and open none.
 
 @ show autoshow canvas canvas.size canvas.close
 Python   show()   autoshow(False)   canvas.size()   canvas.close()

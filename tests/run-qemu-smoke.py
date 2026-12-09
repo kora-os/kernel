@@ -2398,6 +2398,13 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.send("MODE 7\r")
         q.expect(rb"screens: screen \d+ closed \(canvas\), closed by its program")
         time.sleep(0.3)
+        # With no canvas, COLOUR l, p is the text's palette and opens none.
+        q.send("COLOUR 1, 4: COLOUR 1: PRINT \"BLUE\": VDU 20\r")
+        q.expect(rb"\x1b\[38;2;0;0;255mBLUE")
+        time.sleep(0.2)
+        q.send("%print(canvas.size())\r")
+        q.expect(rb"^None\r?$")
+        time.sleep(0.2)
         # SOUND (step 5i): silent with no sound device, the queue empty.
         q.send("SOUND 1, -15, 53, 20: SOUND &201, -15, 69, 20: PRINT ADVAL(-6)\r")
         q.expect(rb"^        16\r?$")
@@ -2409,10 +2416,19 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.send("SOUND 440, 9: BEEP: PRINT \"BEEPED\"\r")
         q.expect(rb"^BEEPED\r?$")
         q.expect(rb"^READY\.\r?$")
+        time.sleep(0.2)
+        # And Classic's COLOR is the text's, SCREEN 0 puts it back.
+        q.send("COLOR 14: PRINT \"YELLOW\": SCREEN 0\r")
+        q.expect(rb"\x1b\[38;2;255;255;85mYELLOW")
+        q.expect(rb"\x1b\[39;49mREADY\.\r?$")
+        time.sleep(0.2)
+        q.send("%print(canvas.size())\r")
+        q.expect(rb"^None\r?$")
+        q.expect(rb"^READY\.\r?$")
         q.key("f2")
         q.expect(rb"\x1b\[J\$ ")
     yield ("koracli bbc graphics: BBC BASIC's MODE, GCOL, CIRCLE, RECTANGLE and PLOT on the "
-           "canvas, then SOUND in both BASICs"), koracli_bbc_graphics
+           "canvas, then SOUND in both BASICs; COLOUR l, p and COLOR in text mode"), koracli_bbc_graphics
 
     if keyboard:
         gap = 0.1 if keyboard == "USB" else 0.02

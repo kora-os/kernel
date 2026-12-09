@@ -122,6 +122,16 @@ direct("PAINT (1, 1), 3, 300")
 
 # --- COLOR, CLS, PALETTE --------------------------------------------------------------
 print("== COLOR, CLS, PALETTE")
+# No canvas (SCREEN 0): COLOR and PALETTE are the text's, CGA's 16; the text
+# in a colour PALETTE changes takes the new one. They open no canvas.
+direct("SCREEN 0: COLOR 14, 1")
+direct("COLOR 20")  # blinking red: steady here
+direct("PALETTE 4, 63: PALETTE 1, 10, 20, 30: PALETTE 2, 1")  # the text's 4 and 1 again
+direct("PALETTE")  # CGA's again
+direct("COLOR 32")
+direct("COLOR , 16")
+direct("PALETTE 16, 1")
+print(canvas.size())
 direct("SCREEN 13: COLOR 4: PSET (0, 0): COLOR , 1: PRESET (1, 0): PRINT POINT(0, 0); POINT(1, 0)")
 print(canvas.colour(), canvas._paper)
 direct("COLOR 2, 3: CLS 1: PRINT POINT(5, 5); POINT(0); POINT(1)")  # the background, centred
