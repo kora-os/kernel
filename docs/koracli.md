@@ -1331,8 +1331,8 @@ the other, and it comes to front and goes back as it does for Python.
 | `CIRCLE (x, y), r[, c]` | A circle |
 | `CIRCLE (x, y), r, [c], [start], [end], [aspect]` | An arc, counter-clockwise from `start` to `end` in radians (0 to the right; negative ones also draw the radius), and an ellipse: an aspect under 1 makes it flatter, over 1 taller |
 | `PAINT (x, y)[, c[, border]]` | Fills from (x, y) out to the border colour (`c` itself by default) |
-| `COLOR [f][, b]` | The drawing colour (15 at first) and the background (0, which `CLS` and `PRESET` use) |
-| `PALETTE i, r, g, b` | Colour `i` redefined (0 to 255 each); `PALETTE i, c` with EGA's 64 colours (0 to 63, -1 leaves it); `PALETTE` alone puts VGA's back |
+| `COLOR [f][, b]` | The drawing colour (15 at first) and the background (0, which `CLS` and `PRESET` use). With no canvas, the text's colours (below) |
+| `PALETTE i, r, g, b` | Colour `i` redefined (0 to 255 each); `PALETTE i, c` with EGA's 64 colours (0 to 63, -1 leaves it); `PALETTE` alone puts VGA's back. With no canvas, the text's colour `i` (0 to 15) |
 | `DRAW "..."` | GW-BASIC's drawing language (below) |
 | `CLS`, `CLS 1`, `CLS 2` | `CLS` clears the text and, while there is a canvas, the canvas; `CLS 1` the canvas only, `CLS 2` the text only |
 
@@ -1367,7 +1367,13 @@ between them are ignored.
 - `SCREEN`'s pages must be 0. Not there: `WINDOW`, `VIEW`, `PMAP`, `GET`
   and `PUT` of pictures, and `PAINT`'s tiles.
 - Drawing before `SCREEN` opens a 320x200 canvas, as Python's functions do,
-  instead of an error. `COLOR` is the canvas's, not the text's.
+  instead of an error. `COLOR` and `PALETTE` open none: with no canvas
+  (`SCREEN 0`) they are the text's, as in GW-BASIC's `SCREEN 0`. `COLOR f,
+  b` gives the text CGA's colour `f` (0 to 31: 16 and up blink in GW-BASIC,
+  and are steady here) on `b` (0 to 15), and `PALETTE i, c` redefines the
+  text's colour `i`: the text in it takes the new one from then on, the
+  text already printed keeps its own. `SCREEN` puts the text's colours
+  back; with a canvas, `COLOR` and `PALETTE` are the canvas's.
 - `PRINT` and `INPUT` stay on KoraCLI's screen, behind the canvas.
 - Coordinates are whole numbers from -32768 to 32767, as GW-BASIC's
   integers; beyond is `?ILLEGAL QUANTITY ERROR`, as are colours outside 0
@@ -1393,8 +1399,8 @@ most modes (960 in the 640x480 ones). `ORIGIN` moves (0, 0).
 | `MODE n` | A canvas of mode `n`'s size and colours (below), cleared, and the text cleared. 3, 6 and 7 are text modes: the canvas closed |
 | `GCOL [a,] c` | The colour to draw in, or from 128 the background (`GCOL 129`); `a` is how it is plotted: 0 set (the default), 1 OR, 2 AND, 3 EOR, 4 invert, 5 nothing, 6 AND NOT, 7 OR NOT |
 | `COLOUR c` | The text's colour (from 128 its background), as the canvas shows colour `c` |
-| `COLOUR l, p` | Colour `l` shows as the BBC's colour `p` (0 to 15) |
-| `COLOUR l, r, g, b` | Colour `l` redefined (0 to 255 each) |
+| `COLOUR l, p` | Colour `l` shows as the BBC's colour `p` (0 to 15): the canvas's, or with no canvas the text's |
+| `COLOUR l, r, g, b` | Colour `l` redefined (0 to 255 each), the same way |
 | `CLG` | The canvas cleared to the background colour (`CLS` clears the text) |
 | `ORIGIN x, y` | Where (0, 0) is |
 | `MOVE x, y`, `MOVE BY dx, dy` | The graphics cursor moved |
@@ -1474,7 +1480,10 @@ colour and action; it lasts until `VDU 4`, `MODE` or the command's end.
   On a canvas Python or Classic BASIC opened, BBC BASIC draws as it is,
   1280 units across, with 256 colours.
 - `COLOUR c` gives the text the colour as the palette has it then;
-  redefining it later does not change the text already printed.
+  redefining it later does not change the text already printed, but the
+  text printed from then on takes the new colour. With no canvas (`MODE
+  7`, say) `COLOUR l, p` redefines the text's own 16 colours, the BBC's,
+  and opens no canvas; `MODE` and `VDU 20` put them back.
 - `VDU` sends codes; `PRINT CHR$(17)` prints a character, it is not
   `COLOUR`.
 - `PLOT 136` fills in its colour whatever the action. Not there: `TINT`,

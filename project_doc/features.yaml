@@ -340,7 +340,7 @@ categories:
         status: completed
         completed: 2026-12-06
         description: One graphics and sound library for both languages, drawing on a screen of its own and playing on the audio jack and HDMI.
-        prs: [141, 142, 143, 144, 145, 146, 147, 148, 149, 150]
+        prs: [141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 162]
       - id: koracli-screen-editor
         name: Full-screen editor
         status: completed

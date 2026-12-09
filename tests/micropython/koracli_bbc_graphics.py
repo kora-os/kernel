@@ -122,6 +122,16 @@ direct("GCOL 0, 1, 2")
 print("== COLOUR")
 b.execute("MODE 7")
 direct("COLOUR 1: COLOUR 130: COLOUR 15")  # no canvas: the BBC's colours, 8 to 15 steady
+# No canvas: VDU 19 is the text's palette, and opens none; the text in the
+# colour changed takes the new one, foreground and background.
+direct("COLOUR 1, 4: COLOUR 1")  # 1 is blue
+direct("COLOUR 2: COLOUR 2, 0, 255, 128")  # the text in 2 (and on 2): the new one at once
+direct("COLOUR 129: COLOUR 18, 6")  # 18 is 2: the foreground only
+direct("VDU 19, 2, 24, 0, 0, 0")  # the border: nothing
+print(canvas.size())
+direct("VDU 20: COLOUR 1: COLOUR 2")  # the BBC's again
+direct("COLOUR 1, 5: MODE 7: COLOUR 1")  # MODE too
+print(canvas.size())
 direct("MODE 1: COLOUR 2: COLOUR 129")  # the mode's: yellow, red
 direct("COLOUR 1, 4: COLOUR 2, 10, 20, 30: COLOUR 6, 1, 2, 3")  # the BBC's blue; any; 6 is 2
 print([canvas.palette(i) for i in range(4)])

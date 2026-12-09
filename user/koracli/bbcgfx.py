@@ -13,6 +13,10 @@
 #   COLOUR c                VDU 17: the text's colour, as the canvas shows it
 #   COLOUR l, p             VDU 19: colour l is the BBC's colour p (0 to 15)
 #   COLOUR l, r, g, b       VDU 19, l, 16, r, g, b
+#                           With no canvas (text, as in MODE 7) VDU 19 is the
+#                           text's: 16 colours of its own, which COLOUR c
+#                           takes (the text in colour l takes the new one
+#                           from then on); it opens no canvas.
 #   CLG                     VDU 16: the canvas cleared to the background
 #   ORIGIN x, y             VDU 29
 #   PLOT k, x, y            VDU 25; MOVE, DRAW, POINT, FILL, LINE, CIRCLE,
@@ -97,7 +101,14 @@ class Graphics:
         self.mask = None  # a shape plotted with an action: drawn here first
         self.mask_fb = None
         self.queue = []  # a VDU sequence's bytes so far
+        self.text_colours()
         self.reset()
+
+    def text_colours(self):
+        """The text's colours as they start: the terminal's own, and the
+        text's palette with no canvas, the BBC's."""
+        self.text_now = [None, None]  # COLOUR's last foreground and background
+        self.text_palette = list(BBC)
 
     def reset(self):
         self.origin = (0, 0)
@@ -335,6 +346,7 @@ class Graphics:
         else:
             raise BasicError(BAD_MODE)
         self.raw("\x1b[39;49m")
+        self.text_colours()
         self.cls()
 
     def gcol(self, a, c):
@@ -358,6 +370,7 @@ class Graphics:
         """VDU 20: the text's colours, and the canvas's colours, actions
         and palette as its mode starts them."""
         self.raw("\x1b[39;49m")
+        self.text_colours()
         if self.cv.size() is None:
             return
         self.ready()
@@ -370,23 +383,42 @@ class Graphics:
         self.actions = [0, 0]
 
     def palette(self, l, p, r, g, b):
-        """VDU 19: colour l is the BBC's colour p, or with p 16, (r, g, b).
-        p 24 (the border) and the flashing ones' halves (17, 18) do nothing."""
-        self.ready()
-        l = self.logical(l)
+        """VDU 19: colour l is the BBC's colour p, or with p 16, (r, g, b),
+        the canvas's, or with none the text's. p 24 (the border) and the
+        flashing ones' halves (17, 18) do nothing."""
         if p == 16:
-            self.cv.set_palette(l, r & 255, g & 255, b & 255)
+            rgb = (r & 255, g & 255, b & 255)
         elif p < 16:
-            self.cv.set_palette(l, *BBC[p])
+            rgb = BBC[p]
+        else:
+            return
+        if self.cv.size() is None:
+            self.text_palette[l & 15] = rgb
+        else:
+            self.ready()
+            self.cv.set_palette(self.logical(l), *rgb)
+        for i, c in enumerate(self.text_now):  # the text in colour l: the new one
+            if c is not None and self.same(c, l):
+                self.show_text_colour(i, c)
+
+    def same(self, a, b):
+        """Whether colour numbers a and b are one colour, the canvas's or
+        with none the text's."""
+        if self.cv.size() is None:
+            return a & 15 == b & 15
+        return self.logical(a) == self.logical(b)
 
     def text_colour(self, c):
         """VDU 17: the text's colour (from 128 its background), as the
-        canvas shows that colour, or the BBC's with no canvas."""
-        background = c & 128
-        c &= 127
+        canvas shows that colour, or the text's palette with no canvas."""
+        i = 1 if c & 128 else 0
+        self.text_now[i] = c & 127
+        self.show_text_colour(i, c & 127)
+
+    def show_text_colour(self, i, c):
         s = self.cv._surface
-        rgb = BBC[c & 15] if s is None else s.palette(self.logical(c))
-        self.raw("\x1b[%d;2;%d;%d;%dm" % ((48 if background else 38,) + tuple(rgb)))
+        rgb = self.text_palette[c & 15] if s is None else s.palette(self.logical(c))
+        self.raw("\x1b[%d;2;%d;%d;%dm" % ((48 if i else 38,) + tuple(rgb)))
 
     def point(self, x, y):
         """POINT(x, y): the colour there, -1 off the canvas or with none."""

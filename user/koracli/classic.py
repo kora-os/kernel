@@ -1845,7 +1845,7 @@ class Interpreter(basic.Runtime):
         """GW-BASIC's graphics (classicgfx.py), loaded when first used."""
         if self.gfx is None:
             import classicgfx
-            self.gfx = classicgfx.Graphics()
+            self.gfx = classicgfx.Graphics(write=self.out._write)
         return self.gfx
 
     def has_canvas(self):
