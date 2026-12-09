@@ -147,6 +147,19 @@ int __con_size(struct con_size *size) {
     return 0;
 }
 
+int __con_panel(int cols, const char *text, unsigned long length) {
+    __stdio_std_init();
+    if (stdout->port == 0) {
+        return -1;
+    }
+    struct con_panel panel = {cols, text, length};
+    fflush(stdout);  // what was written is on the grid before the panel covers it
+    __lock(&stdout->lock);
+    long result = transact(stdout, CON_PANEL, &panel, sizeof panel);
+    __unlock(&stdout->lock);
+    return result == 0 ? 0 : -1;
+}
+
 int __con_row(struct con_row *row) {
     __stdio_std_init();
     if (stdout->port == 0) {

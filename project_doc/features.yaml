@@ -385,8 +385,10 @@ categories:
         completed: 2026-12-09
       - id: koracli-help-panel
         name: Help panel
-        status: planned
+        status: completed
         description: F1 on a word opens a side panel with its help entry and examples.
+        prs: [168]
+        completed: 2026-12-09
       - id: basic-transpiler
         name: BASIC transpiler
         status: planned

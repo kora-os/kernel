@@ -44,6 +44,8 @@ static int handler_gone, return_unhandled;
 // (CON_EVENTS) when there are any.
 static unsigned bars, esc_breaks;
 static struct con_bar last_bar;
+static struct con_panel last_panel;
+static int panels;
 static unsigned long last_esc;
 // CON_SIZE packets: the size asked for, and the screen's size the handler
 // answers with.
@@ -124,6 +126,12 @@ static long kernel(long number, long a0, long a1, long a2, long a3) {
                 CHECK(p->length == sizeof(struct con_bar), "a bar packet carries a struct con_bar");
                 last_bar = *(const struct con_bar *)p->buf;
                 memcpy(shown_before_font, shown, shown_len + 1);
+                p->result = mode_result;
+            } else if (p->op == CON_PANEL) {
+                panels++;
+                CHECK(p->length == sizeof(struct con_panel),
+                      "a panel packet carries a struct con_panel");
+                last_panel = *(const struct con_panel *)p->buf;
                 p->result = mode_result;
             } else if (p->op == CON_ESC_BREAK) {
                 esc_breaks++;
@@ -384,8 +392,9 @@ static void test_modes(void) {
 static void test_bars_and_events(void) {
     reset();
     CHECK(__con_bar(CON_BAR_TOP, "x", 1) == -1 && __con_esc_break(1) == -1 &&
-              __con_events(ready_events, 3) == -1 && packets == 0,
-          "the kernel console has no bars, no ESC setting and no events");
+              __con_panel(20, "x", 1) == -1 && __con_events(ready_events, 3) == -1 &&
+              packets == 0,
+          "the kernel console has no bars, no panel, no ESC setting and no events");
     reset();
     have_handles = 1;
     set(0, STD_PORT, HANDLER_PORT);
@@ -401,6 +410,13 @@ static void test_bars_and_events(void) {
     CHECK(strcmp(shown_before_font, "first") == 0, "what was written before is shown first");
     CHECK(__con_bar(CON_BAR_TOP, NULL, 0) == 0 && bars == 2 && last_bar.text == NULL,
           "NULL takes a bar away");
+    panels = 0;
+    static const char help[] = "Help: dir";
+    CHECK(__con_panel(24, help, strlen(help)) == 0 && panels == 1 && last_panel.cols == 24 &&
+              last_panel.text == help && last_panel.length == strlen(help),
+          "a CON_PANEL packet with its width, its text in place");
+    CHECK(__con_panel(0, NULL, 0) == 0 && panels == 2 && last_panel.text == NULL,
+          "NULL takes the panel away");
     CHECK(__con_esc_break(1) == 0 && esc_breaks == 1 && last_esc == 1, "ESC as a break, on");
     CHECK(__con_esc_break(0) == 0 && esc_breaks == 2 && last_esc == 0, "and off");
     ready_events[0] = (struct con_key_event){0, 0x3E, 0};
@@ -413,7 +429,8 @@ static void test_bars_and_events(void) {
           "a read of events, as many as there is room for");
     CHECK(__con_events(got, 0) == -1, "room for none is refused here");
     mode_result = -1;
-    CHECK(__con_bar(CON_BAR_TOP, "x", 1) == -1 && __con_esc_break(1) == -1,
+    CHECK(__con_bar(CON_BAR_TOP, "x", 1) == -1 && __con_esc_break(1) == -1 &&
+              __con_panel(20, "x", 1) == -1,
           "a handler that refuses them");
     mode_result = 0;
 }

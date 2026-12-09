@@ -106,6 +106,59 @@ static void bar_text(console_t *c, int which) {
     }
 }
 
+/* The panel's text, written from its top left on a cleared panel: the
+ * program's '\n' starts a new line, and its escapes (colours, reverse
+ * video) work as on the grid. */
+#define PANEL_GRID_MIN 8  /* the grid's columns left beside a panel, at least */
+
+static void panel_text(console_t *c) {
+    term_t *t = &c->panel.term;
+    static const char start[] = "\x1b[0m\x1b[?25l\x1b[H\x1b[2J";
+    for (const char *p = start; *p; p++) {
+        term_putc(t, *p);
+    }
+    for (size_t i = 0; i < c->panel.length; i++) {
+        if (c->panel.text[i] == '\n') {
+            term_putc(t, '\r');
+        }
+        term_putc(t, c->panel.text[i]);
+    }
+}
+
+static void panel_drop(console_t *c) {
+    if (c->panel.shown) {
+        free(c->panel.term.main_buf.cells);
+        free(c->panel.term.alt_buf.cells);
+    }
+    free(c->panel.text);
+    c->panel.text = NULL;
+    c->panel.shown = false;
+    c->render.surface.clip.width = c->render.surface.width;  /* the grid all drawn */
+}
+
+/* The panel laid out on the grid as it is now, for `font`, its text written
+ * again, and the grid clipped to its left; taken away when the grid has
+ * too few columns left for it, or there is no memory. */
+static void panel_layout(console_t *c, const term_font_t *font) {
+    c->render.surface.clip.width = c->render.surface.width;
+    if (!c->panel.shown) {
+        return;
+    }
+    if (c->panel.cols + PANEL_GRID_MIN > c->term.cols ||
+        !term_resize(&c->panel.term, c->panel.cols, c->term.rows)) {
+        panel_drop(c);
+        return;
+    }
+    screen_t *s = c->screen;
+    int32_t x = (int32_t)((c->term.cols - c->panel.cols) * font->width);
+    term_surface_init(&c->panel.render.surface, s->pixels, s->width, s->height, s->pitch);
+    c->panel.render.x = x;
+    c->panel.render.y = c->render.y;
+    c->panel.render.font = font;
+    c->render.surface.clip.width = (uint32_t)x;
+    panel_text(c);
+}
+
 /* Lay the screen out for `font`: the bars shown, a row each at the top and
  * the bottom, and the grid between. 0, or -1 with the grid as it was when it
  * does not fit. */
@@ -126,6 +179,7 @@ static int layout(console_t *c, const term_font_t *font) {
                                   : c->render.y + (int32_t)(c->term.rows * font->height);
         }
     }
+    panel_layout(c, font);
     return 0;
 }
 
@@ -147,6 +201,9 @@ static void repaint(console_t *c) {
     c->render.cursor_drawn = false;
     term_render_all(&c->render);
     c->cursor_col = c->term.col;
+    if (c->panel.shown) {
+        term_render_all(&c->panel.render);
+    }
     screen_damage(s, 0, 0, (int)s->width, (int)s->height);
 }
 
@@ -210,6 +267,51 @@ static int set_bar(console_t *c, int which, const char *text, size_t length) {
     return 0;
 }
 
+/* Show the panel `cols` columns wide with `text`, or (NULL, or 0 columns)
+ * take it away. 0, or -1 when the grid would keep fewer than
+ * PANEL_GRID_MIN columns or there is no memory. */
+static int set_panel(console_t *c, unsigned cols, const char *text, size_t length) {
+    if (text == NULL || cols == 0) {
+        if (c->panel.shown) {
+            panel_drop(c);
+            repaint(c);
+        }
+        return 0;
+    }
+    if (cols + PANEL_GRID_MIN > c->term.cols) {
+        return -1;
+    }
+    char *copy = malloc(length + 1);  /* the sender's memory is lent until the reply */
+    if (copy == NULL) {
+        return -1;
+    }
+    memcpy(copy, text, length);
+    if (!c->panel.shown) {
+        term_host_t host = {term_alloc, NULL, c, term_free};
+        if (!term_init(&c->panel.term, cols, c->term.rows, 0, &host)) {
+            free(copy);
+            return -1;
+        }
+        term_surface_t surface;
+        screen_t *s = c->screen;
+        term_surface_init(&surface, s->pixels, s->width, s->height, s->pitch);
+        term_render_init(&c->panel.render, &c->panel.term, &surface, 0, 0);
+        c->panel.shown = true;
+    }
+    free(c->panel.text);
+    c->panel.text = copy;
+    c->panel.length = length;
+    c->panel.cols = cols;
+    panel_layout(c, c->render.font);
+    if (!c->panel.shown) {
+        return -1;  /* no memory for its cells */
+    }
+    conlog(text, length);  /* what is shown goes to the serial line too */
+    conlog("\n", 1);
+    repaint(c);
+    return 0;
+}
+
 int console_set_font(console_t *c, const void *psf, size_t size) {
     term_font_t font = term_font_builtin;
     void *data = NULL;
@@ -243,6 +345,7 @@ int console_set_font(console_t *c, const void *psf, size_t size) {
     for (int i = 0; i < 2; i++) {
         c->bars[i].render.font = &c->font;  /* layout() saw the caller's copy */
     }
+    c->panel.render.font = &c->font;
     /* The cells may not reach the screen's right and bottom edges: blank
      * what they leave. */
     repaint(c);
@@ -515,6 +618,13 @@ static void packets(console_t *c) {
                                ? set_bar(c, bar->which, bar->text, bar->length) : -1);
             break;
         }
+        case CON_PANEL: {
+            const struct con_panel *panel = packet->buf;
+            answer(packet, packet->length == sizeof *panel && panel->cols >= 0
+                               ? set_panel(c, (unsigned)panel->cols, panel->text, panel->length)
+                               : -1);
+            break;
+        }
         case CON_ESC_BREAK:
             if (packet->length != 0) {
                 c->esc_break_pid = got.sender;
@@ -734,6 +844,7 @@ void console_close(console_t *c) {
         }
         free(c->bars[i].text);
     }
+    panel_drop(c);
     free(c->font_data);
     free(c);
 }

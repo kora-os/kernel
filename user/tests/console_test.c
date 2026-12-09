@@ -611,6 +611,60 @@ static void test_events_and_bars(void) {
     service(SIG_MASK(PORT_BIT));
     CHECK(!c->bars[1].shown && c->term.rows == rows, "both gone: the grid has its rows back");
 
+    // The panel: over the grid's last columns, the grid drawn left of it.
+    static const char under[] = "\r0123456789012345678901234567890123456789";
+    struct con_packet under_packet = {CON_WRITE, -9, (void *)under, strlen(under)};
+    put(&under_packet, 50);
+    service(SIG_MASK(PORT_BIT));
+    static const char panel_text[] = "Help\n\x1b[7mkeys";
+    struct con_panel wide = {33, panel_text, strlen(panel_text)};
+    struct con_packet wide_packet = {CON_PANEL, -9, &wide, sizeof wide};
+    put(&wide_packet, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(wide_packet.result == -1 && !c->panel.shown, "a panel leaving the grid 7 columns");
+    struct con_panel panel = {16, panel_text, strlen(panel_text)};
+    struct con_packet panel_packet = {CON_PANEL, -9, &panel, sizeof panel};
+    put(&panel_packet, 50);
+    damages = 0;
+    service(SIG_MASK(PORT_BIT));
+    CHECK(panel_packet.result == 0 && c->panel.shown && c->panel.term.cols == 16 &&
+              c->panel.term.rows == c->term.rows && c->panel.render.x == 24 * 8 &&
+              c->render.surface.clip.width == 24 * 8,
+          "a panel 16 columns wide, the grid clipped left of it");
+    CHECK(term_view_cell(&c->panel.term, 0, 0)->ch == 'H' &&
+              term_view_cell(&c->panel.term, 1, 0)->ch == 'k' &&
+              term_view_cell(&c->panel.term, 1, 0)->attr & TERM_ATTR_REVERSE &&
+              !term_cursor_shown(&c->panel.term),
+          "its text, a new line at '\\n', escapes as on the grid");
+    CHECK(damages == 1 && damage_height == HEIGHT, "the screen redrawn");
+    CHECK(term_view_cell(&c->term, c->term.row, 30)->ch == '0', "the grid's text stays under it");
+    static unsigned panel_pixels[HEIGHT][16 * 8];
+    for (int y = 0; y < HEIGHT; y++) {
+        memcpy(panel_pixels[y], &pixels[y * WIDTH + 24 * 8], sizeof panel_pixels[y]);
+    }
+    static const char over[] = "\r########################################";
+    struct con_packet over_packet = {CON_WRITE, -9, (void *)over, strlen(over)};
+    put(&over_packet, 50);
+    service(SIG_MASK(PORT_BIT));
+    bool kept = true;
+    for (int y = 0; y < HEIGHT; y++) {
+        kept &= memcmp(panel_pixels[y], &pixels[y * WIDTH + 24 * 8], sizeof panel_pixels[y]) == 0;
+    }
+    CHECK(kept, "text written on the grid leaves the panel's pixels alone");
+    struct con_panel panel_off = {0, NULL, 0};
+    struct con_packet panel_off_packet = {CON_PANEL, -9, &panel_off, sizeof panel_off};
+    put(&panel_off_packet, 50);
+    service(SIG_MASK(PORT_BIT));
+    CHECK(panel_off_packet.result == 0 && !c->panel.shown && c->panel.text == NULL &&
+              c->render.surface.clip.width == WIDTH,
+          "the panel taken away: the grid drawn whole");
+    bool back = false;
+    for (int y = (int)c->term.row * 8; y < (int)c->term.row * 8 + 8; y++) {
+        back |= memcmp(panel_pixels[y], &pixels[y * WIDTH + 24 * 8], sizeof panel_pixels[y]) != 0;
+    }
+    CHECK(back, "the grid's text shows again where the panel was");
+    console_write(c, "\r\n", 2);  // the cursor at a line's start, as it was
+
     // Raw again, as before, with reads left waiting, which closing the
     // console answers (test_close).
     struct con_packet raw_again = {CON_MODE, -9, NULL, CON_RAW};

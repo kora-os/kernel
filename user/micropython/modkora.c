@@ -12,6 +12,8 @@
 //                                    EVENTS
 //   bar(which, text)                 a bar (TOP or BOTTOM) above or below the
 //                                    console's grid; None takes it away
+//   panel(cols, text)                a panel over the grid's last columns;
+//                                    None takes it away
 //   esc_break(on)                    ESC as a break (KeyboardInterrupt) for us
 //   size()                           the console's (columns, rows), or None
 //   repl()                           MicroPython's own REPL, until Ctrl+D
@@ -178,6 +180,23 @@ static mp_obj_t kora_bar(mp_obj_t which_in, mp_obj_t text_in) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(kora_bar_obj, kora_bar);
+
+// panel(cols, text): a panel over the console's last `cols` columns showing
+// `text`, or (None) none (step 8c, F1's help). True if the console shows it,
+// False if it cannot (too wide, or not KoraCLI's console).
+static mp_obj_t kora_panel(mp_obj_t cols_in, mp_obj_t text_in) {
+    int cols = mp_obj_get_int(cols_in);
+    int r;
+    if (text_in == mp_const_none) {
+        r = __con_panel(0, NULL, 0);
+    } else {
+        size_t length;
+        const char *text = mp_obj_str_get_data(text_in, &length);
+        r = __con_panel(cols, text, length);
+    }
+    return mp_obj_new_bool(r == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(kora_panel_obj, kora_panel);
 
 static bool esc_on;  // ESC as a break, as last asked for
 
@@ -1324,6 +1343,11 @@ static bool fg_request(int pid, struct con_packet *packet) {
         case CON_SIZE:
             packet->result = __con_size(packet->buf);
             break;
+        case CON_PANEL: {
+            const struct con_panel *panel = packet->buf;
+            packet->result = __con_panel(panel->cols, panel->text, panel->length);
+            break;
+        }
         case CON_ROW:
             fflush(stdout);
             packet->result = __con_row(packet->buf);
@@ -1775,6 +1799,7 @@ static const mp_rom_map_elem_t kora_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_key), MP_ROM_PTR(&kora_key_obj) },
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&kora_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_bar), MP_ROM_PTR(&kora_bar_obj) },
+    { MP_ROM_QSTR(MP_QSTR_panel), MP_ROM_PTR(&kora_panel_obj) },
     { MP_ROM_QSTR(MP_QSTR_esc_break), MP_ROM_PTR(&kora_esc_break_obj) },
     { MP_ROM_QSTR(MP_QSTR_size), MP_ROM_PTR(&kora_size_obj) },
     { MP_ROM_QSTR(MP_QSTR_console_screen), MP_ROM_PTR(&kora_console_screen_obj) },

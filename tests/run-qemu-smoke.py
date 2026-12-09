@@ -2778,8 +2778,9 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
 
     def koracli_help():
         # Help from one source (step 6d): help(plot) and circle? in Python,
-        # HELP in BASIC (with %), F1 on the word at the cursor (the line
-        # typed back after it), help pin in OS mode.
+        # HELP in BASIC (with %), F1 on the word at the cursor in the help
+        # panel (step 8c: its text comes on the serial line, the line typed
+        # stays, Esc closes it), help pin in OS mode.
         q.key("f3")
         q.expect(rb">>> ")
         time.sleep(0.3)
@@ -2798,17 +2799,24 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.send("x = sound")
         time.sleep(0.3)
         q.key("f1")
-        q.expect(rb"^Classic  SOUND hz, ticks")
-        q.expect(rb">>> x = sound")
+        q.expect(rb"Help: sound")
+        q.expect(rb"\xe2\x94\x82 Classic  SOUND hz, ticks")
+        q.expect(rb"Esc close")
         time.sleep(0.3)
-        q.key("ctrl-u")
+        q.key("esc")
+        time.sleep(0.3)
+        q.send("; print('kept', x is sound)\r")
+        q.expect(rb"^kept True")
+        q.expect(rb">>> ")
+        time.sleep(0.3)
         q.key("f2")
         q.expect(rb"\x1b\[J\$ ")
         time.sleep(0.3)
         q.send("help pin\r")
         q.expect(rb"^Python   pin\(n\)")
         q.expect(rb"\$ ")
-    yield "koracli help: help(), ?, HELP, F1 on a word and help in OS mode", koracli_help
+    yield ("koracli help: help(), ?, HELP, F1 on a word in the help panel and help in "
+           "OS mode"), koracli_help
 
     def koracli_jobs():
         # Job objects (step 7a): jobprobe.py waits for a job's end (woken by

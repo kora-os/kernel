@@ -408,6 +408,14 @@ static inline int console_font(const void *psf, unsigned long size) {
 static inline int console_bar(int which, const char *text) {
     return __con_bar(which, text, text != NULL ? strlen(text) : 0);
 }
+/* A panel of stdout's console handler over its text grid's last `cols`
+ * columns, as tall as the grid, showing `text` (UTF-8, '\n' a new line,
+ * escapes as on the grid), or NULL to take it away. The grid's text under
+ * it stays, and shows again. 0, or -1 when it is too wide (the grid keeps 8
+ * columns) or stdout is not a handler that has a panel (KoraCLI's F1). */
+static inline int console_panel(int cols, const char *text) {
+    return __con_panel(cols, text, text != NULL ? strlen(text) : 0);
+}
 /* The size of the screen of stdout's console handler (struct con_size):
  * with size->width and size->height not 0, it is given that size in pixels
  * first, and the console's text grid laid out again in it, as for a font

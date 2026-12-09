@@ -99,8 +99,10 @@ Classic  HELP [word]
 BBC      HELP [word]
 OS mode  help [word]
 
-Help on a word, or with none the overview; F1 shows help on the word at
-the cursor. HELP TOPICS lists the words.
+Help on a word, or with none the overview. F1 shows help on the word at
+the cursor in a panel on the right, beside what you are typing: F1 again
+turns its page, and closes it after the last; Esc closes it. HELP TOPICS
+lists the words.
 
 @ os
 KoraCLI OS mode (F2 back, F3 Python, F4 BASIC):
@@ -205,6 +207,14 @@ Python   kora.row(n)   kora.cursor()   kora.screen_line(n)   kora.size()
 The screen read back: row n's text (the cursor's row with no n), the
 cursor's (column, row), the line row n is part of as (first, last, text),
 and the console's (columns, rows).
+
+@ kora.panel panel
+Python   kora.panel(cols, text)   kora.panel(0, None)
+
+A panel over the screen's right-hand cols columns, as tall as the text,
+showing text ("\n" a new line, escapes for colours); None takes it away
+and the text under it shows again. True if the console shows it. F1's
+help is one (Esc closes it).
 
 @ mode screen
 Python   mode()   mode(width, height)
