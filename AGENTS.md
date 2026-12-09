@@ -66,7 +66,9 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   `sys:koracli`. The `kora` module is `user/python/kora.py` (`sys:python`)
   over the C module `_kora` (`user/micropython/modkora.c`): `kora.run`,
   `kora.capture` and `kora.cmd` are Python; `!` lines are translated by
-  `user/koracli/bang.py`. Background jobs are `kora.Job`s (a job table in
+  `user/koracli/bang.py`; the built-in commands (`user/koracli/commands.py`)
+  give objects that show as they list (`kora.Listing`, `File` from `dir`,
+  `Volume`, `Assign`; `tests/micropython/koracli_commands.py`). Background jobs are `kora.Job`s (a job table in
   `kora.py` over `_kora`'s `execute`, `reap`, `wait` and `kill`; tested by
   `tests/micropython/kora_jobs.py` and `tests/user/jobprobe.py`). In
   KoraCLI their stdout and stderr come to `_kora` (`serve_jobs`, a port a

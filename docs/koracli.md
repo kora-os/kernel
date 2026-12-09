@@ -182,7 +182,38 @@ typing (7b), and `fg` brings one to the front (7c).
 A captured result is a string with extras: `out.status` (the exit code),
 `out.lines` (the output split into lines) and `out.stderr` (the error
 output). Commands that have a Python wrapper may return richer objects:
-`files = !dir` gives file objects, so `files[0].name` works.
+`files = !dir` gives file objects, so `files[0].name` works (below).
+
+#### Objects from the built-in commands
+
+*Works (step 8a).* `dir`, `volumes`, `assign`, `jobs` and `pwd` give
+Python objects. `!dir` (or `dir` in OS mode) shows them as a listing, and
+`x = !dir` keeps them:
+
+```
+>>> !dir docs
+notes/                    (dir)
+a-long-file-name.txt         42
+1 file, 42 bytes, 1 directory
+>>> files = !dir docs
+>>> files[1].name, files[1].size
+('a-long-file-name.txt', 42)
+>>> !cat {files[1:]}
+```
+
+| Command | Gives |
+|---|---|
+| `dir [path]` | A list of `File`s: `.name`, `.path`, `.size` (0 for a directory) and `.dir`, the directories first, each group by name. In code, `kora.files(path)` |
+| `volumes` | A list of `Volume`s: `.device` (`"df0"`), `.label`, `.boot`, `.read_only` |
+| `assign` | A list of `Assign`s: `.name`, `.target`, `.fixed` |
+| `jobs` | A list of the jobs still running (see Job objects) |
+| `pwd` | The current directory, a str |
+
+A list shows as the lines the command printed before, so OS mode looks
+the same. An object's `str` is what names it as an argument (a `File`'s
+path, a `Volume`'s `df0:`), so `{files}` gives their paths. `ls` stays
+the program it was, its plain list of names. KoraOS keeps no dates for
+files, so neither do `File`s.
 
 A program that needs the whole display opens a screen of its own and you come
 back to KoraCLI when it ends.
@@ -349,7 +380,7 @@ Python mode: F2 once for OS mode, F2 again to go back.
 A plain command shell with the `$` prompt: every line is an OS command, found
 and run as with `!` above, with the same `&`, `@N` and redirection.
 
-- `cd`, `pwd`, `volumes`, `sync`, `assign`, `jobs`, `fg`, `kill`, `help` and
+- `cd`, `pwd`, `dir`, `volumes`, `sync`, `assign`, `jobs`, `fg`, `kill`, `help` and
   `exit` are built in. `help` lists the commands; `help word` is help on a word, as in
   the other modes (see [Help](#help)).
 - A volume or assign name on its own (`dh0:`) changes directory.

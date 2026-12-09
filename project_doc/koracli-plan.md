@@ -930,9 +930,22 @@ while the editor reads (`kora_readline` in `hal.c`), as for the REPL.
 Tested by the smoke step `koracli jobs` (the answer to `jobprobe.py ask`
 shown once).
 
-- [ ] **8a. Rich objects from wrappers.** `files = !dir` (and `ls`) gives
-  file objects (`.name`, `.size`, `.dir`), shown as a listing at the
-  prompt (spec §5.2).
+- [x] **8a. Rich objects from wrappers.** (#163)
+  Built: in `kora.py`, `Listing` (a list shown as its items' lines, each
+  item's `listed()` or `repr`), `File` (`.name`, `.path`, `.size`, `.dir`;
+  its str the path), `Files` (the listing with a summary line), `files(path)`
+  (the directories first, each group by name, from `os.listdir` and
+  `os.stat`), `Volume` and `Assign` (str `df0:` and `c:`). KoraCLI's new
+  `dir [path]` gives Files; `volumes`, `assign` and `jobs` give Listings and
+  `pwd` the path, each shown as the lines it printed before, so OS mode is
+  unchanged; `!cmd` shows a wrapper's empty list as nothing. `ls` stays the
+  program (the spec's example is `dir`).
+  Tests: `koracli_commands.py` (unix port: `files()` over a directory made
+  there, the order, `File`s, the listing and its summary, relative paths,
+  `!dir` and its mistakes, `{files}` giving paths, volumes and assign over a
+  stand-in, `pwd`, an empty list); `kora_jobs.py` (`!jobs` shown, `jobs`
+  a list); `koracli_help.py` (the new words); the smoke step `shell
+  navigation` (`dir` in OS mode, `files = !dir` in Python).
 - [ ] **8b. Pipes in OS mode.** `ls | grep txt`; Python objects passed
   between wrappers rather than text where both ends are wrappers (spec
   §5.4), text between programs. A design pass first.

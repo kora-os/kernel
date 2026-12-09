@@ -4,7 +4,9 @@
 # wrappers in kora.cmd, so they work in OS mode (cd), with ! in Python mode
 # (!cd) and from code (kora.run("cd")). cd has to be one: it changes the
 # interpreter's own directory. Their output and messages are the old
-# shell's.
+# shell's. dir, volumes, assign, jobs and pwd give objects (step 8a: kora.py's
+# Listing, File, Volume, Assign and Job; pwd a str), which show as the lines
+# they printed before: x = !volumes keeps them.
 
 import os
 
@@ -38,17 +40,27 @@ def cd(*args):
 def pwd(*args):
     if args:
         print("usage: pwd")
-    else:
-        print(os.getcwd())
+        return None
+    return os.getcwd()
+
+
+def dir(*args):
+    if len(args) > 1:
+        print("usage: dir [path]")
+        return None
+    path = args[0] if args else "."
+    try:
+        return kora.files(path)
+    except OSError:
+        print("dir: cannot open %s" % path)
+        return None
 
 
 def volumes(*args):
     if args:
         print("usage: volumes")
-        return
-    for device, label, boot, read_only in kora.volumes():
-        print("%s: %s%s%s" % (device, label or "(unlabelled)", " [boot]" if boot else "",
-                              " [read-only]" if read_only else ""))
+        return None
+    return kora.Listing(kora.Volume(*v) for v in kora.volumes())
 
 
 def assign(*args):
@@ -60,8 +72,8 @@ def assign(*args):
         except OSError:
             print("assign: cannot update %s" % args[0])
     else:
-        for name, target, fixed in kora.assigns():
-            print("%s: = %s%s" % (name, target, " [fixed]" if fixed else ""))
+        return kora.Listing(kora.Assign(*a) for a in kora.assigns())
+    return None
 
 
 def kill(*args):
@@ -74,9 +86,8 @@ def kill(*args):
 def jobs(*args):
     if args:
         print("usage: jobs")
-        return
-    for job in kora.jobs():
-        print(job)
+        return None
+    return kora.Listing(kora.jobs())
 
 
 def fg(*args):
@@ -109,5 +120,5 @@ def sync(*args):
 
 
 def register():
-    for fn in (help, exit, cd, pwd, volumes, assign, jobs, fg, kill, sync):
+    for fn in (help, exit, cd, pwd, dir, volumes, assign, jobs, fg, kill, sync):
         kora.cmd.register(fn)

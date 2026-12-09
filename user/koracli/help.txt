@@ -114,6 +114,7 @@ KoraCLI OS mode (F2 back, F3 Python, F4 BASIC):
   assign name target  assign an existing directory
   assign name     remove an assign (sys: is fixed)
   ls [path]       list a directory (default current)
+  dir [path]      list it with sizes, as objects in Python (help dir)
   cat <path>...   print file contents
   cp/rm/mkdir/rmdir/mv  manage files (cp and mv preserve existing targets)
   sync            flush writable volumes
@@ -142,6 +143,19 @@ Runs a program, its output on the screen (run, !) or kept (capture,
 x = !...: a str with .status, .lines and .stderr). background=True
 (a job: help jobs), core=N, stdin="file", stdout="file", append=True; in a ! line, &, @N, <,
 > and >>, and {expr} for a Python value.
+
+@ dir kora.files kora.File kora.Listing kora.Volume kora.Assign volumes assign pwd
+Python   files = !dir   files = kora.files("docs")   files[0].name   !cat {files}
+Classic  !dir
+BBC      !dir
+OS mode  dir [path]   volumes   assign   pwd
+
+A directory's entries, the directories first, each with its size, then
+how many files, bytes and directories. In Python they are File objects:
+.name, .path, .size and .dir; str(f) is its path, so !cat {files} gives
+each one. volumes, assign, jobs and pwd give objects too, shown as they
+are listed: x = !volumes is a list of Volumes (.device, .label, .boot,
+.read_only), assign's of Assigns (.name, .target, .fixed), pwd's a str.
 
 @ jobs job kora.jobs kora.Job kora.reap job.wait job.kill job.status job.running job.output job.waiting job.fg fg &
 Python   job = !render scene.k &   job = kora.run("render", "scene.k",
