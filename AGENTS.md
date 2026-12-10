@@ -100,7 +100,9 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   to Python the first time they run (`classic.py`'s `Translator`, one
   function per line kept with it; `config.compile_basic`; step 8d), so the
   closures and the Python must stay alike: `koracli_compile.py` runs every
-  program both ways. KoraOS's MicroPython keeps its frames on a pystack
+  program both ways. BBC BASIC's lines are too (step 8e, `bbc.py`'s
+  `Translator`, `koracli_compile_bbc.py`); what both Translators share is
+  `basic.LineTranslator`. KoraOS's MicroPython keeps its frames on a pystack
   (`mpconfigport.h` says why). Its variables are
   KoraCLI's Python namespace (spec §7, `koracli_shared.py`); SAVE, LOAD,
   RENUM and AUTO are tested in `koracli_files.py`. BBC BASIC is

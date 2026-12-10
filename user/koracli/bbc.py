@@ -1357,7 +1357,7 @@ class Compiler:
     def s_UNTIL(self, out, kinds, in_then):
         cond = self.num()
         rt = self.rt
-        out.append(lambda: rt.do_until(cond))
+        out.append(lambda: rt.do_until(cond()))
 
     def s_WHILE(self, out, kinds, in_then):
         cond = self.num()
@@ -2016,6 +2016,499 @@ def _add_checked(a, b):
     return plus
 
 
+# --- Compiling to Python (step 8e) ---------------------------------------------------
+#
+# basic.LineTranslator says how. BBC BASIC's Translator writes its
+# expressions, assignments (=, += and -=), IF on one line, GOTO, GOSUB,
+# RETURN, FOR, NEXT, REPEAT, UNTIL, END and STOP as Python; the rest are
+# closures called from the line's function. An expression's kind is known
+# more closely than the closures know it: "i" an integer (a % variable, a
+# whole number, what the integer operators give), "f" a real (a variable
+# without a suffix, /, ^), "n" a number either way (a closure's, * of two
+# integers), "s" a string, "*" an FN's value, either. Integers add and
+# subtract as 32 bits, wrapping; reals check they stay finite: each written
+# out where the kinds are known, and the value helpers below (as the
+# closures' factories above work) where they are not.
+
+_RELATIONS = {"=": "==", "<>": "!=", "<": "<", ">": ">", "<=": "<=", ">=": ">="}
+_NUMBERS = ("i", "f", "n")
+Code = basic.Code
+# Where a whole expression or statement stays a closure: words the closures
+# parse (functions and the like), and the closure's own kind.
+_CLOSURE_WORDS = ("GET", "GET$", "POS", "COUNT", "VPOS", "TIME", "RND", "ERR", "ERL",
+                  "REPORT$")
+
+
+def _vwrap(r):
+    """A sum or difference, as _add and _sub leave it: an integer in 32
+    bits (wrapped), or a finite real."""
+    if type(r) is int:
+        return r if -2147483648 <= r <= 2147483647 else _int32(r)
+    return finite(r)
+
+
+def _vmulx(r):
+    """A product, as _mul leaves it: an integer too big becomes a real."""
+    if type(r) is int:
+        return r if -2147483648 <= r <= 2147483647 else float(r)
+    return finite(r)
+
+
+def _vneg(v):
+    return _int32(-v) if type(v) is int else -v
+
+
+def _vnum(v):
+    """An FN's value where a number must be."""
+    if type(v) is str:
+        raise BasicError(TYPE)
+    return v
+
+
+def _vstr(v):
+    if type(v) is not str:
+        raise BasicError(TYPE)
+    return v
+
+
+def _vaddq(v, w):
+    """+ on two FNs' values: strings join, numbers add."""
+    _same_kind(v, w)
+    if type(v) is str:
+        return v + w
+    return _vwrap(v + w)
+
+
+def _vcmp(op, v, w):
+    """A comparison with an FN's value: both numbers or both strings."""
+    _same_kind(v, w)
+    return _compare(op, lambda: v, lambda: w)()
+
+
+def _vpow(a, b):
+    try:
+        return finite(math.pow(a, b))
+    except ValueError:
+        raise BasicError("Log range")
+
+
+def _vshift(op, a, b):
+    return _shift(op, lambda: a, lambda: b)()
+
+
+class Translator(Compiler, basic.LineTranslator):
+    """One line's tokens into statements, as Compiler's but each either
+    Python source (a Code) or Compiler's closure; then the line as one
+    Python function. The expressions written as Python are the x_ methods,
+    (source, kind) each."""
+
+    def __init__(self, rt, toks):
+        super().__init__(rt, toks)
+        self.init_lines()
+        self.rel = None  # the last relation: (its test as Python, its source)
+
+    def py_globals(self):
+        return {"INT": _int, "W32": _int32, "IDIV": _idiv, "IMOD": _imod, "NEG": _vneg, "NUMQ": _vnum, "STRQ": _vstr,
+                "ADDQ": _vaddq, "CMPQ": _vcmp, "POW": _vpow, "SHIFT": _vshift,
+                "WRAP": _vwrap, "MULX": _vmulx}
+
+    def closure(self, start, parse):
+        """What `parse` (a Compiler method) reads from token `start`, as a
+        closure called from the Python."""
+        self.pos = start
+        f, k = parse(self)
+        return "%s()" % self.const(f), k
+
+    # Kinds.
+
+    def want(self, s, k, want):
+        """`s` (of kind `k`) where a value of kind `want` ("n" or "s") must
+        be, as _want checks it."""
+        if want == "s":
+            if k == "s":
+                return s, k
+            if k == "*":
+                return "STRQ(%s)" % s, "s"
+            raise BasicError(TYPE)
+        if k in _NUMBERS:
+            return s, k
+        if k == "*":
+            return "NUMQ(%s)" % s, "n"
+        raise BasicError(TYPE)
+
+    def int_of(self, s, k):
+        return s if k == "i" else "INT(%s)" % s
+
+    def arith(self, op, a, ka, b, kb):
+        """a op b for + - *, two numbers: (source, kind)."""
+        if ka == "i" and kb == "i":
+            if op == "*":  # too big: a real
+                return ("(r if -2147483648 <= (r := %s * %s) <= 2147483647 else float(r))"
+                        % (a, b)), "n"
+            return ("(r if -2147483648 <= (r := %s %s %s) <= 2147483647 else W32(r))"
+                    % (a, op, b)), "i"
+        if ka != "n" and kb != "n":  # a real, kept finite
+            return "(r if -MX <= (r := %s %s %s) <= MX else FIN(r))" % (a, op, b), "f"
+        # Either: an integer in 32 bits or a finite real as it is, anything
+        # else as the closures make it.
+        return ("(r if (type(r := %s %s %s) is int and -2147483648 <= r <= 2147483647) or "
+                "(type(r) is float and -MX <= r <= MX) else %s(r))"
+                % (a, op, b, "MULX" if op == "*" else "WRAP")), "n"
+
+    # Expressions.
+
+    def x_num(self):
+        s, k = self.x_expr()
+        return self.want(s, k, "n")
+
+    def x_expr(self):
+        s, k = self.x_and()
+        while True:
+            op = self.word_kw(("OR", "EOR"))
+            if op is None:
+                return s, k
+            self.pos += 1
+            t, k2 = self.x_and()
+            a, ka = self.want(s, k, "n")
+            b, kb = self.want(t, k2, "n")
+            s, k = "(%s %s %s)" % (self.int_of(a, ka), "|" if op == "OR" else "^",
+                                   self.int_of(b, kb)), "i"
+
+    def x_and(self):
+        s, k = self.x_relation()
+        while self.word_kw(("AND",)):
+            self.pos += 1
+            t, k2 = self.x_relation()
+            a, ka = self.want(s, k, "n")
+            b, kb = self.want(t, k2, "n")
+            s, k = "(%s & %s)" % (self.int_of(a, ka), self.int_of(b, kb)), "i"
+        return s, k
+
+    def x_relation(self):
+        s, k = self.x_add()
+        while True:
+            t = self.peek()
+            if t is None or t[0] != "O" or t[1] not in ("=", "<", ">", "<=", ">=", "<>",
+                                                         "<<", ">>", ">>>"):
+                return s, k
+            self.pos += 1
+            u, k2 = self.x_add()
+            op = t[1]
+            if op in ("<<", ">>", ">>>"):
+                a, _ = self.want(s, k, "n")
+                b, _ = self.want(u, k2, "n")
+                s, k = "SHIFT(%r, %s, %s)" % (op, a, b), "i"
+                continue
+            if k == "*" or k2 == "*":
+                s, k = "CMPQ(%r, %s, %s)" % (op, s, u), "i"
+                continue
+            if (k == "s") != (k2 == "s"):
+                raise BasicError(TYPE)
+            test = "(%s) %s (%s)" % (s, _RELATIONS[op], u)
+            s, k = "(-1 if %s else 0)" % test, "i"
+            self.rel = (test, s)
+
+    def x_add(self):
+        s, k = self.x_mul()
+        while True:
+            if self.is_op("+"):
+                self.pos += 1
+                t, k2 = self.x_mul()
+                if "s" in (k, k2):
+                    a, _ = self.want(s, k, "s")
+                    b, _ = self.want(t, k2, "s")
+                    s, k = "(%s + %s)" % (a, b), "s"
+                elif k in _NUMBERS or k2 in _NUMBERS:
+                    a, ka = self.want(s, k, "n")
+                    b, kb = self.want(t, k2, "n")
+                    s, k = self.arith("+", a, ka, b, kb)
+                else:  # two FNs' values: numbers or strings, as they come
+                    s, k = "ADDQ(%s, %s)" % (s, t), "*"
+            elif self.is_op("-"):
+                self.pos += 1
+                t, k2 = self.x_mul()
+                a, ka = self.want(s, k, "n")
+                b, kb = self.want(t, k2, "n")
+                s, k = self.arith("-", a, ka, b, kb)
+            else:
+                return s, k
+
+    def x_mul(self):
+        s, k = self.x_power()
+        while True:
+            if self.is_op("*"):
+                op = "*"
+            elif self.is_op("/"):
+                op = "/"
+            else:
+                op = self.word_kw(("DIV", "MOD"))
+                if op is None:
+                    return s, k
+            self.pos += 1
+            t, k2 = self.x_power()
+            a, ka = self.want(s, k, "n")
+            b, kb = self.want(t, k2, "n")
+            if op == "*":
+                s, k = self.arith("*", a, ka, b, kb)
+            elif op == "/":
+                s, k = "(r if -MX <= (r := %s / %s) <= MX else FIN(r))" % (a, b), "f"
+            else:
+                s, k = "%s(%s, %s)" % ("IDIV" if op == "DIV" else "IMOD", a, b), "i"
+
+    def x_power(self):
+        s, k = self.x_unary()
+        while self.is_op("^"):
+            self.pos += 1
+            t, k2 = self.x_unary()
+            a, _ = self.want(s, k, "n")
+            b, _ = self.want(t, k2, "n")
+            s, k = "POW(%s, %s)" % (a, b), "f"
+        return s, k
+
+    def x_unary(self):
+        start = self.pos
+        if self.is_op("-"):
+            self.pos += 1
+            s, k = self.x_unary()
+            a, ka = self.want(s, k, "n")
+            if ka == "i":  # -(-2^31) wraps, as 32 bits do
+                return "(r if (r := -%s) != 2147483648 else -2147483648)" % a, "i"
+            if ka == "f":
+                return "(-%s)" % a, "f"
+            return "NEG(%s)" % a, "n"
+        if self.is_op("+"):
+            self.pos += 1
+            s, k = self.x_unary()
+            return self.want(s, k, "n")
+        if self.is_word("NOT"):
+            self.pos += 1
+            s, k = self.x_unary()
+            a, ka = self.want(s, k, "n")
+            return "(~%s)" % self.int_of(a, ka), "i"
+        t = self.peek()
+        if t is not None and t[0] == "O" and t[1] in INDIRECT:  # ?A, !A, |A, $A
+            return self.closure(start, Compiler.unary)
+        return self.x_atom()
+
+    def x_atom(self):
+        start = self.pos
+        t = self.next()
+        kind, value = t[0], t[1]
+        if kind == "N":
+            if type(value) is int:
+                return ("%d" if value >= 0 else "(%d)") % value, "i"
+            return self.const(value), "f"
+        if kind == "S":
+            return self.const(value), "s"
+        if kind == "O" and value == "(":
+            s, k = self.x_expr()
+            self.expect_op(")")
+            return s, k
+        if kind != "W":
+            raise BasicError(SYNTAX)
+        if value == "TRUE":
+            return "(-1)", "i"
+        if value == "FALSE":
+            return "0", "i"
+        if value == "PI":
+            return self.const(math.pi), "f"
+        if value in KEYWORDS or _call_name(value, "FN") is not None or value == "@%" or \
+                self.is_op("(") or self.is_op("?") or self.is_op("!"):
+            # A function, FN, @%, an array's element or an offset (P%!4): the
+            # closure's (and its mistakes).
+            return self.closure(start, Compiler.atom)
+        base = basic.base_name(value)
+        k = "s" if value.endswith("$") else "i" if value.endswith("%") else "f"
+        return self.read(value, value[:len(base)]), k
+
+    # Variables.
+
+    def scalar_name(self):
+        """A scalar variable's name, taken: (key, spelling), or None (the
+        place unchanged) for anything else."""
+        t = self.peek()
+        if t is None or t[0] != "W":
+            return None
+        key = t[1]
+        if key in KEYWORDS or key == "@%" or _call_name(key, "FN") is not None or \
+                _call_name(key, "PROC") is not None:
+            return None
+        nxt = self.toks[self.pos + 1] if self.pos + 1 < len(self.toks) else None
+        if nxt is not None and nxt[0] == "O" and nxt[1] in ("(", "?", "!"):
+            return None
+        self.pos += 1
+        return key, key[:len(basic.base_name(key))]
+
+    def store(self, key, spelling, src, k):
+        """Python's lines writing `src` (of kind `k`) to variable `key`,
+        converted as its closure converts it."""
+        if key.endswith("$") or (key.endswith("%") and k == "i"):
+            first = "v = %s" % src
+        elif key.endswith("%"):  # to_int, unless it is an integer in 32 bits
+            first = ("v = v if type(v := %s) is int and -2147483648 <= v <= 2147483647 "
+                     "else I(v)" % src)
+        elif k == "i":
+            first = "v = float(%s)" % src
+        else:
+            first = "v = FIN(%s)" % src
+        return basic.LineTranslator.store(self, key, spelling, first)
+
+    # Statements.
+
+    def assignment(self):
+        start = self.pos
+        name = self.scalar_name()
+        if name is None:
+            return Compiler.assignment(self)  # TIME, indirection, an element, @%
+        key, spelling = name
+        op = self.next()
+        if op[0] != "O" or op[1] not in ("=", "+=", "-="):
+            raise BasicError(MISTAKE)
+        s, k = self.x_expr()
+        want = "s" if key.endswith("$") else "n"
+        s, k = self.want(s, k, want)
+        if op[1] != "=":
+            cur = self.read(key, spelling)
+            ck = "s" if want == "s" else "i" if key.endswith("%") else "f"
+            if want == "s":
+                if op[1] == "-=":
+                    raise BasicError(TYPE)
+                s = "(%s + %s)" % (cur, s)
+            else:
+                s, k = self.arith(op[1][0], cur, ck, s, k)
+        return Code(self.store(key, spelling, s, k))
+
+    def s_REM(self, out, kinds, in_then):
+        self.pos = len(self.toks)
+        out.append(Code([]))
+
+    def s_DATA(self, out, kinds, in_then):
+        self.pos = len(self.toks)
+        out.append(Code([]))
+
+    def target(self):
+        """GOTO's or GOSUB's line: (its number if it is written as one, the
+        Python giving it)."""
+        start = self.pos
+        s, k = self.x_num()
+        t = self.toks[start]
+        if self.pos == start + 1 and t[0] == "N" and type(t[1]) is int:
+            return t[1], s
+        return None, self.int_of(s, k)
+
+    def s_GOTO(self, out, kinds, in_then):
+        n, s = self.target()
+        out.append(Code(self.jump(n) if n is not None else ["return rt.goto(%s)" % s]))
+
+    def s_GOSUB(self, out, kinds, in_then):
+        n, s = self.target()
+        if n is not None:
+            out.append(Code(["rt.push_gosub()"] + self.jump(n)))
+        else:
+            out.append(Code(["n = %s" % s, "rt.push_gosub()", "return rt.goto(n)"]))
+
+    def s_RETURN(self, out, kinds, in_then):
+        out.append(Code(["return rt.do_return()"]))
+
+    def s_END(self, out, kinds, in_then):
+        out.append(Code(['return rt.halt("END")']))
+
+    def s_STOP(self, out, kinds, in_then):
+        out.append(Code(['return rt.halt("STOP")']))
+
+    def branch(self, out, kinds):
+        t = self.peek()
+        if t is not None and t[0] == "N":
+            out.append(Code(self.jump(self.line_number())))
+        else:
+            self.stmt_list(out, kinds, True)
+        while len(kinds) < len(out):
+            kinds.append(None)
+
+    def s_IF(self, out, kinds, in_then):
+        start = self.pos
+        self.rel = None
+        cond, k = self.x_num()
+        then = self.take_kw(("THEN",)) is not None
+        if then and self.peek() is None and not in_then:
+            self.pos = start  # IF over several lines: the closure's
+            return Compiler.s_IF(self, out, kinds, in_then)
+        if self.rel is not None and self.rel[1] is cond:
+            test = "if not (%s):" % self.rel[0]  # a comparison, tested as it is
+        else:
+            test = "if %s == 0:" % cond
+        skip = [0]
+        out.append(Code([test, "    si = " + basic.SKIP], skip))
+        kinds.append("IF")
+        self.branch(out, kinds)
+        if self.is_word("ELSE"):
+            self.pos += 1
+            end = [0]
+            out.append(Code(["si = " + basic.SKIP], end))
+            kinds.append(None)
+            skip[0] = len(out)
+            self.branch(out, kinds)
+            end[0] = len(out)
+        else:
+            skip[0] = -1  # the rest of the line
+
+    def s_FOR(self, out, kinds, in_then):
+        t = self.peek()
+        if t is None or t[0] != "W" or (self.pos + 1 < len(self.toks) and
+                                         self.toks[self.pos + 1][1] == "("):
+            raise BasicError("FOR variable")
+        start = self.pos
+        name = self.scalar_name()
+        if name is None:
+            self.pos = start
+            return Compiler.s_FOR(self, out, kinds, in_then)  # its mistake, as it words it
+        key, spelling = name
+        if key.endswith("$"):
+            raise BasicError("FOR variable")
+        self.expect_op("=")
+        first, k = self.x_num()
+        if self.take_kw(("TO",)) is None:
+            raise BasicError("No TO")
+        limit, _ = self.x_num()
+        step = "1"
+        if self.take_kw(("STEP",)) is not None:
+            step, _ = self.x_num()
+        self.last_for = key
+        out.append(Code(self.store(key, spelling, first, k) +
+                        ["rt.push_for(%r, %s, %s)" % (key, limit, step)]))
+
+    def s_NEXT(self, out, kinds, in_then):
+        names = []
+        if not self.at_end(in_then):
+            names.append(self.next_name())
+            while self.is_op(","):
+                self.pos += 1
+                names.append(self.next_name())
+        out.append(Code(self.next_lines(names)))
+
+    def s_REPEAT(self, out, kinds, in_then):
+        out.append(Code(["S.append(('R', rt.li, %d))" % (len(out) + 1)]))
+
+    def s_UNTIL(self, out, kinds, in_then):
+        v, _ = self.x_num()
+        # The REPEAT on top of the stack, written out; anything else (loops
+        # inside it left open, a mistake) is the runtime's.
+        out.append(Code(["v = %s" % v,
+                         "f = S[-1] if S else None",
+                         "if f is not None and f[0] == 'R':",
+                         "    if v != 0:",
+                         "        S.pop()",
+                         "    elif f[1] == rt.li:",
+                         "        si = f[2]",
+                         "        continue",
+                         "    else:",
+                         "        rt.li = f[1]",
+                         "        rt.si = f[2]",
+                         "        return True",
+                         "elif rt.do_until(v):",
+                         "    return True"]))
+
+
 def _from_python(v):
     """A Python function's value for BASIC: numbers (True is -1) and
     strings; anything else is a type mismatch."""
@@ -2432,6 +2925,7 @@ class Interpreter(basic.Runtime):
         self.gfx = None  # the VDU driver (bbcgfx.py), loaded when first used
         self.host_write = self.out._write
         self.out._write = self.write_text
+        self.to_python = True  # lines compiled to Python (step 8e)
 
     def graphics(self):
         if self.gfx is None:
@@ -2456,7 +2950,12 @@ class Interpreter(basic.Runtime):
     # What the runtime asks of the dialect.
 
     def compile_line(self, text):
-        return Compiler(self, tokenize(text)).statements()
+        if not self.to_python:
+            return Compiler(self, tokenize(text)).statements()
+        t = Translator(self, tokenize(text))
+        out, kinds = t.statements()
+        stmts = [None if isinstance(e, basic.Code) else e for e in out]
+        return stmts, kinds, t.as_function(out)
 
     def data_items(self, text):
         try:
@@ -2632,7 +3131,10 @@ class Interpreter(basic.Runtime):
         if command is not None:
             line = command + (" " + rest if rest else "")
         self.out.newline_if_needed()
-        self.oscli(line)
+        try:
+            self.oscli(line)  # a wrapper is Python, which may change variables
+        finally:
+            self.fast.clear()
         self.out.col = 0
 
     def eval(self, text):
@@ -2754,7 +3256,8 @@ class Interpreter(basic.Runtime):
         except Exception as e:  # the function's own: its type and message
             raise BasicError("%s: %s" % (type(e).__name__, e))
         finally:
-            self.unresolved.clear()  # it may have made names
+            self.unresolved.clear()  # it may have made names,
+            self.fast.clear()  # and changed BASIC's
         return _from_python(v) if kind == "FN" else None
 
     def run_body(self, li, si, depth):
@@ -2781,25 +3284,34 @@ class Interpreter(basic.Runtime):
             self.li, self.si = self.handler[0], self.handler[1]
 
     def body_steps(self):
+        """The body's statements, as steps() runs the program's, until
+        ENDPROC or = (`returning`)."""
         li, i = self.li, self.si
-        stmts = self.compiled(li)[0]
+        c = self._line(li)
+        stmts = c[1]
+        fn = c[3]
         while True:
-            n = len(stmts)
-            while i < n:
-                self.si = i
-                if stmts[i]():
-                    break
-                i += 1
+            if fn is not None:
+                moved = fn(i)  # the line compiled to Python
             else:
-                i = -1
-            if i >= 0:
+                moved = None
+                n = len(stmts)
+                while i < n:
+                    self.si = i
+                    if stmts[i]():
+                        moved = True
+                        break
+                    i += 1
+            if moved:
                 if self.returning:
                     self.returning = False
                     return
                 if self.halted is not None:
                     raise basic.Halted
                 li, i = self.li, self.si
-                stmts = self.compiled(li)[0]
+                c = self._line(li)
+                stmts = c[1]
+                fn = c[3]
                 if i < len(stmts):
                     continue
             if li < 0 or li + 1 >= len(self.order):
@@ -2808,7 +3320,9 @@ class Interpreter(basic.Runtime):
             li += 1
             self.li = li
             self.si = i = 0
-            stmts = self.compiled(li)[0]
+            c = self._line(li)
+            stmts = c[1]
+            fn = c[3]
 
     def end_proc(self):
         if not self.calls or self.calls[-1].kind != "PROC":
@@ -2845,6 +3359,7 @@ class Interpreter(basic.Runtime):
         while len(self.calls) > depth:
             frame = self.calls.pop()
             for key, py, v, n, x in reversed(frame.saved):
+                self.fast.pop(key, None)  # its value before the call, read again
                 for d, old in ((self.vars, v), (self.ns, n), (self.exports, x)):
                     k = key if d is self.vars else py
                     if old is MISSING:
@@ -2985,7 +3500,9 @@ class Interpreter(basic.Runtime):
     def push_repeat(self):
         self.stack.append(("R", self.li, self.si + 1))
 
-    def do_until(self, cond):
+    def do_until(self, v):
+        """UNTIL, its condition's value `v` worked out (first, so a mistake
+        in it comes before a missing REPEAT)."""
         stack = self.stack
         j = len(stack) - 1
         while j >= 0 and stack[j][0] != "R":
@@ -2996,7 +3513,7 @@ class Interpreter(basic.Runtime):
         if j < 0:
             raise BasicError("Not in a REPEAT loop")
         del stack[j + 1:]
-        if cond() != 0:
+        if v != 0:
             stack.pop()
             return None
         self.li, self.si = stack[j][1], stack[j][2]

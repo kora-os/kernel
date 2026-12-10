@@ -1,0 +1,95 @@
+== integers
+         410-21-21-7-2.33333333
+-2147483648-2147483648
+4.2949673E9
+-21474836484.29496729E9
+        16-4150375-1
+         3-3
+Too big
+Too big
+== reals
+       3.5-0.530.7510241.41421356-1.5
+       2.51
+Too big
+Too big
+== strings and comparisons
+HELLO, WORLD12
+HELLO!-1-10-10
+        -10-1-10-1
+Type mismatch at line 40
+== mistakes in expressions
+Type mismatch
+Division by zero
+Division by zero
+Type mismatch
+Type mismatch
+Type mismatch
+Log range
+No such variable
+         0
+No such variable
+Too big
+== assignments
+       2.5
+        -5
+         5
+2.14748365E9
+         34
+== IF on one line
+ONE!
+MORE
+TWO
+THREE
+MORE
+JUMPED4
+         6
+LESS
+== IF over several lines
+NOT TWO1
+TWO
+NOT TWO3
+== GOTO, GOSUB and RETURN
+SUBBACKSUBAGAIN
+         5
+SUBNESTED
+== FOR and NEXT
+         1         2         3
+        10         7         4         1
+        11        12        21        22
+         64
+         0      0.25       0.5      0.75         1
+         1         2         3
+ONCE5
+21474836462147483647
+Too big at line 120
+== NEXT's mistakes
+Not in a FOR loop at line 10
+FOR variable
+FOR variable
+No TO
+== REPEAT and UNTIL
+         0         1         2
+         1         2         3
+LEFT2
+== REPEAT's mistakes
+Not in a REPEAT loop at line 10
+Type mismatch
+== END, STOP and CONT
+STOP at line 10
+         1
+         2
+END
+Can't continue
+== procedures and functions
+         1         2         3         4         5
+         1
+   362880010ABAB
+       100
+         7
+       7.5
+== ON ERROR
+CAUGHT Division by zero AT 20
+         6 Ada
+         0
+       100
+koracli compile bbc: all passed

@@ -2954,11 +2954,13 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
            "cat, a pipeline in the background"), koracli_pipes
 
     def koracli_basic_compiled():
-        # Classic BASIC's lines compiled to Python (KoraCLI 8d1 and 8d2): a
-        # program with a loop in one line, one over three lines and a WHILE
-        # loop over an array, run as closures (config.compile_basic =
-        # False) and as Python; the same sums both ways, and the times (TI,
-        # 60ths of a second) on the log.
+        # BASIC's lines compiled to Python (KoraCLI 8d and 8e1): in Classic
+        # BASIC a program with a loop in one line, one over three lines and
+        # a WHILE loop over an array; in BBC BASIC (F4 again) integer and
+        # real FOR loops and a REPEAT loop. Each run as closures
+        # (config.compile_basic = False) and as Python: the same sums both
+        # ways, and the times (TI in 60ths of a second, TIME in 100ths) on
+        # the log.
         q.key("f4")
         q.expect(rb"READY\.\r?\n")
         time.sleep(0.2)
@@ -2986,10 +2988,35 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
               flush=True)
         q.send("NEW\r")
         q.expect(rb"^READY\.\r?$")
+        time.sleep(0.2)
+        q.key("f4")
+        q.expect(rb"^BBC BASIC\r?$")
+        time.sleep(0.2)
+        for line in ("10 T%=TIME:X%=0:Y=0:Z%=0", "20 FOR I%=1 TO 10000:X%+=I%*2:NEXT",
+                     "30 FOR I=1 TO 10000", "40 Y+=I", "50 NEXT",
+                     "60 REPEAT:Z%+=1:UNTIL Z%=10000",
+                     '70 PRINT "SUM";X%;" ";Y;" ";Z%;" IN ";TIME-T%'):
+            q.send(line + "\r")
+            time.sleep(0.1)
+        times = []
+        for on in ("False", "True"):
+            q.send("%%config.compile_basic = %s\r" % on)
+            time.sleep(0.3)
+            q.send("RUN\r")
+            m = q.expect(rb"^SUM100010000 50005000 10000 IN (\d+)", timeout=180)
+            times.append(int(m.group(1)))
+            time.sleep(0.3)
+        print("    BBC BASIC's loops: %d/100 s as closures, %d/100 s as Python" % tuple(times),
+              flush=True)
+        q.send("NEW\r")
+        time.sleep(0.3)
+        q.key("f4")
+        q.expect(rb"^Classic BASIC\r?$")
+        q.expect(rb"^READY\.\r?$")
         q.key("f2")
         q.expect(rb"\x1b\[J\$ ")
-    yield ("koracli basic compiled: Classic BASIC's loops as closures and as Python, the same "
-           "sums"), koracli_basic_compiled
+    yield ("koracli basic compiled: Classic and BBC BASIC's loops as closures and as Python, "
+           "the same sums"), koracli_basic_compiled
 
     def shell_restart():
         # The last step: exit ends the shell and its screen, so screens ends
