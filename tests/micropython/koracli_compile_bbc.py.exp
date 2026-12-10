@@ -89,6 +89,99 @@ Can't continue
        7.5
 == ON ERROR
 CAUGHT Division by zero AT 20
+== built-in functions
+         32.14748365E92.52-31E10-10
+         4031000100
+       1803.1415926565-1312.5A
+HE HELL LLO O
+ELL LLO 340 ABABAB
+12.5FF 1310
+        -1000-1-50
+-ve root
+Log range
+Exp range
+-ve root
+Type mismatch
+Type mismatch
+Type mismatch
+Syntax error
+== arrays
+       2.5560XY8.5
+        114
+Array at line 50
+Subscript
+Subscript
+Subscript
+Subscript
+Type mismatch
+Type mismatch
+-2147483643
+== PRINT
+         1         23A        BFF
+4
+XY        Z
+     T   S
+  N
+     3.140.33
+      1E10-0.52147483648
+  FFFFFFFF10/A
+
+STR42 STR!
+         1A
+Division by zero
+[2;4HQ
+== WHILE and ENDWHILE
+         5
+         01         02         11         12         21         22
+YES
+DONE
+Not in a WHILE loop
+Missing ENDWHILE
+== CASE
+ONE         1
+TWO OR THREE         2
+TWO OR THREE         3
+OTHER         4
+OTHER         5
+B
+NONE
+Type mismatch at line 150
+Missing ENDCASE
+Syntax error
+== IF over several lines
+NOT TWO1
+TWO
+NOT TWO3
+THREE
+END
+MISSING
+== ON
+A
+B
+C
+ELSE4
+S1
+S2
+OUT
+C
+Not in a FOR loop at line 70
+ON range
+ON range
+Type mismatch
+ON syntax
+== calls and LOCAL
+        10ONE
+         5OUT
+         1
+        11
+         7720ABAB
+        18
+Arguments
+Type mismatch
+Type mismatch
+No such FN/PROC
+Not LOCAL
+Not in a function
          6 Ada
          0
        100

@@ -425,6 +425,50 @@ class LineTranslator:
                   "    return True"]
         return lines
 
+    def while_lines(self, j, v):
+        """WHILE at statement `j`, its condition `v`: a WHILE whose end is
+        known goes on here; the first time, or at the end, the runtime
+        finds it."""
+        return ["v = %s" % v,
+                "if v != 0 and (rt.li, %d) in rt.wends:" % j,
+                "    S.append(('W', rt.li, %d))" % j,
+                "elif rt.do_while(v):",
+                "    return True"]
+
+    def wend_lines(self):
+        """WEND (or ENDWHILE): back to the WHILE on top of the stack, round
+        the loop when it is on this line; anything else is the runtime's."""
+        return ["f = S[-1] if S else None",
+                "if f is not None and f[0] == 'W':",
+                "    S.pop()",
+                "    if f[1] == rt.li:",
+                "        si = f[2]",
+                "        continue",
+                "    rt.li = f[1]",
+                "    rt.si = f[2]",
+                "    return True",
+                "return rt.do_wend()"]
+
+    def py_names(self):
+        """The globals the line's Python runs with (made once a line)."""
+        g = getattr(self, "names_", None)
+        if g is None:
+            rt = self.rt
+            g = {"rt": rt, "C": rt.fast, "VA": rt.vars, "N": rt.names, "NS": rt.ns,
+                 "E": rt.exports, "K": self.consts, "R": rt.read, "NF": rt.name_for,
+                 "I": to_int, "FIN": fin, "S": rt.stack, "MX": MAXF, "BE": BasicError,
+                 "type": type}
+            g.update(self.py_globals())
+            self.names_ = g
+        return g
+
+    def value_function(self, src):
+        """A function of no arguments giving expression `src`'s value (a
+        one-line FN's body, say)."""
+        g = self.py_names()
+        exec("def V(rt=rt, C=C, VA=VA, N=N, NS=NS, E=E, S=S):\n    return %s\n" % src, g)
+        return g.pop("V")
+
     def as_function(self, out):
         """The function running statements `out` (Codes and closures), from
         the one it is called with."""
@@ -446,13 +490,9 @@ class LineTranslator:
             src.append("            rt.si = %d" % j)
             src += ["            " + line for line in body]
         src.append("        return None")
-        rt = self.rt
-        g = {"rt": rt, "C": rt.fast, "VA": rt.vars, "N": rt.names, "NS": rt.ns,
-             "E": rt.exports, "K": self.consts, "R": rt.read, "NF": rt.name_for, "I": to_int,
-             "FIN": fin, "S": rt.stack, "MX": MAXF, "BE": BasicError, "type": type}
-        g.update(self.py_globals())
+        g = self.py_names()
         exec("\n".join(src) + "\n", g)
-        return g["L"]
+        return g.pop("L")
 
 
 # --- The runtime ----------------------------------------------------------------------

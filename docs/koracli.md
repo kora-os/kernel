@@ -513,8 +513,8 @@ an OS command, as in Python mode.
 
 ### Lines compiled to Python
 
-*Works in Classic BASIC (steps 8d1 and 8d2) and in part in BBC BASIC
-(step 8e1; 8e2 adds the rest).*
+*Works in Classic BASIC (steps 8d1 and 8d2) and in BBC BASIC (steps 8e1
+and 8e2).*
 
 The first time a line runs, BASIC turns it into Python and keeps the
 result until the line changes, so a program runs faster from its first
@@ -530,13 +530,16 @@ errors, `CONT`, ESC and variables shared with Python.
   `DEF FN` and its `FN` calls, graphics, sound...) runs as before from the
   compiled line.
 - **What is written as Python in BBC BASIC:** expressions (integers stay
-  32-bit integers, wrapping as before, and reals stay reals), `=`, `+=`
-  and `-=`, `IF` on one line, `GOTO`, `GOSUB`, `RETURN`, `FOR`, `NEXT`,
-  `REPEAT`, `UNTIL`, `END` and `STOP`; `FOR` and `REPEAT` loops inside one
-  line go round without leaving it. Procedures' and functions' bodies run
-  compiled too. Array elements, the built-in functions, `PRINT`, `WHILE`,
-  `CASE`, `IF` over several lines, `ON`, `LOCAL` and the calls themselves
-  run as before from the compiled line: step 8e2 writes them as Python.
+  32-bit integers, wrapping as before, and reals stay reals), array
+  elements, the built-in functions (all but `GET`, `GET$`, `EVAL`,
+  `INKEY`, `INKEY$`, `PIN`, `ADVAL`, `USR` and `POINT`), `=`, `+=` and
+  `-=`, `IF` on one line and over several, `GOTO`, `GOSUB`, `RETURN`,
+  `ON GOTO`, `ON GOSUB`, `FOR`, `NEXT`, `REPEAT`, `UNTIL`, `WHILE`,
+  `ENDWHILE`, `CASE`, `PRINT`, `PROC` and `FN` calls, `LOCAL`, `END` and
+  `STOP`. `FOR`, `REPEAT` and `WHILE` loops inside one line go round
+  without leaving it, and procedures' and functions' bodies run compiled
+  too. Every other statement (`DIM`, `INPUT`, `READ`, indirection,
+  graphics, sound...) runs as before from the compiled line.
 - **Variables:** BASIC keeps the values (and arrays) it reads while no
   Python runs, and writes every assignment to Python's namespace at once,
   as before. It reads Python's values again at each line typed, after a
@@ -555,10 +558,15 @@ takes compiled, against the time it takes as before:
 | `FOR` over several lines | a half | a half |
 | `GOTO` back to its own line | a quarter | a quarter |
 | `REPEAT` in one line | | a fifth |
-| `WHILE` in one line | a third | (8e2) |
-| over an array | a half | (8e2) |
+| `WHILE` in one line | a third | a third |
+| over an array | a half | a half |
+| `SQR` and `STR$` in a loop | | a half |
+| `IF` over several lines, `CASE` | | two thirds |
+| `PRINT` | | four fifths |
+| a `PROC` call | | five sixths |
 
-String functions gain least: their time goes in making the strings.
+String functions gain least: their time goes in making the strings, and
+a procedure call in setting up and ending the call.
 
 **A difference from before:** `EXP` of a number too big is `?OVERFLOW
 ERROR` (it stopped KoraCLI's BASIC with a Python error).

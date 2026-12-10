@@ -2954,10 +2954,11 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
            "cat, a pipeline in the background"), koracli_pipes
 
     def koracli_basic_compiled():
-        # BASIC's lines compiled to Python (KoraCLI 8d and 8e1): in Classic
+        # BASIC's lines compiled to Python (KoraCLI 8d and 8e): in Classic
         # BASIC a program with a loop in one line, one over three lines and
         # a WHILE loop over an array; in BBC BASIC (F4 again) integer and
-        # real FOR loops and a REPEAT loop. Each run as closures
+        # real FOR loops, a REPEAT loop and a WHILE loop over an array. Each
+        # run as closures
         # (config.compile_basic = False) and as Python: the same sums both
         # ways, and the times (TI in 60ths of a second, TIME in 100ths) on
         # the log.
@@ -2992,10 +2993,11 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.key("f4")
         q.expect(rb"^BBC BASIC\r?$")
         time.sleep(0.2)
-        for line in ("10 T%=TIME:X%=0:Y=0:Z%=0", "20 FOR I%=1 TO 10000:X%+=I%*2:NEXT",
+        for line in ("10 T%=TIME:X%=0:Y=0:Z%=0:DIM Q%(9)", "20 FOR I%=1 TO 10000:X%+=I%*2:NEXT",
                      "30 FOR I=1 TO 10000", "40 Y+=I", "50 NEXT",
                      "60 REPEAT:Z%+=1:UNTIL Z%=10000",
-                     '70 PRINT "SUM";X%;" ";Y;" ";Z%;" IN ";TIME-T%'):
+                     "65 I%=0:WHILE I%<10000:I%+=1:Q%(I% MOD 10)+=1:ENDWHILE",
+                     '70 PRINT "SUM";X%;" ";Y;" ";Z%;" ";Q%(3);" IN ";TIME-T%'):
             q.send(line + "\r")
             time.sleep(0.1)
         times = []
@@ -3003,7 +3005,7 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
             q.send("%%config.compile_basic = %s\r" % on)
             time.sleep(0.3)
             q.send("RUN\r")
-            m = q.expect(rb"^SUM100010000 50005000 10000 IN (\d+)", timeout=180)
+            m = q.expect(rb"^SUM100010000 50005000 10000 1000 IN (\d+)", timeout=180)
             times.append(int(m.group(1)))
             time.sleep(0.3)
         print("    BBC BASIC's loops: %d/100 s as closures, %d/100 s as Python" % tuple(times),
