@@ -1,0 +1,64 @@
+== operators
+ 7  9 -4  .5  64  1 -1  3 -3 
+ 1  7  6 -1  0 -1  0 -1  0 -1  0 
+-1 -1 ABC-3  4  .25  3.33333333 
+-1  0 -1  0 
+ 1E+20  .3  1.23456789E+09  1E-05 
+== integer variables
+ 7 -7  3 
+ 2.14748365E+09 
+?ILLEGAL QUANTITY ERROR IN 30
+== strings
+HELLO, WORLD
+YES
+|
+== IF, THEN and ELSE
+ONE!
+MORE
+TWO
+THREE
+MORE
+JUMPED 4 
+ 6 
+== GOTO, GOSUB and RETURN
+SUBBACKSUBAGAIN
+ 5 
+SUBNESTED
+== FOR and NEXT
+ 1  2  3 
+ 10  7  4  1 
+ 11  12  21  22 
+ 6  4 
+ 1  2  3  4 
+ONCE 5 
+IN 1 IN 2 
+I 1 J 1 
+ 1 
+== NEXT without FOR
+?NEXT WITHOUT FOR ERROR IN 10
+== END, STOP and CONT
+BREAK IN 10
+ 1 
+ 2 
+END
+?CAN'T CONTINUE ERROR
+== errors and their lines
+?DIVISION BY ZERO ERROR IN 20
+?DIVISION BY ZERO ERROR
+?TYPE MISMATCH ERROR
+?UNDEF'D STATEMENT ERROR
+?ILLEGAL QUANTITY ERROR
+ 1 
+== statements still closures
+ 13 
+ 7  3 HE 3 
+ 42 HI
+ 2  1 
+TWO
+BACK
+== a break in the middle of a line, and CONT
+BREAK IN 10
+ 2 
+ 6 Ada
+ 100 
+koracli compile: all passed

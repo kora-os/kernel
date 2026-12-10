@@ -511,6 +511,32 @@ In Python mode, `%` runs a line of BASIC (`%RUN`, `%LIST`), without the
 `READY.`; in BASIC mode, `%` runs a line of Python (`%print(x)`), and `!`
 an OS command, as in Python mode.
 
+### Lines compiled to Python
+
+*Works in Classic BASIC (step 8d1); BBC BASIC's lines come in step 8e.*
+
+The first time a line runs, Classic BASIC turns it into Python and keeps
+the result until the line changes, so a program runs faster from its
+first run on, and a loop much faster. Nothing else changes: the same
+output, errors, `CONT`, ESC and variables shared with Python.
+
+- **What is written as Python:** expressions, assignments, `IF`, `GOTO`,
+  `GOSUB`, `RETURN`, `FOR`, `NEXT`, `END` and `STOP`. A loop inside one
+  line, and a `GOTO` back to its own line, go round without leaving it.
+  Every other statement (`PRINT`, `INPUT`, arrays, functions, `DEF FN`,
+  graphics, sound...) runs as before from the compiled line; step 8d2
+  writes more of them as Python.
+- **Variables:** BASIC keeps the values it reads while no Python runs, and
+  writes every assignment to Python's namespace at once, as before. It
+  reads Python's values again at each line typed and after a `SYS` that
+  calls Python.
+- **Switching it off:** `config.compile_basic = False` (from BASIC,
+  `%config.compile_basic = False`) runs lines as before, to compare.
+
+How much faster depends on the program: on the host, a `FOR` loop in one
+line runs in under half the time, a `GOTO` loop in a quarter, and a loop
+over several lines in two thirds.
+
 ### Classic BASIC
 
 Statements:
@@ -1743,6 +1769,7 @@ The settings are `config`, at the prompt and in both files:
 | `config.ready` | `"READY."` | Classic BASIC's prompt (GW-BASIC's is `"Ok"`) |
 | `config.font` | `None` | A font, as `font` takes it (`"spleen-8x16"`, a path) |
 | `config.display` | `None` | The screen's size, as `display` takes it (`"640x480"`, `"full"`) |
+| `config.compile_basic` | `True` | Classic BASIC's lines compiled to Python ([Lines compiled to Python](#lines-compiled-to-python)); `False` runs them as before |
 | `config.keys` | F1 to F8 as in [Keys](#keys) | What each of F1 to F12 does |
 
 A function key is given one of these:

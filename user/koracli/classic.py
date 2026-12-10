@@ -1489,6 +1489,464 @@ class Compiler:
 REFERENCES = ("GOTO", "GOSUB", "THEN", "ELSE", "RESTORE", "RUN")
 
 
+# --- Compiling to Python (step 8d) ---------------------------------------------------
+#
+# A line can also become one Python function, compiled from source the first
+# time it runs and kept with the line, as its closures are (spec §6.1): the
+# expressions, assignments, IF, GOTO, GOSUB, RETURN, FOR, NEXT, END and STOP
+# are written as Python, and any other statement calls its closure (parsed
+# as above) from the function. The function is entered at any statement,
+# as the closures are, so FOR, GOSUB, CONT and the rest come back to the
+# middle of a line:
+#
+#     def L(si, ...):
+#         while True:
+#             if si <= 0:
+#                 rt.si = 0
+#                 ...the statement...
+#             if si <= 1:
+#                 ...
+#             return None
+#
+# A statement that moves the program sets the place and returns True, but
+# a jump back into the same line (NEXT, GOTO) sets `si` and goes round the
+# loop instead; IF and ELSE skip forward by setting `si`. NEXT is written
+# out for the loop on top of the stack, and leaves the rest to the runtime. Variables are read from the
+# runtime's `fast` (R, the runtime's read, fills it) and written to BASIC's
+# variables, `fast` and the Python namespace at once, as a closure writes
+# them. config.compile_basic = False compiles to closures only.
+
+_RELATIONS = {"=": "==", "<>": "!=", "<": "<", ">": ">", "<=": "<=", ">=": ">="}
+SKIP = "%SKIP%"
+
+
+def _fin(v):
+    return finite(float(v))
+
+
+class Code:
+    """A statement as Python: its lines, indented from 0, and `box`, the
+    statement SKIP in them stands for (-1, the line's end)."""
+
+    def __init__(self, lines, box=None):
+        self.lines = lines
+        self.box = box
+
+
+class Translator(Compiler):
+    """One line's tokens into statements, as Compiler's but each either
+    Python source (a Code) or, where that is not written yet, Compiler's
+    closure; then the line as one Python function. The expressions written
+    as Python are the x_ methods, (source, kind) each: the closures'
+    methods stay as they are, for the statements and the parts of an
+    expression parsed as closures."""
+
+    def __init__(self, rt, toks):
+        super().__init__(rt, toks)
+        self.consts = []
+        self.rel = None  # the last relation: (its test as Python, its source)
+
+    def const(self, v):
+        self.consts.append(v)
+        return "K[%d]" % (len(self.consts) - 1)
+
+    def closure(self, start):
+        """The atom at token `start`, parsed as a closure and called."""
+        self.pos = start
+        f, k = Compiler.atom(self)
+        return "%s()" % self.const(f), k
+
+    # Expressions.
+
+    def x_num(self):
+        s, k = self.x_expr()
+        if k != "n":
+            raise BasicError(TYPE)
+        return s
+
+    def x_expr(self):
+        s, k = self.x_and()
+        while True:
+            op = self.word_kw(("OR", "XOR"))
+            if op is None:
+                return s, k
+            self.pos += 1
+            t, k2 = self.x_and()
+            if k != "n" or k2 != "n":
+                raise BasicError(TYPE)
+            s = "float(I(%s) %s I(%s))" % (s, "|" if op == "OR" else "^", t)
+
+    def x_and(self):
+        s, k = self.x_not()
+        while self.word_kw(("AND",)):
+            self.pos += 1
+            t, k2 = self.x_not()
+            if k != "n" or k2 != "n":
+                raise BasicError(TYPE)
+            s = "float(I(%s) & I(%s))" % (s, t)
+        return s, k
+
+    def x_not(self):
+        t = self.peek()
+        if t is not None and t[0] == "W" and t[1].upper() == "NOT":
+            self.pos += 1
+            s, k = self.x_not()
+            if k != "n":
+                raise BasicError(TYPE)
+            return "float(~I(%s))" % s, "n"
+        return self.x_relation()
+
+    def x_relation(self):
+        s, k = self.x_add()
+        while True:
+            t = self.peek()
+            if t is None or t[0] != "O" or t[1] not in _RELATIONS:
+                return s, k
+            self.pos += 1
+            u, k2 = self.x_add()
+            if k != k2:
+                raise BasicError(TYPE)
+            test = "(%s) %s (%s)" % (s, _RELATIONS[t[1]], u)
+            s, k = "(-1.0 if %s else 0.0)" % test, "n"
+            self.rel = (test, s)
+
+    def x_add(self):
+        s, k = self.x_mod()
+        while True:
+            if self.is_op("+"):
+                self.pos += 1
+                t, k2 = self.x_mod()
+                if k != k2:
+                    raise BasicError(TYPE)
+                s = "(%s + %s)" % (s, t)
+            elif self.is_op("-"):
+                self.pos += 1
+                t, k2 = self.x_mod()
+                if k != "n" or k2 != "n":
+                    raise BasicError(TYPE)
+                s = "(%s - %s)" % (s, t)
+            else:
+                return s, k
+
+    def x_mod(self):
+        s, k = self.x_idiv()
+        while self.word_kw(("MOD",)):
+            self.pos += 1
+            t, k2 = self.x_idiv()
+            if k != "n" or k2 != "n":
+                raise BasicError(TYPE)
+            s = "float(FMOD(RD(%s), RD(%s, True)))" % (s, t)
+        return s, k
+
+    def x_idiv(self):
+        s, k = self.x_mul()
+        while self.is_op("\\"):
+            self.pos += 1
+            t, k2 = self.x_mul()
+            if k != "n" or k2 != "n":
+                raise BasicError(TYPE)
+            s = "float(int(RD(%s) / RD(%s, True)))" % (s, t)
+        return s, k
+
+    def x_mul(self):
+        s, k = self.x_unary()
+        while True:
+            if self.is_op("*"):
+                op = "*"
+            elif self.is_op("/"):
+                op = "/"
+            else:
+                return s, k
+            self.pos += 1
+            t, k2 = self.x_unary()
+            if k != "n" or k2 != "n":
+                raise BasicError(TYPE)
+            s = "(%s %s %s)" % (s, op, t)
+
+    def x_unary(self):
+        if self.is_op("-"):
+            self.pos += 1
+            s, k = self.x_unary()
+            if k != "n":
+                raise BasicError(TYPE)
+            return "(-%s)" % s, "n"
+        if self.is_op("+"):
+            self.pos += 1
+            s, k = self.x_unary()
+            if k != "n":
+                raise BasicError(TYPE)
+            return s, "n"
+        return self.x_power()
+
+    def x_power(self):
+        s, k = self.x_atom()
+        while self.is_op("^"):
+            self.pos += 1
+            t = self.x_exponent()
+            if k != "n":
+                raise BasicError(TYPE)
+            s = "PW(%s, %s)" % (s, t)
+        return s, k
+
+    def x_exponent(self):
+        if self.is_op("-"):
+            self.pos += 1
+            return "(-%s)" % self.x_exponent()
+        if self.is_op("+"):
+            self.pos += 1
+            return self.x_exponent()
+        s, k = self.x_atom()
+        if k != "n":
+            raise BasicError(TYPE)
+        return s
+
+    def x_atom(self):
+        start = self.pos
+        t = self.next()
+        kind, value = t[0], t[1]
+        if kind == "N":
+            if value == int(value) and -1e15 < value < 1e15:
+                return "%d.0" % int(value), "n"
+            return self.const(value), "n"
+        if kind == "S":
+            return self.const(value), "s"
+        if kind == "O" and value == "(":
+            s, k = self.x_expr()
+            self.expect_op(")")
+            return s, k
+        if kind != "W":
+            raise BasicError(SYNTAX)
+        up = value.upper()
+        if up.startswith("FN") or up == "INKEY$" or up in ("TI", "TI$") or \
+                (up in FUNCTIONS and self.is_op("(")):
+            return self.closure(start)
+        if up in KEYWORDS:
+            raise BasicError(SYNTAX)
+        if self.is_op("("):
+            return self.closure(start)  # an array's element
+        kind = "s" if up.endswith("$") else "n"
+        return self.read(up, value[:len(_base(up))]), kind
+
+    def read(self, key, spelling):
+        return "(C[%r] if %r in C else R(%r, %r))" % (key, key, key, spelling)
+
+    def store(self, key, spelling, src):
+        """Python's lines writing `src` to variable `key`, as a scalar's
+        closure writes it."""
+        if key.endswith("$"):
+            first = "v = %s" % src
+        elif key.endswith("%"):
+            first = "v = I(%s)" % src
+        else:
+            first = "v = FIN(%s)" % src
+        base = _base(key)
+        return [first, "VA[%r] = v" % key, "C[%r] = v" % key, "p = N.get(%r)" % base,
+                "if p is None:", "    p = NF(%r, %r)" % (base, spelling), "NS[p] = v",
+                "E[p] = v"]
+
+    def scalar_name(self):
+        """A scalar variable's name, taken: (key, spelling), or None (the
+        place unchanged) for anything else."""
+        t = self.peek()
+        if t is None or t[0] != "W":
+            return None
+        if self.pos + 1 < len(self.toks) and self.toks[self.pos + 1][0] == "O" and \
+                self.toks[self.pos + 1][1] == "(":
+            return None
+        key = t[1].upper()
+        if key in KEYWORDS or key.startswith("FN") or key in ("TI", "TI$"):
+            return None
+        self.pos += 1
+        return key, t[1][:len(_base(key))]
+
+    # Statements.
+
+    def assignment(self):
+        start = self.pos
+        name = self.scalar_name()
+        if name is None:
+            return Compiler.assignment(self)  # TI$, an array's element, a mistake
+        key, spelling = name
+        self.expect_op("=")
+        s, k = self.x_expr()
+        if k != ("s" if key.endswith("$") else "n"):
+            raise BasicError(TYPE)
+        return Code(self.store(key, spelling, s))
+
+    def s_REM(self, out, kinds, in_then):
+        if self.peek() is not None and self.peek()[0] == "R":
+            self.pos += 1
+        self.pos = len(self.toks)
+        out.append(Code([]))
+
+    def s_DATA(self, out, kinds, in_then):
+        if self.peek() is not None and self.peek()[0] == "R":
+            self.pos += 1
+        out.append(Code([]))
+
+    def jump(self, n):
+        """Python's lines for a jump to line `n`."""
+        if n == self.rt.compiling:
+            return ["si = 0", "continue"]  # this line: round the loop
+        return ["return rt.goto(%d)" % n]
+
+    def s_GOTO(self, out, kinds, in_then):
+        out.append(Code(self.jump(self.line_number())))
+
+    def s_GOSUB(self, out, kinds, in_then):
+        out.append(Code(["rt.push_gosub()"] + self.jump(self.line_number())))
+
+    def s_RETURN(self, out, kinds, in_then):
+        out.append(Code(["return rt.do_return()"]))
+
+    def s_END(self, out, kinds, in_then):
+        out.append(Code(['return rt.halt("END")']))
+
+    def s_STOP(self, out, kinds, in_then):
+        out.append(Code(['return rt.halt("STOP")']))
+
+    def s_IF(self, out, kinds, in_then):
+        self.rel = None
+        cond = self.x_num()
+        if self.rel is not None and self.rel[1] is cond:
+            test = "if not (%s):" % self.rel[0]  # a comparison, tested as it is
+        else:
+            test = "if %s == 0:" % cond
+        skip = [0]
+        out.append(Code([test, "    si = " + SKIP], skip))
+        kinds.append("IF")
+        if self.take_kw(("THEN",)) is not None:
+            t = self.peek()
+            if t is not None and t[0] == "N":
+                self.s_GOTO(out, kinds, in_then)
+            else:
+                self.stmt_list(out, kinds, True)
+        elif self.take_kw(("GOTO",)) is not None:
+            self.s_GOTO(out, kinds, in_then)
+        else:
+            raise BasicError(SYNTAX)
+        while len(kinds) < len(out):
+            kinds.append(None)
+        if self.take_kw(("ELSE",)) is not None:
+            end = [0]
+            out.append(Code(["si = " + SKIP], end))
+            kinds.append(None)
+            skip[0] = len(out)
+            t = self.peek()
+            if t is not None and t[0] == "N":
+                self.s_GOTO(out, kinds, in_then)
+            else:
+                self.stmt_list(out, kinds, True)
+            while len(kinds) < len(out):
+                kinds.append(None)
+            end[0] = len(out)
+        else:
+            skip[0] = -1  # the rest of the line
+
+    def s_ELSE(self, out, kinds, in_then):
+        self.pos = len(self.toks)
+        out.append(Code(["si = " + SKIP], [-1]))
+
+    def s_FOR(self, out, kinds, in_then):
+        start = self.pos
+        name = self.scalar_name()
+        if name is None:
+            self.pos = start
+            return Compiler.s_FOR(self, out, kinds, in_then)  # its mistake, as it words it
+        key, spelling = name
+        if key.endswith("$"):
+            raise BasicError(TYPE)
+        self.expect_op("=")
+        first = self.x_num()
+        self.expect_kw("TO")
+        limit = self.x_num()
+        step = "1.0"
+        if self.take_kw(("STEP",)) is not None:
+            step = self.x_num()
+        out.append(Code(self.store(key, spelling, first) +
+                        ["rt.push_for(%r, %s, %s)" % (key, limit, step)]))
+
+    def s_NEXT(self, out, kinds, in_then):
+        names = []
+        if not self.at_end(in_then):
+            names.append(self.next_name())
+            while self.is_op(","):
+                self.pos += 1
+                names.append(self.next_name())
+        if len(names) > 1:  # NEXT I, J: each in turn, by the runtime
+            lines = []
+            for k in names:
+                lines += ["if rt.do_next(%r):" % k, "    return True"]
+            out.append(Code(lines))
+            return
+        key = names[0] if names else None
+        # The loop on top of the stack, written out; anything else (an outer
+        # loop's NEXT, a mistake) is the runtime's.
+        lines = ["f = S[-1] if S else None"]
+        if key is None:
+            lines += ["if f is not None and f[0] == 'F':",
+                      "    k = f[1]",
+                      "    v = C[k] if k in C else rt.scalar_get(k)"]
+        else:
+            lines += ["if f is not None and f[0] == 'F' and f[1] == %r:" % key,
+                      "    k = %r" % key,
+                      "    v = " + self.read(key, key[:len(_base(key))])]
+        lines += ["    v = v + f[3]",
+                  "    if not (-MX <= v <= MX):",
+                  "        v = FIN(v)  # infinite, or not a number: the error"]
+        if key is None:
+            lines += ["    if k[-1] == '%':", "        v = I(v)",
+                      "    b = k[:-1] if k[-1] == '%' else k"]
+        else:
+            if key.endswith("%"):
+                lines.append("    v = I(v)")
+            lines.append("    b = %r" % _base(key))
+        lines += ["    VA[k] = v", "    C[k] = v", "    p = N.get(b)", "    if p is None:",
+                  "        p = NF(b, b)", "    NS[p] = v", "    E[p] = v",
+                  "    if (v <= f[2]) if f[3] >= 0 else (v >= f[2]):",
+                  "        if f[4] == rt.li:",
+                  "            si = f[5]",
+                  "            continue",
+                  "        rt.li = f[4]",
+                  "        rt.si = f[5]",
+                  "        return True",
+                  "    S.pop()",
+                  "elif rt.do_next(%r):" % key,
+                  "    return True"]
+        out.append(Code(lines))
+
+    # The line as a function.
+
+    def as_function(self, out):
+        """The function running statements `out` (Codes and closures), from
+        the one it is called with."""
+        # The names read most are the function's own (defaults); the rest
+        # are its globals.
+        src = ["def L(si, rt=rt, C=C, VA=VA, N=N, NS=NS, E=E, S=S):",
+               "    while True:"]
+        for j, e in enumerate(out):
+            if isinstance(e, Code):
+                if not e.lines:
+                    continue
+                body = e.lines
+                if e.box is not None:
+                    target = str(e.box[0] if e.box[0] >= 0 else 1 << 30)
+                    body = [line.replace(SKIP, target) for line in body]
+            else:
+                body = ["if %s():" % self.const(e), "    return True"]
+            src.append("        if si <= %d:" % j)
+            src.append("            rt.si = %d" % j)
+            src += ["            " + line for line in body]
+        src.append("        return None")
+        rt = self.rt
+        g = {"rt": rt, "C": rt.fast, "VA": rt.vars, "N": rt.names, "NS": rt.ns,
+             "E": rt.exports, "K": self.consts, "R": rt.read, "NF": rt.name_for, "I": to_int,
+             "FIN": _fin, "PW": _power, "RD": _round, "FMOD": math.fmod, "S": rt.stack,
+             "MX": 1.7976931348623157e308}
+        exec("\n".join(src) + "\n", g)
+        return g["L"]
+
+
 def line_refs(text):
     """The line numbers a program line names: (start, end, number) for each
     after GOTO, GOSUB (and ON's lists), THEN, ELSE, RESTORE and RUN. GOTO,
@@ -1840,6 +2298,7 @@ class Interpreter(basic.Runtime):
         self.fns = {}
         self.ti_base = 0
         self.gfx = None
+        self.to_python = True  # lines compiled to Python (step 8d)
 
     def graphics(self):
         """GW-BASIC's graphics (classicgfx.py), loaded when first used."""
@@ -1860,7 +2319,12 @@ class Interpreter(basic.Runtime):
     # What the runtime asks of the dialect.
 
     def compile_line(self, text):
-        return Compiler(self, tokenize(text)).statements()
+        if not self.to_python:
+            return Compiler(self, tokenize(text)).statements()
+        t = Translator(self, tokenize(text))
+        out, kinds = t.statements()  # self.compiling: the line's number, or None
+        stmts = [None if isinstance(e, Code) else e for e in out]
+        return stmts, kinds, t.as_function(out)
 
     def data_items(self, text):
         items = []

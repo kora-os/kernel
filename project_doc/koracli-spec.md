@@ -247,7 +247,7 @@ Optional REPL-only sugar so that `f 1 2` calls `f(1, 2)`. Only at the prompt, ne
 - The BASIC interpreter is **written in Python** and runs on MicroPython.
 - It is a **Python module loaded at startup**, so it can be read, extended and replaced by users.
 - First, an **interpreter**: a line is stored as typed and parsed the first time it runs, into Python closures kept until the line changes. *(Decided 2026-11-26.)*
-- Later: **transpile** the program to Python the first time it is run and cache the result (similar to `.py` → `.pyc`), to improve speed. Invalidated whenever the program changes.
+- Then: **transpile** the program to Python the first time it is run and cache the result (similar to `.py` → `.pyc`), to improve speed. Invalidated whenever the program changes. *(Step 8d, decided 2026-12-09: a line at a time, one Python function per line kept in memory with it, no file; the statements not written as Python yet call their closures.)*
 - [PyBasic](https://github.com/richpl/PyBasic) (GPL-3.0-or-later) was studied and is not used: its own simplified dialect would be mostly rewritten to fit §6.2 and §7. KoraCLI's interpreter is its own. *(Decided 2026-11-26.)*
 
 ### 6.2 Dialects (decided)

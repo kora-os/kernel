@@ -64,14 +64,15 @@ config.editor = "screen"
 config.ready = 1
 config.font = 8
 config.display = ""
+config.compile_basic = 1
 config.keys["F2"] = "OS"
 config.keys["F3"] = ("Py", 3)
 config.keys["F13"] = config.HELP
 for problem in config.check():
     print(problem)
 check(config.dialect == "Classic" and config.mode == "PY" and config.editor == "line" and
-      config.ready == "READY." and config.font is None and config.display is None,
-      "bad settings back to their defaults")
+      config.ready == "READY." and config.font is None and config.display is None and
+      config.compile_basic is True, "bad settings back to their defaults")
 check(config.keys["F2"] is config.OS and config.keys["F3"] is config.PY and
       "F13" not in config.keys, "bad keys back to their defaults")
 config.keys = "nothing"

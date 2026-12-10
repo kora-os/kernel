@@ -186,6 +186,7 @@ def run_basic(text, state):
     import basic as runtime  # loaded with the dialect already
 
     b = basic(state)
+    b.set_python(config.compile_basic)  # Classic BASIC's lines as Python (step 8d)
     kora.esc_break(True)
     try:
         b.execute(text)

@@ -946,7 +946,7 @@ shown once).
   stand-in, `pwd`, an empty list); `kora_jobs.py` (`!jobs` shown, `jobs`
   a list); `koracli_help.py` (the new words); the smoke step `shell
   navigation` (`dir` in OS mode, `files = !dir` in Python).
-- [ ] **8b. Pipes in OS mode.** `ls | grep txt`; Python objects passed
+- [x] **8b. Pipes in OS mode.** `ls | grep txt`; Python objects passed
   between wrappers rather than text where both ends are wrappers (spec
   §5.4), text between programs. Designed 2026-12-09 (spec §5.4), split:
   - [x] **8b1. Pipelines in Python.** (#164)
@@ -1008,9 +1008,23 @@ shown once).
   `panel`), laid out by `user/koracli/helppanel.py` (width, wrap, pages,
   F1 paging and closing, Esc). Tested by `user/tests/console_test.c`,
   `stdio_handles_test.c`, `tests/micropython/koracli_panel.py` and the
-  smoke step `koracli help panel`.
+  smoke step `koracli help`.
 - [ ] **8d. Classic BASIC transpiled.** A program compiled to Python the
-  first time it runs, cached until it changes (spec §6.1).
+  first time it runs, cached until it changes (spec §6.1). Split in two:
+  - [x] **8d1. The frame.** Each line one Python function, compiled with
+    `exec` when it first runs and kept with the line, entered at any
+    statement (`classic.py`'s `Translator`, `basic.Runtime`'s run of line
+    functions); expressions, assignments, `IF`, `GOTO`, `GOSUB`,
+    `RETURN`, `FOR`, `NEXT`, `END` and `STOP` written as Python, a loop
+    inside a line kept inside it, the other statements calling their
+    closures. Variables read through `Runtime.fast`, cleared when Python
+    may have run. `config.compile_basic`. KoraOS's MicroPython keeps its
+    frames on a pystack (`mpconfigport.h` says why). Tested by
+    `tests/micropython/koracli_compile.py` (every program both ways), every
+    Classic BASIC test (now on compiled lines) and the smoke step `koracli
+    basic compiled`.
+  - [ ] **8d2. The rest that matters for speed.** Arrays, built-in
+    functions, `PRINT`, `WHILE`/`WEND`, `ON GOTO`/`GOSUB` as Python.
 - [ ] **8e. BBC BASIC transpiled.** The same for the second dialect.
 
 ## Working rules

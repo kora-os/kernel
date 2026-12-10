@@ -25,6 +25,10 @@
 // framebuf and the `_canvas` module (canvas.c here), with no screen.
 #define MICROPY_PY_FRAMEBUF (1)
 
+// Not KoraOS's MICROPY_ENABLE_PYSTACK: upstream main.c's pystack is 8 KB,
+// too small for BBC BASIC's recursion tests. Frames come from the heap here,
+// which changes speed (mpconfigport.h says why), not what code does.
+
 // What the unix port itself needs to run a script (as the minimal variant).
 #define MICROPY_ENABLE_EXTERNAL_IMPORT (1)
 #define MICROPY_PY_OS (1)

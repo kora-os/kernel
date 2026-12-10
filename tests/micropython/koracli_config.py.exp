@@ -8,6 +8,7 @@ config.dialect: not 'Classic' or 'BBC', so 'Classic'
 config.mode: not 'PY', 'BAS' or 'OS', so 'PY'
 config.editor: not 'line' or 'full', so 'line'
 config.ready: not a str, so 'READY.'
+config.compile_basic: not True or False, so True
 config.font: not None or a str, so None
 config.display: not None or a str, so None
 config.keys['F2']: not None, a config action or (label, text or function), so config.OS

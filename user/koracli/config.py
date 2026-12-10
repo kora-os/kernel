@@ -12,6 +12,7 @@
 #     config.ready = "Ok"              # Classic BASIC's prompt
 #     config.font = "spleen-8x16"      # as the font tool takes it
 #     config.display = "640x480"       # as the display tool takes it
+#     config.compile_basic = False     # BASIC's lines as closures, not Python
 #     config.keys["F9"] = ("Dir", "!ls\n")    # a label and the text typed
 #     config.keys["F10"] = ("Time", clock)    # a function called
 #     config.keys["F5"] = None                # no key
@@ -69,10 +70,10 @@ ACTIONS = (HELP, OS, PY, BAS, RUN, SAVE, LOAD, LIST)
 DEFAULT_KEYS = {"F1": HELP, "F2": OS, "F3": PY, "F4": BAS, "F5": RUN, "F6": SAVE,
                 "F7": LOAD, "F8": LIST}
 DEFAULTS = {"dialect": "Classic", "mode": "PY", "editor": "line", "ready": "READY.",
-            "font": None, "display": None}
-SETTINGS = ("dialect", "mode", "editor", "ready", "font", "display")
+            "font": None, "display": None, "compile_basic": True}
+SETTINGS = ("dialect", "mode", "editor", "ready", "font", "display", "compile_basic")
 
-dialect = mode = editor = ready = font = display = None
+dialect = mode = editor = ready = font = display = compile_basic = None
 keys = {}
 
 
@@ -123,6 +124,8 @@ def check():
         bad("editor", "not " + _either(EDITORS))
     if not isinstance(ready, str):
         bad("ready", "not a str")
+    if compile_basic is not True and compile_basic is not False:
+        bad("compile_basic", "not True or False")
     for name in ("font", "display"):
         value = g[name]
         if value is not None and (not isinstance(value, str) or not value.strip()):

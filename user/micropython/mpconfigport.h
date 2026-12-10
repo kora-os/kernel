@@ -70,6 +70,19 @@
 // what the kernel gave it).
 #define MICROPY_STACK_CHECK (1)
 
+// Python's call frames on a stack of their own (main.c's), not the GC heap.
+// A frame too big for the C stack (most are: more than 11 words) would come
+// from the heap and be freed when its call returns, which moves the
+// allocator's search back; a loop that calls functions and makes floats
+// then searches ever further until the next collection, and the same code
+// runs several times slower depending on where its objects land (measured
+// for KoraCLI step 8d). Sized so that the C stack check stops a deep
+// recursion first; either way it is a RuntimeError. The unix port's test
+// build keeps heap frames: its pystack is upstream main.c's 8 KB, too
+// small for BBC BASIC's recursion tests.
+#define MICROPY_ENABLE_PYSTACK (1)
+#define MICROPY_KORA_PYSTACK_SIZE (128 * 1024)
+
 // Ctrl+C is a break (SIG_BREAK), which the program handles: the VM looks
 // for one now and then (hal.c, at most every 10 ms) and raises
 // KeyboardInterrupt; a read from the console ends with Ctrl+C.
