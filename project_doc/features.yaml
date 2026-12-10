@@ -393,7 +393,7 @@ categories:
         name: BASIC transpiler
         status: in_progress
         description: A BASIC program compiled to Python on its first run and cached, for speed.
-        prs: [169]
+        prs: [169, 170]
       - id: koracli-graphics-layer
         name: Graphics over the console
         status: wish

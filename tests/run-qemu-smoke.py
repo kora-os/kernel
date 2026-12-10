@@ -2954,10 +2954,11 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
            "cat, a pipeline in the background"), koracli_pipes
 
     def koracli_basic_compiled():
-        # Classic BASIC's lines compiled to Python (KoraCLI 8d1): a program
-        # with a loop in one line and one over three lines, run as closures
-        # (config.compile_basic = False) and as Python; the same sums both
-        # ways, and the times (TI, 60ths of a second) on the log.
+        # Classic BASIC's lines compiled to Python (KoraCLI 8d1 and 8d2): a
+        # program with a loop in one line, one over three lines and a WHILE
+        # loop over an array, run as closures (config.compile_basic =
+        # False) and as Python; the same sums both ways, and the times (TI,
+        # 60ths of a second) on the log.
         q.key("f4")
         q.expect(rb"READY\.\r?\n")
         time.sleep(0.2)
@@ -2965,8 +2966,10 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
         q.expect(rb"^READY\.\r?$")
         # The sums start at 0: RUN clears BASIC's variables, not Python's
         # (an earlier step's X is still there).
-        for line in ("10 T=TI:X=0:Y=0", "20 FOR I=1 TO 10000:X=X+I*2:NEXT",
-                     "30 FOR I=1 TO 10000", "40 Y=Y+I", "50 NEXT", '60 PRINT "SUM";X;Y;"IN";TI-T'):
+        for line in ("10 T=TI:X=0:Y=0:Z=0:DIM Q(9)", "20 FOR I=1 TO 10000:X=X+I*2:NEXT",
+                     "30 FOR I=1 TO 10000", "40 Y=Y+I", "50 NEXT",
+                     "55 I=0:WHILE I<10000:I=I+1:Q(I MOD 10)=Q(I MOD 10)+1:Z=Z+Q(3):WEND",
+                     '60 PRINT "SUM";X;Y;Z;"IN";TI-T'):
             q.send(line + "\r")
             time.sleep(0.1)
         times = []
@@ -2975,7 +2978,7 @@ def run(q, graphics=True, keyboard=None, repeat=0, multi_volume=False, write_tes
             q.expect(rb"^READY\.\r?$")
             time.sleep(0.2)
             q.send("RUN\r")
-            m = q.expect(rb"^SUM 100010000  50005000 IN (\d+)", timeout=180)
+            m = q.expect(rb"^SUM 100010000  50005000  5003000 IN (\d+)", timeout=180)
             times.append(int(m.group(1)))
             q.expect(rb"^READY\.\r?$")
             time.sleep(0.2)

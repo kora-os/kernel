@@ -1362,7 +1362,7 @@ class Compiler:
     def s_WHILE(self, out, kinds, in_then):
         cond = self.num()
         rt = self.rt
-        out.append(lambda: rt.do_while(cond))
+        out.append(lambda: rt.do_while(cond()))
 
     def s_ENDWHILE(self, out, kinds, in_then):
         out.append(self.rt.do_wend)

@@ -71,7 +71,7 @@ class Toy(basic.Runtime):
         if word == "NEXT":
             return lambda: self.do_next(None)
         if word == "WHILE":
-            return lambda: self.do_while(lambda: self.scalar_get(arg))
+            return lambda: self.do_while(self.scalar_get(arg))
         if word == "LOOP":
             return self.do_wend
         if word in ("SET", "ADD"):

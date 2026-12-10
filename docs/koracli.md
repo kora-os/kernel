@@ -513,29 +513,36 @@ an OS command, as in Python mode.
 
 ### Lines compiled to Python
 
-*Works in Classic BASIC (step 8d1); BBC BASIC's lines come in step 8e.*
+*Works in Classic BASIC (steps 8d1 and 8d2); BBC BASIC's lines come in step 8e.*
 
 The first time a line runs, Classic BASIC turns it into Python and keeps
 the result until the line changes, so a program runs faster from its
 first run on, and a loop much faster. Nothing else changes: the same
 output, errors, `CONT`, ESC and variables shared with Python.
 
-- **What is written as Python:** expressions, assignments, `IF`, `GOTO`,
-  `GOSUB`, `RETURN`, `FOR`, `NEXT`, `END` and `STOP`. A loop inside one
-  line, and a `GOTO` back to its own line, go round without leaving it.
-  Every other statement (`PRINT`, `INPUT`, arrays, functions, `DEF FN`,
-  graphics, sound...) runs as before from the compiled line; step 8d2
-  writes more of them as Python.
-- **Variables:** BASIC keeps the values it reads while no Python runs, and
-  writes every assignment to Python's namespace at once, as before. It
-  reads Python's values again at each line typed and after a `SYS` that
-  calls Python.
+- **What is written as Python:** expressions, assignments, array
+  elements, the built-in functions (all but `FRE`, `POS`, `PEEK`, `PIN`,
+  `POINT` and `USR`), `IF`, `GOTO`, `GOSUB`, `RETURN`, `ON GOTO`,
+  `ON GOSUB`, `FOR`, `NEXT`, `WHILE`, `WEND`, `PRINT`, `END` and `STOP`. A
+  loop inside one line (`FOR`, `WHILE`, or a `GOTO` back to its own line)
+  goes round without leaving it. Every other statement (`INPUT`, `READ`,
+  `DEF FN` and its `FN` calls, graphics, sound...) runs as before from the
+  compiled line.
+- **Variables:** BASIC keeps the values (and arrays) it reads while no
+  Python runs, and writes every assignment to Python's namespace at once,
+  as before. It reads Python's values again at each line typed and after a
+  `SYS` that calls Python.
 - **Switching it off:** `config.compile_basic = False` (from BASIC,
   `%config.compile_basic = False`) runs lines as before, to compare.
 
 How much faster depends on the program: on the host, a `FOR` loop in one
-line runs in under half the time, a `GOTO` loop in a quarter, and a loop
-over several lines in two thirds.
+line runs in under half the time, a `GOTO` loop in a quarter, a `WHILE`
+loop in a third, a loop over an array in a half, and a loop over several
+lines in two thirds. String functions gain least: their time goes in
+making the strings.
+
+**A difference from before:** `EXP` of a number too big is `?OVERFLOW
+ERROR` (it stopped KoraCLI's BASIC with a Python error).
 
 ### Classic BASIC
 
