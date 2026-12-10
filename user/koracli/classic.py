@@ -1004,7 +1004,7 @@ class Compiler:
     def s_WHILE(self, out, kinds, in_then):
         cond = self.num()
         rt = self.rt
-        out.append(lambda: rt.do_while(cond))
+        out.append(lambda: rt.do_while(cond()))
 
     def s_WEND(self, out, kinds, in_then):
         rt = self.rt
@@ -1533,6 +1533,27 @@ class Code:
         self.box = box
 
 
+# The built-in functions written as Python (their arguments in place of
+# %s); the others (FRE, POS, PEEK, PIN, POINT, USR) are closures.
+PY_FUNCTIONS = {
+    "ABS": "abs(%s)", "ATN": "ATN(%s)", "COS": "COS(%s)", "EXP": "EXP(%s)",
+    "INT": "float(FLOOR(%s))", "LOG": "LOG(%s)", "SGN": "SGN(%s)", "SIN": "SIN(%s)",
+    "SQR": "SQR(%s)", "TAN": "TAN(%s)", "RND": "rt.rnd(%s)", "ASC": "ASC(%s)",
+    "LEN": "float(len(%s))", "VAL": "VAL(%s)", "CHR$": "CHR(%s)", "STR$": "STR(%s)",
+    "HEX$": "HEX(%s)", "SPACE$": "SPACE(%s)", "LEFT$": "LEFT(%s)", "RIGHT$": "RIGHT(%s)",
+    "MID$": "MID(%s)", "INSTR": "INSTR(%s)", "STRING$": "STRING(%s)",
+}
+def _py_globals():
+    """The names a line's Python calls (the helpers are further down)."""
+    return {
+        "ATN": math.atan, "COS": math.cos, "EXP": _exp, "FLOOR": math.floor, "LOG": _log,
+        "SGN": _sgn, "SIN": math.sin, "SQR": _sqr, "TAN": math.tan, "ASC": _asc, "VAL": val,
+        "CHR": _chr, "STR": num_str, "HEX": _hex_str, "SPACE": _space, "LEFT": _left,
+        "RIGHT": _right, "MID": _mid, "INSTR": _instr, "STRING": _string, "G1": _get1,
+        "GN": _get, "S1": _set1, "SN": _set, "NUM": _num_item, "ZONE": _zone, "TAB": _tab,
+    }
+
+
 class Translator(Compiler):
     """One line's tokens into statements, as Compiler's but each either
     Python source (a Code) or, where that is not written yet, Compiler's
@@ -1717,15 +1738,75 @@ class Translator(Compiler):
         if kind != "W":
             raise BasicError(SYNTAX)
         up = value.upper()
+        if up in PY_FUNCTIONS and self.is_op("("):
+            return self.x_function(up)
         if up.startswith("FN") or up == "INKEY$" or up in ("TI", "TI$") or \
                 (up in FUNCTIONS and self.is_op("(")):
             return self.closure(start)
         if up in KEYWORDS:
             raise BasicError(SYNTAX)
-        if self.is_op("("):
-            return self.closure(start)  # an array's element
         kind = "s" if up.endswith("$") else "n"
+        if self.is_op("("):
+            arr, suffix = self.array(up, value)
+            xs = self.x_indices()
+            if len(xs) == 1:
+                return "G1(%s, %s, %r)" % (arr, xs[0], suffix), kind
+            return "GN(%s, (%s,), %r)" % (arr, ", ".join(xs), suffix), kind
         return self.read(up, value[:len(_base(up))]), kind
+
+    def x_function(self, name):
+        """A built-in function as Python, its arguments checked as
+        Compiler.function checks them."""
+        kinds, needed, result = FUNCTIONS[name]
+        self.expect_op("(")
+        a = [self.x_expr()]
+        while self.is_op(","):
+            self.pos += 1
+            a.append(self.x_expr())
+        self.expect_op(")")
+        if name == "INSTR" and len(a) == 2:
+            a = [("1.0", "n")] + a  # INSTR(s, t) starts at 1
+        if not needed <= len(a) <= len(kinds):
+            raise BasicError(SYNTAX)
+        for (_, k), want in zip(a, kinds):
+            if want != "*" and k != want:
+                raise BasicError(TYPE)
+        return PY_FUNCTIONS[name] % ", ".join(s for s, _ in a), result
+
+    def array(self, key, spelling):
+        """Array `key`'s list as Python (kept in `fast`), and its suffix."""
+        base = _base(key)
+        ck = "(" + key
+        n = 1 + self.count_indices()
+        return ("(C[%r] if %r in C else AR(%r, %r, %r, %d))"
+                % (ck, ck, key, base, spelling[:len(base)], n)), key[len(base):]
+
+    def count_indices(self):
+        """How many commas the parentheses at the place hold, at their own
+        depth (the array's dimensions, for one it has to make)."""
+        depth = 0
+        n = 0
+        for t in self.toks[self.pos:]:
+            if t[0] != "O":
+                continue
+            if t[1] == "(":
+                depth += 1
+            elif t[1] == ")":
+                depth -= 1
+                if depth == 0:
+                    return n
+            elif t[1] == "," and depth == 1:
+                n += 1
+        return n
+
+    def x_indices(self):
+        self.expect_op("(")
+        xs = [self.x_num()]
+        while self.is_op(","):
+            self.pos += 1
+            xs.append(self.x_num())
+        self.expect_op(")")
+        return xs
 
     def read(self, key, spelling):
         return "(C[%r] if %r in C else R(%r, %r))" % (key, key, key, spelling)
@@ -1765,7 +1846,7 @@ class Translator(Compiler):
         start = self.pos
         name = self.scalar_name()
         if name is None:
-            return Compiler.assignment(self)  # TI$, an array's element, a mistake
+            return self.element_assignment()
         key, spelling = name
         self.expect_op("=")
         s, k = self.x_expr()
@@ -1773,11 +1854,118 @@ class Translator(Compiler):
             raise BasicError(TYPE)
         return Code(self.store(key, spelling, s))
 
+    def element_assignment(self):
+        t = self.peek()
+        key = t[1].upper() if t is not None and t[0] == "W" else ""
+        if key == "" or key in KEYWORDS or key.startswith("FN") or \
+                not (self.pos + 1 < len(self.toks) and self.toks[self.pos + 1][1] == "("):
+            return Compiler.assignment(self)  # TI$, or a mistake, as it words it
+        self.pos += 1
+        arr, suffix = self.array(key, t[1])
+        xs = self.x_indices()
+        self.expect_op("=")
+        s, k = self.x_expr()
+        if k != ("s" if key.endswith("$") else "n"):
+            raise BasicError(TYPE)
+        conv = "None" if suffix == "$" else "I" if suffix == "%" else "FIN"
+        # The value first, then the element, as the closure takes them.
+        if len(xs) == 1:
+            return Code(["v = %s" % s, "S1(%s, %s, v, %s)" % (arr, xs[0], conv)])
+        return Code(["v = %s" % s, "SN(%s, (%s,), v, %s)" % (arr, ", ".join(xs), conv)])
+
     def s_REM(self, out, kinds, in_then):
         if self.peek() is not None and self.peek()[0] == "R":
             self.pos += 1
         self.pos = len(self.toks)
         out.append(Code([]))
+
+    def s_PRINT(self, out, kinds, in_then):
+        items = []  # Python for each piece of text
+        newline = True
+        columns = False  # a `,` or TAB: the column reached is needed
+        while not self.at_end(in_then):
+            if self.is_op(";"):
+                self.pos += 1
+                newline = False
+                continue
+            if self.is_op(","):
+                self.pos += 1
+                items.append("ZONE(O, w)")
+                columns = True
+                newline = False
+                continue
+            t = self.peek()
+            if t[0] == "W" and t[1].upper() in ("TAB", "SPC") and \
+                    self.pos + 1 < len(self.toks) and self.toks[self.pos + 1][1] == "(":
+                self.pos += 2
+                x = self.x_num()
+                self.expect_op(")")
+                if t[1].upper() == "TAB":
+                    items.append("TAB(O, w, %s)" % x)
+                    columns = True
+                else:
+                    items.append("SPACE(%s)" % x)
+                newline = False
+                continue
+            s, k = self.x_expr()
+            items.append("NUM(%s)" % s if k == "n" else s)
+            newline = True
+        end = ' + "\\n"' if newline else ""
+        if not items:
+            out.append(Code(['rt.out.write("\\n")'] if newline else []))
+        elif len(items) == 1 and not columns:
+            out.append(Code(["rt.out.write(%s%s)" % (items[0], end)]))
+        else:
+            # The pieces, written together; what came before an error is
+            # written before it, as a C64 shows it.
+            lines = ["O = rt.out", "w = []", "try:"]
+            lines += ["    w.append(%s)" % i for i in items]
+            lines += ["except BaseException:", '    O.write("".join(w))', "    raise"]
+            if newline:
+                lines.append('w.append("\\n")')
+            lines.append('O.write("".join(w))')
+            out.append(Code(lines))
+
+    def s_WHILE(self, out, kinds, in_then):
+        j = len(out)
+        v = self.x_num()
+        # A WHILE whose WEND is known goes on here; the first time, or at
+        # the end, the runtime finds the WEND.
+        out.append(Code(["v = %s" % v,
+                         "if v != 0 and (rt.li, %d) in rt.wends:" % j,
+                         "    S.append(('W', rt.li, %d))" % j,
+                         "elif rt.do_while(v):",
+                         "    return True"]))
+
+    def s_WEND(self, out, kinds, in_then):
+        out.append(Code(["f = S[-1] if S else None",
+                         "if f is not None and f[0] == 'W':",
+                         "    S.pop()",
+                         "    if f[1] == rt.li:",
+                         "        si = f[2]",
+                         "        continue",
+                         "    rt.li = f[1]",
+                         "    rt.si = f[2]",
+                         "    return True",
+                         "return rt.do_wend()"]))
+
+    def s_ON(self, out, kinds, in_then):
+        sel = self.x_num()
+        how = self.take_kw(("GOTO", "GOSUB"))
+        if how is None:
+            raise BasicError(SYNTAX)
+        targets = [self.line_number()]
+        while self.is_op(","):
+            self.pos += 1
+            targets.append(self.line_number())
+        lines = ["n = I(%s)" % sel,
+                 "if n < 0:",
+                 "    raise BE(%r)" % QUANTITY,
+                 "if 0 < n <= %d:" % len(targets)]
+        if how == "GOSUB":
+            lines.append("    rt.push_gosub()")
+        lines.append("    return rt.goto(%s[n - 1])" % self.const(targets))
+        out.append(Code(lines))
 
     def s_DATA(self, out, kinds, in_then):
         if self.peek() is not None and self.peek()[0] == "R":
@@ -1942,7 +2130,9 @@ class Translator(Compiler):
         g = {"rt": rt, "C": rt.fast, "VA": rt.vars, "N": rt.names, "NS": rt.ns,
              "E": rt.exports, "K": self.consts, "R": rt.read, "NF": rt.name_for, "I": to_int,
              "FIN": _fin, "PW": _power, "RD": _round, "FMOD": math.fmod, "S": rt.stack,
-             "MX": 1.7976931348623157e308}
+             "MX": 1.7976931348623157e308, "BE": BasicError}
+        g.update(_py_globals())
+        g["AR"] = rt.array_fast
         exec("\n".join(src) + "\n", g)
         return g["L"]
 
@@ -2018,35 +2208,80 @@ def _compare(op, a, b):
     return lambda: -1.0 if a() >= b() else 0.0
 
 
-def _element(rt, key, base, spelling, suffix, idx, conv):
-    last = idx[-1]
-    outer = idx[:-1]
-
-    def where():
-        """The list holding the element, and its index there."""
-        lst = rt.array(key, base, spelling, len(idx))
-        for f in outer:
-            i = _index(f())
-            if i >= len(lst) or type(lst[i]) is not list:
-                raise BasicError("BAD SUBSCRIPT")
-            lst = lst[i]
-        i = _index(last())
-        if i >= len(lst):
+def _slot(a, xs):
+    """The list holding array `a`'s element at index values `xs`, and its
+    index there."""
+    n = len(xs) - 1
+    for j in range(n):
+        i = _index(xs[j])
+        if i >= len(a) or type(a[i]) is not list:
             raise BasicError("BAD SUBSCRIPT")
-        return lst, i
+        a = a[i]
+    i = _index(xs[n])
+    if i >= len(a):
+        raise BasicError("BAD SUBSCRIPT")
+    return a, i
+
+
+def _get1(a, x, suffix):
+    """Element `x` of one-dimensional array `a` (a list), as a variable
+    with `suffix` holds it."""
+    i = int(x)
+    if i < 0:
+        raise BasicError(QUANTITY)
+    if i >= len(a):
+        raise BasicError("BAD SUBSCRIPT")
+    v = a[i]
+    if type(v) is float and suffix == "":
+        return v
+    if type(v) is list:
+        raise BasicError("BAD SUBSCRIPT")  # fewer indices than dimensions
+    return _from_python(suffix, v)
+
+
+def _get(a, xs, suffix):
+    a, i = _slot(a, xs)
+    v = a[i]
+    if type(v) is float and suffix == "":
+        return v
+    if type(v) is list:
+        raise BasicError("BAD SUBSCRIPT")
+    return _from_python(suffix, v)
+
+
+def _set1(a, x, v, conv):
+    i = int(x)
+    if i < 0:
+        raise BasicError(QUANTITY)
+    if i >= len(a):
+        raise BasicError("BAD SUBSCRIPT")
+    a[i] = v if conv is None else conv(v)
+
+
+def _set(a, xs, v, conv):
+    a, i = _slot(a, xs)
+    a[i] = v if conv is None else conv(v)
+
+
+def _element(rt, key, base, spelling, suffix, idx, conv):
+    n = len(idx)
+    if n == 1:
+        f = idx[0]
+
+        def get():
+            return _get1(rt.array(key, base, spelling, 1), f(), suffix)
+
+        def set_(v):
+            _set1(rt.array(key, base, spelling, 1), f(), v, conv)
+        return get, set_
 
     def get():
-        lst, i = where()
-        v = lst[i]
-        if type(v) is float and suffix == "":
-            return v
-        if type(v) is list:
-            raise BasicError("BAD SUBSCRIPT")  # fewer indices than dimensions
-        return _from_python(suffix, v)
+        a = rt.array(key, base, spelling, n)
+        return _get(a, [g() for g in idx], suffix)
 
     def set_(v):
-        lst, i = where()
-        lst[i] = v if conv is None else conv(v)
+        a = rt.array(key, base, spelling, n)
+        _set(a, [g() for g in idx], v, conv)
     return get, set_
 
 
@@ -2089,6 +2324,88 @@ def _byte(v):
     return int(v)
 
 
+# The built-in functions on values: what a closure calls with its
+# arguments' values, and what a line compiled to Python calls (or writes
+# out, `PY_FUNCTIONS`), so both work alike.
+
+def _exp(x):
+    try:
+        return finite(math.exp(x))
+    except (ValueError, OverflowError):  # MicroPython's for a result too big
+        raise BasicError("OVERFLOW")
+
+
+def _log(x):
+    if x <= 0:
+        raise BasicError(QUANTITY)
+    return math.log(x)
+
+
+def _sgn(x):
+    return 1.0 if x > 0 else -1.0 if x < 0 else 0.0
+
+
+def _sqr(x):
+    if x < 0:
+        raise BasicError(QUANTITY)
+    return math.sqrt(x)
+
+
+def _asc(s):
+    if s == "":
+        raise BasicError(QUANTITY)
+    return float(ord(s[0]))
+
+
+def _chr(v):
+    n = to_int(v)
+    if n < 0 or n > 0x10FFFF:
+        raise BasicError(QUANTITY)
+    return chr(n)
+
+
+def _hex_str(v):
+    return "%X" % (to_int(v) & 0xFFFFFFFF)
+
+
+def _space(v):
+    return " " * _count(v)
+
+
+def _left(s, v):
+    return s[:_count(v)]
+
+
+def _right(s, v):
+    n = _count(v)
+    return s[len(s) - n:] if n < len(s) else s
+
+
+def _mid(s, v, w=None):
+    start = to_int(v)
+    if start < 1:
+        raise BasicError(QUANTITY)
+    if w is None:
+        return s[start - 1:]
+    return s[start - 1:start - 1 + _count(w)]
+
+
+def _instr(v, s, t):
+    start = to_int(v)
+    if start < 1:
+        raise BasicError(QUANTITY)
+    return float(s.find(t, start - 1) + 1)
+
+
+def _string(v, c):
+    n = _count(v)
+    if type(c) is not str:
+        c = chr(to_int(c))
+    elif c == "":
+        raise BasicError(QUANTITY)
+    return c[0] * n
+
+
 def _builtin(name, fs, a, rt):
     f = fs[0]
     if name == "ABS":
@@ -2098,30 +2415,17 @@ def _builtin(name, fs, a, rt):
     if name == "COS":
         return lambda: math.cos(f())
     if name == "EXP":
-        return lambda: finite(math.exp(f()))
+        return lambda: _exp(f())
     if name == "INT":
         return lambda: float(math.floor(f()))
     if name == "LOG":
-        def log():
-            x = f()
-            if x <= 0:
-                raise BasicError(QUANTITY)
-            return math.log(x)
-        return log
+        return lambda: _log(f())
     if name == "SGN":
-        def sgn():
-            x = f()
-            return 1.0 if x > 0 else -1.0 if x < 0 else 0.0
-        return sgn
+        return lambda: _sgn(f())
     if name == "SIN":
         return lambda: math.sin(f())
     if name == "SQR":
-        def sqr():
-            x = f()
-            if x < 0:
-                raise BasicError(QUANTITY)
-            return math.sqrt(x)
-        return sqr
+        return lambda: _sqr(f())
     if name == "TAN":
         return lambda: math.tan(f())
     if name == "RND":
@@ -2131,62 +2435,34 @@ def _builtin(name, fs, a, rt):
     if name == "POS":
         return lambda: float(rt.out.col)
     if name == "ASC":
-        def asc():
-            s = f()
-            if s == "":
-                raise BasicError(QUANTITY)
-            return float(ord(s[0]))
-        return asc
+        return lambda: _asc(f())
     if name == "LEN":
         return lambda: float(len(f()))
     if name == "VAL":
         return lambda: val(f())
     if name == "CHR$":
-        def chr_():
-            n = to_int(f())
-            if n < 0 or n > 0x10FFFF:
-                raise BasicError(QUANTITY)
-            return chr(n)
-        return chr_
+        return lambda: _chr(f())
     if name == "STR$":
         return lambda: num_str(f())
     if name == "HEX$":
-        return lambda: "%X" % (to_int(f()) & 0xFFFFFFFF)
+        return lambda: _hex_str(f())
     if name == "SPACE$":
-        return lambda: " " * _count(f())
+        return lambda: _space(f())
     if name == "LEFT$":
         g = fs[1]
-        return lambda: f()[:_count(g())]
+        return lambda: _left(f(), g())
     if name == "RIGHT$":
         g = fs[1]
-
-        def right():
-            s = f()
-            n = _count(g())
-            return s[len(s) - n:] if n < len(s) else s
-        return right
+        return lambda: _right(f(), g())
     if name == "MID$":
         g = fs[1]
-        h = fs[2] if len(fs) > 2 else None
-
-        def mid():
-            s = f()
-            start = to_int(g())
-            if start < 1:
-                raise BasicError(QUANTITY)
-            if h is None:
-                return s[start - 1:]
-            return s[start - 1:start - 1 + _count(h())]
-        return mid
+        if len(fs) > 2:
+            h = fs[2]
+            return lambda: _mid(f(), g(), h())
+        return lambda: _mid(f(), g())
     if name == "INSTR":
         s, t = fs[1], fs[2]
-
-        def instr():
-            start = to_int(f())
-            if start < 1:
-                raise BasicError(QUANTITY)
-            return float(s().find(t(), start - 1) + 1)
-        return instr
+        return lambda: _instr(f(), s(), t())
     if name == "PEEK":
         return lambda: float(rt.machine("peek", to_address(f())))
     if name == "PIN":
@@ -2200,17 +2476,8 @@ def _builtin(name, fs, a, rt):
         rest = fs[1:]
         return lambda: float(rt.machine("call", to_address(f()), *[to_word(g()) for g in rest]))
     if name == "STRING$":
-        g, kind = a[1]
-
-        def string_():
-            n = _count(f())
-            c = g()
-            if kind == "n":
-                c = chr(to_int(c))
-            elif c == "":
-                raise BasicError(QUANTITY)
-            return c[0] * n
-        return string_
+        g = fs[1]
+        return lambda: _string(f(), g())
     raise BasicError(SYNTAX)
 
 
@@ -2219,6 +2486,29 @@ def _count(v):
     if n < 0:
         raise BasicError(QUANTITY)
     return n
+
+
+def _num_item(x):
+    """A number as PRINT shows it, with its space after."""
+    return num_str(finite(x)) + " "
+
+
+def _column(out, w):
+    """The column PRINT has reached with `w`, the text not written yet."""
+    s = "".join(w)
+    nl = s.rfind("\n")
+    return (len(s) - nl - 1 if nl >= 0 else out.col + len(s)) % out.width
+
+
+def _zone(out, w):
+    """PRINT's `,`: spaces to the next zone of 10 columns."""
+    return " " * (10 - _column(out, w) % 10)
+
+
+def _tab(out, w, x):
+    n = _count(x) % out.width
+    col = _column(out, w)
+    return " " * (n - col) if n > col else ""
 
 
 def _print(rt, parts, newline):

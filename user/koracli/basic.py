@@ -667,14 +667,16 @@ class Runtime:
                 return True
         raise BasicError("RETURN WITHOUT GOSUB")
 
-    def do_while(self, cond):
+    def do_while(self, v):
+        """WHILE, its condition's value `v` worked out (first, so a
+        mistake in it comes before a missing WEND)."""
         place = (self.li, self.si)
         after = self.wends.get(place) if self.li >= 0 else None
         if after is None:
             after = self._find_wend()
             if self.li >= 0:
                 self.wends[place] = after
-        if cond() != 0:
+        if v != 0:
             self.stack.append(("W", self.li, self.si))
             return None
         self.li, self.si = after
@@ -849,11 +851,19 @@ class Runtime:
             a = self.undimmed(key, spelling, n)
         return a
 
+    def array_fast(self, key, base, spelling, n):
+        """array(), kept in `fast` under "(" and the key until Python may
+        have run (lines compiled to Python read arrays this way)."""
+        a = self.array(key, base, spelling, n)
+        self.fast["(" + key] = a
+        return a
+
     def dim(self, key, dims, spelling=None):
         if key in self.arrays:
             raise BasicError("REDIM'D ARRAY")
         a = nested(dims, default(key))
         self.arrays[key] = a
+        self.fast.pop("(" + key, None)  # Python's list, read before: not this one
         base = base_name(key)
         py = self.names.get(base)
         if py is None:

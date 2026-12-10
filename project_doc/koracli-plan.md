@@ -1009,7 +1009,7 @@ shown once).
   F1 paging and closing, Esc). Tested by `user/tests/console_test.c`,
   `stdio_handles_test.c`, `tests/micropython/koracli_panel.py` and the
   smoke step `koracli help`.
-- [ ] **8d. Classic BASIC transpiled.** A program compiled to Python the
+- [x] **8d. Classic BASIC transpiled.** A program compiled to Python the
   first time it runs, cached until it changes (spec §6.1). Split in two:
   - [x] **8d1. The frame.** Each line one Python function, compiled with
     `exec` when it first runs and kept with the line, entered at any
@@ -1023,8 +1023,15 @@ shown once).
     `tests/micropython/koracli_compile.py` (every program both ways), every
     Classic BASIC test (now on compiled lines) and the smoke step `koracli
     basic compiled`.
-  - [ ] **8d2. The rest that matters for speed.** Arrays, built-in
-    functions, `PRINT`, `WHILE`/`WEND`, `ON GOTO`/`GOSUB` as Python.
+  - [x] **8d2. The rest that matters for speed.** Arrays, built-in
+    functions, `PRINT`, `WHILE`/`WEND`, `ON GOTO`/`GOSUB` as Python: the
+    built-ins and array elements as functions on values that the closures
+    call too (`_left`, `_get1` and the rest), so both work alike; arrays
+    read through `Runtime.fast` (`array_fast`, dropped by `DIM`); a
+    `WHILE` loop in one line kept inside it; `PRINT` as one write.
+    `do_while` takes the condition's value. `EXP` too big is OVERFLOW (it
+    was a Python error). Tested by `koracli_compile.py` and the smoke step
+    `koracli basic compiled` (now with an array and `WHILE`).
 - [ ] **8e. BBC BASIC transpiled.** The same for the second dialect.
 
 ## Working rules
