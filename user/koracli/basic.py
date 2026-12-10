@@ -302,6 +302,159 @@ def read_program(text, dialect, normalize=None):
     return program.lines
 
 
+# --- Lines compiled to Python (steps 8d and 8e) ---------------------------------------
+#
+# A line can also become one Python function, compiled from source the first
+# time it runs and kept with the line, as its closures are (spec §6.1). A
+# dialect's Translator (a subclass of its closure Compiler and of
+# LineTranslator) writes what it can as Python, and any other statement
+# calls its closure from the function. The function is entered at any
+# statement, as the closures are, so FOR, GOSUB, CONT and the rest come back
+# to the middle of a line:
+#
+#     def L(si, ...):
+#         while True:
+#             if si <= 0:
+#                 rt.si = 0
+#                 ...the statement...
+#             if si <= 1:
+#                 ...
+#             return None
+#
+# A statement that moves the program sets the place and returns True, but a
+# jump back into the same line (NEXT, GOTO, a loop's end) sets `si` and goes
+# round the loop instead; IF and ELSE skip forward by setting `si`. NEXT is
+# written out for the loop on top of the stack, and leaves the rest to the
+# runtime. Variables are read from the runtime's `fast` (R, the runtime's
+# read, fills it) and written to BASIC's variables, `fast` and the Python
+# namespace at once, as a closure writes them. config.compile_basic = False
+# compiles to closures only.
+
+SKIP = "%SKIP%"
+MAXF = 1.7976931348623157e308
+
+
+def fin(v):
+    return finite(float(v))
+
+
+class Code:
+    """A statement as Python: its lines, indented from 0, and `box`, the
+    statement SKIP in them stands for (-1, the line's end)."""
+
+    def __init__(self, lines, box=None):
+        self.lines = lines
+        self.box = box
+
+
+class LineTranslator:
+    """What a dialect's Translator shares: constants, closures called from
+    the Python, variables read and written, jumps, NEXT, and the line as a
+    function. The dialect gives `py_globals()`, the names its Python calls."""
+
+    def init_lines(self):
+        self.consts = []
+        self.last_for = None  # the variable of the line's last FOR
+
+    def const(self, v):
+        self.consts.append(v)
+        return "K[%d]" % (len(self.consts) - 1)
+
+    def read(self, key, spelling):
+        return "(C[%r] if %r in C else R(%r, %r))" % (key, key, key, spelling)
+
+    def store(self, key, spelling, first):
+        """Python's lines writing variable `key`, as a scalar's closure
+        writes it, `first` the line setting v to the converted value."""
+        base = base_name(key)
+        return [first, "VA[%r] = v" % key, "C[%r] = v" % key, "p = N.get(%r)" % base,
+                "if p is None:", "    p = NF(%r, %r)" % (base, spelling), "NS[p] = v",
+                "E[p] = v"]
+
+    def jump(self, n):
+        """Python's lines for a jump to line `n`."""
+        if n == self.rt.compiling:
+            return ["si = 0", "continue"]  # this line: round the loop
+        return ["return rt.goto(%d)" % n]
+
+    def next_lines(self, names):
+        """NEXT [names]: the loop on top of the stack written out; anything
+        else (an outer loop's NEXT, a mistake) is the runtime's."""
+        if len(names) > 1:  # NEXT I, J: each in turn, by the runtime
+            lines = []
+            for k in names:
+                lines += ["if rt.do_next(%r):" % k, "    return True"]
+            return lines
+        key = names[0] if names else self.last_for
+        # A NEXT alone, after a FOR on its line, is most likely that loop's:
+        # written out for it, and for anything else the runtime's.
+        named = names[0] if names else None
+        lines = ["f = S[-1] if S else None"]
+        if key is None:
+            lines += ["if f is not None and f[0] == 'F':",
+                      "    k = f[1]",
+                      "    v = C[k] if k in C else rt.scalar_get(k)"]
+        else:
+            lines += ["if f is not None and f[0] == 'F' and f[1] == %r:" % key,
+                      "    k = %r" % key,
+                      "    v = " + self.read(key, key[:len(base_name(key))])]
+        lines += ["    v = v + f[3]",
+                  "    if not (-MX <= v <= MX):",
+                  "        v = FIN(v)  # infinite, or not a number: the error"]
+        if key is None:
+            # (endswith: k[-1] would make a string each time round)
+            lines += ["    if k.endswith('%') and (type(v) is not int or "
+                      "not -2147483648 <= v <= 2147483647):", "        v = I(v)",
+                      "    b = k[:-1] if k.endswith('%') else k"]
+        else:
+            if key.endswith("%"):  # an integer already, unless the step was not
+                lines += ["    if type(v) is not int or not -2147483648 <= v <= 2147483647:",
+                          "        v = I(v)"]
+            lines.append("    b = %r" % base_name(key))
+        lines += ["    VA[k] = v", "    C[k] = v", "    p = N.get(b)", "    if p is None:",
+                  "        p = NF(b, b)", "    NS[p] = v", "    E[p] = v",
+                  "    if (v <= f[2]) if f[3] >= 0 else (v >= f[2]):",
+                  "        if f[4] == rt.li:",
+                  "            si = f[5]",
+                  "            continue",
+                  "        rt.li = f[4]",
+                  "        rt.si = f[5]",
+                  "        return True",
+                  "    S.pop()",
+                  "elif rt.do_next(%r):" % named,
+                  "    return True"]
+        return lines
+
+    def as_function(self, out):
+        """The function running statements `out` (Codes and closures), from
+        the one it is called with."""
+        # The names read most are the function's own (defaults); the rest
+        # are its globals.
+        src = ["def L(si, rt=rt, C=C, VA=VA, N=N, NS=NS, E=E, S=S):",
+               "    while True:"]
+        for j, e in enumerate(out):
+            if isinstance(e, Code):
+                if not e.lines:
+                    continue
+                body = e.lines
+                if e.box is not None:
+                    target = str(e.box[0] if e.box[0] >= 0 else 1 << 30)
+                    body = [line.replace(SKIP, target) for line in body]
+            else:
+                body = ["if %s():" % self.const(e), "    return True"]
+            src.append("        if si <= %d:" % j)
+            src.append("            rt.si = %d" % j)
+            src += ["            " + line for line in body]
+        src.append("        return None")
+        rt = self.rt
+        g = {"rt": rt, "C": rt.fast, "VA": rt.vars, "N": rt.names, "NS": rt.ns,
+             "E": rt.exports, "K": self.consts, "R": rt.read, "NF": rt.name_for, "I": to_int,
+             "FIN": fin, "S": rt.stack, "MX": MAXF, "BE": BasicError, "type": type}
+        g.update(self.py_globals())
+        exec("\n".join(src) + "\n", g)
+        return g["L"]
+
+
 # --- The runtime ----------------------------------------------------------------------
 
 def help_word(toks):

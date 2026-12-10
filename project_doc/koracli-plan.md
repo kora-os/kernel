@@ -1032,7 +1032,25 @@ shown once).
     `do_while` takes the condition's value. `EXP` too big is OVERFLOW (it
     was a Python error). Tested by `koracli_compile.py` and the smoke step
     `koracli basic compiled` (now with an array and `WHILE`).
-- [ ] **8e. BBC BASIC transpiled.** The same for the second dialect.
+- [ ] **8e. BBC BASIC transpiled.** The same for the second dialect. Split
+  in two, as 8d:
+  - [x] **8e1. The frame and the core.** What both dialects' Translators
+    share moved to `basic.py` (`LineTranslator`, `Code`: the line as a
+    function, variables read and written, jumps, NEXT; a NEXT alone after
+    its line's FOR written out for that loop); `bbc.py`'s `Translator`
+    writes expressions with their kinds known closer than the closures'
+    (integers wrapping in 32 bits, reals kept finite, inline with `:=`;
+    value helpers where unknown), `=`, `+=`, `-=`, IF on one line,
+    GOTO, GOSUB, RETURN, FOR, NEXT, REPEAT, UNTIL, END and STOP;
+    procedure bodies run line functions (`body_steps`); `fast` dropped
+    for a LOCAL's variable when its call ends, and after a Python FN or
+    PROC and a star command. `do_until` takes the condition's value.
+    Tested by `tests/micropython/koracli_compile_bbc.py` (every program
+    both ways), every BBC BASIC test (now on compiled lines) and the
+    smoke step `koracli basic compiled`.
+  - [ ] **8e2. The rest.** Arrays, the built-in functions, PRINT,
+    WHILE/ENDWHILE, CASE, IF over several lines, ON, PROC and FN calls
+    and LOCAL as Python.
 
 ## Working rules
 
