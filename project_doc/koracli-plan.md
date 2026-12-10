@@ -1032,7 +1032,7 @@ shown once).
     `do_while` takes the condition's value. `EXP` too big is OVERFLOW (it
     was a Python error). Tested by `koracli_compile.py` and the smoke step
     `koracli basic compiled` (now with an array and `WHILE`).
-- [ ] **8e. BBC BASIC transpiled.** The same for the second dialect. Split
+- [x] **8e. BBC BASIC transpiled.** The same for the second dialect. Split
   in two, as 8d:
   - [x] **8e1. The frame and the core.** What both dialects' Translators
     share moved to `basic.py` (`LineTranslator`, `Code`: the line as a
@@ -1048,9 +1048,19 @@ shown once).
     Tested by `tests/micropython/koracli_compile_bbc.py` (every program
     both ways), every BBC BASIC test (now on compiled lines) and the
     smoke step `koracli basic compiled`.
-  - [ ] **8e2. The rest.** Arrays, the built-in functions, PRINT,
-    WHILE/ENDWHILE, CASE, IF over several lines, ON, PROC and FN calls
-    and LOCAL as Python.
+  - [x] **8e2. The rest.** Arrays' elements (read and written, `+=` and
+    `-=` too), the built-in functions, PRINT, WHILE/ENDWHILE, CASE, IF
+    over several lines with its ELSE, ON GOTO and ON GOSUB, PROC and FN
+    calls and LOCAL as Python. The closures and the Python share the
+    helpers that work out values (the built-ins as functions of values,
+    `_get1`/`_set1` for elements, `_Printer` for PRINT), and `call` takes
+    its arguments' values; `basic.LineTranslator` gained WHILE and WEND
+    (Classic BASIC's now too) and a line's globals made once. Tested by
+    `koracli_compile_bbc.py`'s new programs (each both ways), every BBC
+    BASIC test and the smoke step `koracli basic compiled` (now with a
+    WHILE over an array).
+
+Phase 8 is done.
 
 ## Working rules
 

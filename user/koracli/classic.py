@@ -1890,26 +1890,10 @@ class Translator(Compiler, basic.LineTranslator):
 
     def s_WHILE(self, out, kinds, in_then):
         j = len(out)
-        v = self.x_num()
-        # A WHILE whose WEND is known goes on here; the first time, or at
-        # the end, the runtime finds the WEND.
-        out.append(Code(["v = %s" % v,
-                         "if v != 0 and (rt.li, %d) in rt.wends:" % j,
-                         "    S.append(('W', rt.li, %d))" % j,
-                         "elif rt.do_while(v):",
-                         "    return True"]))
+        out.append(Code(self.while_lines(j, self.x_num())))
 
     def s_WEND(self, out, kinds, in_then):
-        out.append(Code(["f = S[-1] if S else None",
-                         "if f is not None and f[0] == 'W':",
-                         "    S.pop()",
-                         "    if f[1] == rt.li:",
-                         "        si = f[2]",
-                         "        continue",
-                         "    rt.li = f[1]",
-                         "    rt.si = f[2]",
-                         "    return True",
-                         "return rt.do_wend()"]))
+        out.append(Code(self.wend_lines()))
 
     def s_ON(self, out, kinds, in_then):
         sel = self.x_num()
