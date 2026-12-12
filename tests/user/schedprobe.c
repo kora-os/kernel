@@ -12,7 +12,7 @@
 //                          same stretch, after the commands that started them
 //                          were typed and shown (the shell and its console
 //                          run on cores of their own, a spinner's too).
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 static unsigned long parse_ms(const char *s) {
     unsigned long v = 0;

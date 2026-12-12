@@ -6,7 +6,7 @@
 //   portprobe client   a child that sends to the parent's port "portprobe"
 //   portprobe holder   a child that takes a message and ends without replying
 //   portprobe waiter   a child that waits on its port until it is killed
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 enum { OP_DOUBLE = 1, OP_HOLD, OP_DONE };
 

@@ -14,7 +14,7 @@
 //   threadprobe chatter <ms>    print a numbered line every tick for <ms>, from
 //                               a thread on every core (the serial line must
 //                               keep each one whole)
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 // Each result is one line: stdout writes it whole at the newline, and a
 // message to stderr is one write too, so the lines of tasks printing on other

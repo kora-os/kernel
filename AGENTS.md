@@ -27,6 +27,11 @@ Use this file when you drop into the workspace so you can ramp quickly and keep 
   independent development; raspi3b is `qemu_raspi3b`, raspi4b (QEMU 9.0+, no USB)
   is `qemu_raspi4b`. User programs/FS generation
   live in `cmake/userfs.cmake` and `cmake/userfs`; kernels consume shared userfs.
+  Programs build with the SDK, `cmake/koraos-sdk.cmake` (the libraries as
+  targets `koraos_libc`, `koraos_k`, `koraos_console`, `koraos_screen`,
+  built in `user/sdk`, and `koraos_add_program`); the emulators include it
+  from a kernel checkout (`KORAOS_KERNEL`), and so will userland and KoraCLI
+  once they move to repositories of their own.
 - User programs link the libc (`user/libc`, ISO C headers, entry point,
   malloc, stdio) and libk (`user/libk`, the KoraOS API only: what the libc
   provides is not duplicated there). `tests/run-libc-tests.sh`

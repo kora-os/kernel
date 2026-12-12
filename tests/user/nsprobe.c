@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // EL0 namespace regression fixture, including a child with independent cwd.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 static char initial[128], current[128], expected[128], program[160];
 static struct volume_info volume_buffer;

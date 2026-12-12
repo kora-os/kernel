@@ -3,7 +3,7 @@
 // all 32 vector registers and FPCR, spawns a child that must start from zeroed
 // registers and fills them with its own values, and then checks that its own
 // values survived. Repeated, so ownership changes in both directions.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 // No libc code may run while the registers hold a pattern, or before the
 // child has looked at the ones it started with: the libc is free to use

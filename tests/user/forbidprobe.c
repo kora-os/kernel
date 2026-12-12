@@ -9,7 +9,7 @@
 //                        reporting on raw fd 1 (the serial line), so that
 //                        nobody else's console is drawing meanwhile: a task
 //                        in a syscall waits for the lock it keeps.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 // Longest gap between consecutive clock reads over `ms`: the time slices
 // another task got, if this one was preempted.

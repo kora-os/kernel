@@ -14,7 +14,7 @@
 //                   answered in raw mode as typed input) and reports
 //                   "conprobe: size COLSxROWS" ("conprobe: no size" if the
 //                   answer is not one)
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 static void report(const char *text) {
     write(1, text, strlen(text));

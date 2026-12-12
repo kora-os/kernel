@@ -2,7 +2,7 @@
 // EL0 regression fixture for user memory: page runs from alloc_pages, the libk
 // malloc heap growing far past one pool, a nested ELF child while the heap is
 // live, and deliberate leaks the kernel must reclaim when this task is reaped.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 #define SLOTS 96
 

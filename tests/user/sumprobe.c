@@ -3,7 +3,7 @@
 //   sumprobe <path>...   prints "sumprobe: <path> <size> <fnv1a64 in hex>" per
 //                        file (one write each), exit 1 if any cannot be read
 // The smoke test compares against the host's copy of the same bytes.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 int main(int argc, char **argv) {
     static unsigned char buf[8192];

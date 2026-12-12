@@ -25,7 +25,7 @@
 // "libcprobe: isatty <0|1> <0|1> <0|1>, stdin <first line, or EOF>", on
 // stdout, then runs `echo inherited`, which writes wherever this program's
 // stdout goes: the smoke test runs it with redirections.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 #include <assert.h>
 #include <errno.h>

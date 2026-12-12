@@ -15,7 +15,7 @@
 //   4. the bars taken away and the size back: "keyprobe: done COLSxROWS"
 //
 // A failure prints "keyprobe: FAILED ..." and the program exits with 1.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 static int fail(const char *what) {
     printf("keyprobe: FAILED %s\n", what);

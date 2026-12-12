@@ -5,7 +5,7 @@
 //   sigprobe sender   a child that sends SENT messages to the parent's port
 //                     "sigprobe", each waiting for its reply
 //   sigprobe waiter   a child that sleeps in sig_wait until it is killed
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 #define SENT 50
 #define FIRST_BIT 8  // bits below are kept for the system

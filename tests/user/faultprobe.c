@@ -8,7 +8,7 @@
 //   faultprobe disarmed a child that arms a handler, disarms it, and faults
 //   faultprobe twice    a child whose handler faults in turn
 //   faultprobe thread   a child whose second thread faults while main sleeps
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 #include <setjmp.h>
 

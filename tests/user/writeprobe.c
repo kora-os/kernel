@@ -3,7 +3,7 @@
 // because interactive console input currently accepts ASCII characters only.
 //   writeprobe [volume:]   with a read-only volume (holding README.TXT), also
 //                          checks that it refuses writes, creates and renames
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 static unsigned char buffer[1024], verify[1024];
 static int held[16];
