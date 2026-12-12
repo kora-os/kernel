@@ -5,52 +5,23 @@ include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/micropython.cmake")
 
 # koraos_add_user_program(<name> <sources>... [FLAGS <extra compile flags>...]
-#                         [TARGETS <targets built first>...])
-# links the sources (and archives) with libk and the libc archive into a PIE.
+#                         [LIBS <SDK libraries>...] [TARGETS <targets built first>...])
+# builds a program with the SDK (cmake/koraos-sdk.cmake) into the userfs.
 function(koraos_add_user_program NAME)
-    cmake_parse_arguments(P "" "" "FLAGS;TARGETS" ${ARGN})
-    set(elf "${USER_BUILD_DIR}/${NAME}.elf")
-    add_custom_command(
-        OUTPUT "${elf}"
-        COMMAND ${CMAKE_C_COMPILER} ${USER_COMPILE_FLAGS} ${P_FLAGS} ${USER_LINK_FLAGS}
-                ${USER_RUNTIME_SOURCES} ${P_UNPARSED_ARGUMENTS} "$<TARGET_FILE:koraos_libc>"
-                -o "${elf}"
-        DEPENDS ${USER_RUNTIME_SOURCES} ${P_UNPARSED_ARGUMENTS} koraos_libc ${P_TARGETS} ${USER_HEADERS}
-                "${USER_HEADER_MANIFEST}" "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
-        COMMENT "Building user program ${NAME}.elf (PIE)"
-        VERBATIM)
-    set(USER_PROGRAM_ELVES ${USER_PROGRAM_ELVES} "${elf}" PARENT_SCOPE)
+    cmake_parse_arguments(P "" "" "FLAGS;LIBS;TARGETS" ${ARGN})
+    koraos_add_program(${NAME} SOURCES ${P_UNPARSED_ARGUMENTS} LIBS ${P_LIBS}
+        FLAGS ${P_FLAGS} DEPENDS ${P_TARGETS} OUTPUT_DIRECTORY "${USER_BUILD_DIR}")
+    set(USER_PROGRAM_ELVES ${USER_PROGRAM_ELVES} "${${NAME}_ELF}" PARENT_SCOPE)
 endfunction()
 
 function(koraos_add_userfs SOURCE_ROOT IMAGE_PATH)
     set(USER_DIR "${SOURCE_ROOT}/user")
     set(USER_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/user")
     file(MAKE_DIRECTORY "${USER_BUILD_DIR}")
-    # The libc (user/libc) provides the entry point, the C library and malloc;
-    # libk adds the KoraOS API on top. Programs link both.
-    if(NOT TARGET koraos_libc)
-        add_subdirectory("${USER_DIR}/libc" "${CMAKE_BINARY_DIR}/libc")
-    endif()
-    set(USER_RUNTIME_SOURCES "${USER_DIR}/libk/syscall.S" "${USER_DIR}/libk/mutex.c"
-        "${USER_DIR}/libk/job.c" "${USER_DIR}/libk/heap.c" "${USER_DIR}/libk/code.c")
-    file(GLOB_RECURSE USER_HEADERS CONFIGURE_DEPENDS "${USER_DIR}/*.h")
-    # Manifest content changes on removals too, ensuring generated outputs are
-    # rebuilt even when the remaining dependencies are older than those outputs.
-    set(USER_HEADER_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/userfs-headers.txt")
-    string(JOIN "\n" _headers ${USER_HEADERS})
-    file(GENERATE OUTPUT "${USER_HEADER_MANIFEST}" CONTENT "${_headers}\n")
-    # A program's main thread has one 4 KB page of stack, and nothing below it
-    # is protected: a larger frame writes over kernel memory. No function may
-    # take more than half of it (large buffers go in static storage).
-    set(USER_COMPILE_FLAGS
-        --target=aarch64-none-elf -mcpu=cortex-a72 -ffreestanding -nostdlib
-        -fno-builtin -fno-stack-protector -fPIE -O2 -Wall
-        -Wframe-larger-than=2048 -Werror=frame-larger-than
-        "-I${USER_DIR}" -isystem "${USER_DIR}/libc/includes")
-    # Preserve ET_DYN, classic DT_RELA relocations and 4 KiB segment alignment.
-    set(USER_LINK_FLAGS
-        -nostdlib -fuse-ld=lld -Wl,-pie -Wl,-e,_start -Wl,--pack-dyn-relocs=none
-        -Wl,-z,norelro -Wl,-z,noexecstack -Wl,-z,max-page-size=4096)
+    # The SDK (cmake/koraos-sdk.cmake): the libc, libk, libconsole and
+    # libscreen, which programs link, and the user program flags.
+    include("${SOURCE_ROOT}/cmake/koraos-sdk.cmake")
+    set(USER_COMPILE_FLAGS ${KORAOS_USER_COMPILE_FLAGS})
     set(USER_PROGRAM_ELVES "")
     foreach(name hello init echo termdemo ls cat)
         koraos_add_user_program(${name} "${USER_DIR}/${name}.c")
@@ -58,29 +29,21 @@ function(koraos_add_userfs SOURCE_ROOT IMAGE_PATH)
     foreach(name cp rm mkdir rmdir mv ps pindemo font)
         koraos_add_user_program(${name} "${USER_DIR}/${name}.c")
     endforeach()
-    # The console library (user/libconsole) is linked into the programs that
-    # use it, from source; the kernel builds the same files.
-    file(GLOB LIBCONSOLE_SOURCES CONFIGURE_DEPENDS "${USER_DIR}/libconsole/*.c")
-    # The screen manager (screens) and the client side of its protocol
-    # (user/libscreen), linked by the programs that open screens.
-    set(LIBSCREEN_SOURCES "${USER_DIR}/libscreen/screen.c")
+    koraos_add_user_program(screens "${USER_DIR}/screens.c" FLAGS -Wextra -Werror)
     # A console on a screen: libscreen's console, the terminal and the line
     # editor of libconsole.
-    set(CONSOLE_SOURCES "${USER_DIR}/libscreen/console.c" ${LIBSCREEN_SOURCES}
-        ${LIBCONSOLE_SOURCES})
-    koraos_add_user_program(screens "${USER_DIR}/screens.c" FLAGS -Wextra -Werror)
-    koraos_add_user_program(newcon "${USER_DIR}/newcon.c" ${CONSOLE_SOURCES}
+    koraos_add_user_program(newcon "${USER_DIR}/newcon.c" LIBS koraos_screen
         FLAGS -Wextra -Werror)
     # KoraCLI's console task: MicroPython with sys:koracli on a console of its own.
-    koraos_add_user_program(koracli "${USER_DIR}/koracli.c" ${CONSOLE_SOURCES}
+    koraos_add_user_program(koracli "${USER_DIR}/koracli.c" LIBS koraos_screen
         FLAGS -Wextra -Werror)
-    koraos_add_user_program(gfxdemo "${USER_DIR}/gfxdemo.c" ${LIBSCREEN_SOURCES})
-    koraos_add_user_program(display "${USER_DIR}/display.c" "${USER_DIR}/libscreen/edid.c"
+    koraos_add_user_program(gfxdemo "${USER_DIR}/gfxdemo.c" LIBS koraos_screen)
+    koraos_add_user_program(display "${USER_DIR}/display.c" LIBS koraos_screen
         FLAGS -Wextra -Werror)
     koraos_add_user_program(tone "${USER_DIR}/tone.c" FLAGS -Wextra -Werror)
-    koraos_add_user_program(jobdemo "${USER_DIR}/jobdemo.c" ${LIBSCREEN_SOURCES})
-    koraos_add_user_program(condemo "${USER_DIR}/condemo.c" ${LIBCONSOLE_SOURCES}
-        ${LIBSCREEN_SOURCES} FLAGS -Wextra -Werror)
+    koraos_add_user_program(jobdemo "${USER_DIR}/jobdemo.c" LIBS koraos_screen)
+    koraos_add_user_program(condemo "${USER_DIR}/condemo.c" LIBS koraos_screen
+        FLAGS -Wextra -Werror)
     koraos_add_user_program(allocprobe "${SOURCE_ROOT}/tests/user/allocprobe.c")
     # fpprobe checks FP/SIMD registers it filled by hand, so its own C code
     # must not use them in between.
@@ -95,9 +58,9 @@ function(koraos_add_userfs SOURCE_ROOT IMAGE_PATH)
     koraos_add_user_program(wakeprobe "${SOURCE_ROOT}/tests/user/wakeprobe.c")
     koraos_add_user_program(faultprobe "${SOURCE_ROOT}/tests/user/faultprobe.c")
     koraos_add_user_program(inputprobe "${SOURCE_ROOT}/tests/user/inputprobe.c"
-        ${LIBSCREEN_SOURCES})
+        LIBS koraos_screen)
     koraos_add_user_program(screenprobe "${SOURCE_ROOT}/tests/user/screenprobe.c"
-        ${LIBSCREEN_SOURCES})
+        LIBS koraos_screen)
     koraos_add_user_program(conprobe "${SOURCE_ROOT}/tests/user/conprobe.c")
     koraos_add_user_program(nsprobe "${SOURCE_ROOT}/tests/user/nsprobe.c")
     koraos_add_user_program(writeprobe "${SOURCE_ROOT}/tests/user/writeprobe.c")

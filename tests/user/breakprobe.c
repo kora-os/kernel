@@ -12,7 +12,7 @@
 // after it ends the program anyway (exit code -9).
 //
 // A failed check prints itself on stderr and the program exits with 1.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 static int failed;
 

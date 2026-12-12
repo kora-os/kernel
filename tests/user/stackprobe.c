@@ -17,7 +17,7 @@
 //
 // `stackbig` is the same program linked with a 2 MB request, more than the
 // kernel allows: its spawn must fail with a message.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 _Static_assert(sizeof(struct task_info) == 56, "struct ktask_info's layout in proc/task.h");
 

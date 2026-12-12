@@ -202,7 +202,7 @@ newline, in one write. Look at the existing programs for patterns: [`user/hello.
 [`user/condemo.c`](../user/condemo.c) (consoles of the console library,
 `user/libconsole`, drawn in windows on the framebuffer or on a screen; its
 registration in `cmake/userfs.cmake` shows how a program links the
-libraries' sources, `LIBCONSOLE_SOURCES` and `LIBSCREEN_SOURCES`).
+libraries, `LIBS koraos_screen`).
 
 ## Building it
 
@@ -213,16 +213,21 @@ Register the program in [`cmake/userfs.cmake`](../cmake/userfs.cmake), inside th
 koraos_add_user_program(greet "${USER_DIR}/greet.c")
 ```
 
-That is all. `koraos_add_user_program` compiles the source together with libk
-(`syscall.S`, the mutex, jobs and heap diagnostics) and links the libc archive
-(entry point, C library, malloc) into a standalone **position-independent** ELF
-(`-fPIE -Wl,-pie`), using the same cross toolchain as the kernel:
+That is all. `koraos_add_user_program` builds it with the SDK
+([`cmake/koraos-sdk.cmake`](../cmake/koraos-sdk.cmake)): it compiles the
+source and links it with libk (`syscall.S`, the mutex, jobs and heap
+diagnostics), libconsole and the libc archive (entry point, C library,
+malloc) into a standalone **position-independent** ELF (`-fPIE -Wl,-pie`),
+using the same cross toolchain as the kernel:
 
 ```
 --target=aarch64-none-elf -mcpu=cortex-a72 -ffreestanding -nostdlib
 -fno-builtin -fno-stack-protector -fPIE -O2 -Wall
 -Wframe-larger-than=2048 -Werror=frame-larger-than -isystem user/libc/includes
 ```
+
+A program that opens screens or consoles on them names libscreen:
+`koraos_add_user_program(newcon "${USER_DIR}/newcon.c" LIBS koraos_screen)`.
 
 Extra flags for one program go after `FLAGS`, for example
 `koraos_add_user_program(fpprobe ... FLAGS -mgeneral-regs-only)`.
@@ -241,6 +246,34 @@ Build as usual (`mtools` is required so the FS image can be assembled):
 CMake installs `build/userfs/aarch64/user/greet.elf` onto the FAT32 image as `/bin/greet` (the
 `.elf` suffix is stripped) and rebuilds the embedded image automatically. See
 [filesystem.md](filesystem.md) for how the image is put together.
+
+### Outside this repository
+
+The SDK is what programs in other repositories build against (the
+emulators, and soon userland and KoraCLI). A CMake project with a cross
+toolchain for `aarch64-none-elf` (this repository's
+`cmake/aarch64-toolchain.cmake`, or its own) includes it from a kernel
+checkout and gets the libraries as targets (`koraos_libc`, `koraos_k`,
+`koraos_console`, `koraos_screen`, with their include directories), the
+flags (`KORAOS_USER_COMPILE_FLAGS`, `KORAOS_USER_LINK_FLAGS`) and
+`koraos_add_program`:
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(greet C ASM)
+include("${KORAOS_KERNEL}/cmake/koraos-sdk.cmake")
+koraos_add_program(greet SOURCES greet.c LIBS koraos_screen)  # greet.elf
+```
+
+```bash
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$KERNEL/cmake/aarch64-toolchain.cmake \
+    -DKORAOS_KERNEL=$KERNEL
+cmake --build build
+```
+
+A project that builds with `add_executable` instead (and a toolchain that
+links through the compiler driver) links the library targets with
+`target_link_libraries` and sets the user flags itself.
 
 ## Running it
 

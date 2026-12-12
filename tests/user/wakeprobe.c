@@ -13,7 +13,7 @@
 // reschedule IPI, a woken task's core only notices on its next tick, so a
 // round trip took one to two ticks (10 to 20 ms); with one it takes
 // microseconds.
-#include "../../user/libk/koraos.h"
+#include "libk/koraos.h"
 
 #define WARMUP 10
 #define ROUNDS 200

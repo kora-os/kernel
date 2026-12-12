@@ -112,12 +112,12 @@ class UserFSTests(unittest.TestCase):
             self.assertNotEqual(image.stat().st_mtime_ns, before_image)
             self.run_tool("mtype", "-i", str(image), "::/regression.txt", ok=False)
 
-            # Changes to the shared compile flags must rebuild actual ELFs.
+            # Changes to the SDK's compile flags must rebuild actual ELFs.
             time.sleep(1.1)
             old_elf = (build / "user/hello.elf").read_bytes()
-            module.write_text(
-                module.read_text().replace("-fPIE -O2 -Wall", "-fPIE -O0 -Wall")
-            )
+            sdk = source / "cmake/koraos-sdk.cmake"
+            self.assertIn("-fPIE -O2 -Wall", sdk.read_text())
+            sdk.write_text(sdk.read_text().replace("-fPIE -O2 -Wall", "-fPIE -O0 -Wall"))
             rebuild()
             self.assertNotEqual((build / "user/hello.elf").read_bytes(), old_elf)
             before = snapshot()

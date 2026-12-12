@@ -19,8 +19,8 @@
 // Under a screen manager (the shell runs under one) it first borrows the
 // display and the keyboard (screens_borrow): the full run returns them, the
 // keys run ends with them.
-#include "../../user/libk/koraos.h"
-#include "../../user/libscreen/screen.h"
+#include "libk/koraos.h"
+#include "libscreen/screen.h"
 
 static int failures;
 

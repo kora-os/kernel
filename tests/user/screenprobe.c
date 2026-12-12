@@ -12,8 +12,8 @@
 //                        it ("screenprobe: COLOUR ends, screen open"), as a
 //                        program that crashes. Exit 1 when no screen manager
 //                        runs.
-#include "../../user/libk/koraos.h"
-#include "../../user/libscreen/screen.h"
+#include "libk/koraos.h"
+#include "libscreen/screen.h"
 
 static unsigned colour_of(const char *name) {
     if (!strcmp(name, "red")) return 0x00FF0000u;
