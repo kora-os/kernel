@@ -8,8 +8,9 @@ through read(0, ...) or write(1, ...): the console plan
 to a console instance, and only the streams will follow. See the "Userland
 migration" rules in project_doc/libc-plan.md.
 
-Scanned: user/*.c, user/libk and tests/user. A literal 0, 1 or 2 as the first
-argument of read() or write() is an error, except for:
+Scanned: user/libk and the probes, tests/user (the programs are userland's,
+KoraCLI's and the emulators', each checked there). A literal 0, 1 or 2 as
+the first argument of read() or write() is an error, except for:
 
   ALLOWED           the lasting exceptions, each with its reason
   NOT_YET_MIGRATED  programs the migration has not reached; an entry whose
@@ -22,7 +23,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-SCANNED = ("user/*.c", "user/libk/*.[chS]", "tests/user/*.c")
+SCANNED = ("user/libk/*.[chS]", "tests/user/*.c")
 CALL = re.compile(r"\b(read|write)\s*\(\s*([012])\s*,")
 
 # file -> calls it may make, and why.

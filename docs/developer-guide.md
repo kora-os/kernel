@@ -71,27 +71,27 @@ No target argument means all five. Repeated selections are deduplicated in
 first-seen order. `--debug` (default) or `--release` applies to selected kernel
 configurations. Each has its own cache and `kernel.elf`, `kernel.img`, and
 `kernel.map` in `build/<debug|release>/<target>/`; `--build-dir` sets the root.
-The shared userfs producer owns `build/userfs/aarch64/user/*.elf` and
-`build/userfs/aarch64/koraos.img`, independent of the selected board and kernel
-configuration. It keeps the current AArch64/O2/PIE userland flags.
+Every kernel embeds or boots the same userfs, `koraos.img`, which the kernel
+does not build: [kora](https://github.com/kora-os/kora) assembles it from the
+kernel's probes, userland and KoraCLI, all built with the SDK
+(`writing-userland-programs.md`). `build.sh` takes it from `--userfs-dir DIR`,
+else `KORAOS_USERFS_DIR`, else kora's `build/userfs` when this checkout is
+kora's `kernel` submodule, and refuses to build without one.
 
-`--clean` rebuilds selected configurations and the owned shared userfs, preserving
-unselected configurations and explicitly supplied userfs. Invalid arguments are
-rejected before cleanup. `clean` removes selected generated configurations
-without rebuilding. The shared producer is serialized against another build
-invocation and publishes its image atomically, keeping the previous valid image
-if generation fails. Avoid running kernel consumers while replacing their image
-through an unrelated manual command.
+`--clean` rebuilds selected configurations, preserving unselected
+configurations and the userfs. Invalid arguments are rejected before cleanup.
+`clean` removes selected generated configurations without rebuilding.
 
 ```bash
-# Build the shared artifact alone; consume it explicitly (as CI does)
+# In kora: the userfs, then a kernel around it (kernel/build.sh finds it)
 ./build.sh --userfs-only
-./build.sh --target qemu_virt --userfs-dir build/userfs/aarch64
+kernel/build.sh --target qemu_virt
+# Or name it
+kernel/build.sh --target qemu_virt --userfs-dir build/userfs
 ```
 
 A supplied `--userfs-dir` is a prepared artifact: the caller controls its contents
-and freshness. Its `koraos.img` must exist and be nonempty. CI produces it from the
-same checkout and downloads it into each consumer job.
+and freshness. Its `koraos.img` must exist and be nonempty; it is never written.
 
 The first selected kernel's compilation database is copied to
 `build/compile_commands.json`, matching `.clangd`. A custom build root needs a
@@ -129,7 +129,8 @@ SMP and locking.
 
 ```bash
 ./run-qemu.sh --target qemu_virt --accel hvf --smp 4
-tests/run-qemu-smoke.py --target qemu_virt --gic 3 --accel hvf --smp 4
+# kora's smoke test, from kora, on the kernel in kernel/build
+tests/run-qemu-smoke.py --build-dir kernel/build --target qemu_virt --gic 3 --accel hvf --smp 4
 ```
 
 The launcher uses the matching configuration's `kernel.img` and forwards extra
@@ -199,18 +200,19 @@ Pure-logic kernel code has host-side unit tests that run on your machine under A
 tests/run-host-tests.sh
 ```
 
-A QEMU smoke test boots the kernel on `raspi3b` and drives the shell over serial, checking the output and framebuffer screenshots:
+Kora's QEMU smoke test boots the kernel and drives the shell over serial, checking the output and framebuffer screenshots. From kora:
 
 ```bash
-./build.sh --target qemu_raspi3b
-tests/run-qemu-smoke.py --target qemu_raspi3b
+kernel/build.sh --target qemu_raspi3b --ramdisk 16M --build-dir build/kernel
+tests/run-qemu-smoke.py --target qemu_raspi3b --ramdisk 16
 ```
 
-See `tests/README.md` for what each covers and how to add tests.
+See `tests/README.md` for the kernel's tests and how to add them; kora's
+README for the system's.
 
 ## Further Documentation
 
-- [Emulators](emulators.md) – using `gozx`, adding media, and porting other machines.
+- [Emulators](https://github.com/kora-os/kora/blob/main/docs/emulators.md) – using `gozx`, adding media, and porting other machines.
 - [filesystem.md](filesystem.md) – FAT32 volumes, reads/writes, the ramdisk and disposable write testing.
 - [how-userland-works.md](how-userland-works.md) – what happens when a program is loaded, where it lives in memory, the memory map (with a drawing), how processes coexist, and the (deliberate) lack of memory protection.
 - [syscalls.md](syscalls.md) – the full system-call ABI.
@@ -222,7 +224,7 @@ See `tests/README.md` for what each covers and how to add tests.
 ```bash
 ./build.sh --target qemu_virt
 KORA_QEMU_FB=1 ./run-qemu.sh --target qemu_virt
-KORA_QEMU_DISK=build/userfs/aarch64/koraos.img ./run-qemu.sh --target qemu_virt
+KORA_QEMU_DISK=../build/userfs/koraos.img ./run-qemu.sh --target qemu_virt
 ```
 
 The supported profile is one cortex-a72 CPU, GICv2 and TCG, with 256 MiB RAM
@@ -239,15 +241,16 @@ ramfb there is no shell, only the debug console. Pi USB layouts still use the Ci
 An external disk uses modern VirtIO MMIO and defaults to read-only media.
 `KORA_QEMU_DISK_READONLY=off` enables FAT32 file writes on a supplied disposable
 image. Never enable writes on the shared
-`build/userfs/aarch64/koraos.img` artifact or a card containing Pi firmware. A
+`koraos.img` artifact or a card containing Pi firmware. A
 configured disk is the boot volume; a broken one does not silently fall back to
 the ramdisk. Without a disk, a kernel built `--ramdisk` boots from it. See
 `filesystem.md`.
 
-For an end-to-end write test, install dosfstools (`fsck.fat`) alongside mtools:
+For an end-to-end write test, install dosfstools (`fsck.fat`) alongside
+mtools, and run kora's (from kora):
 
 ```bash
-./build.sh --target qemu_virt
+kernel/build.sh --target qemu_virt --ramdisk 16M --build-dir build/kernel
 tests/run-qemu-write.py
 ```
 
@@ -270,12 +273,12 @@ browsable, and without a ramdisk it is the boot volume. The card is **read-only*
 Pi firmware on it.
 
 In QEMU, `tests/create-sd-card-image.py` makes a disposable card (64 MiB is
-presented as a standard-capacity card, 4096 MiB as SDHC) and the smoke test
-attaches it with `--sd`, read-only through a QEMU snapshot (on raspi4b to
-EMMC2, where the Pi 4's slot is):
+presented as a standard-capacity card, 4096 MiB as SDHC) and kora's smoke
+test attaches it with `--sd`, read-only through a QEMU snapshot (on raspi4b
+to EMMC2, where the Pi 4's slot is). From kora:
 
 ```bash
-tests/create-sd-card-image.py build/userfs/aarch64/koraos.img --output build/sd-card.img --size-mib 4096
+kernel/tests/create-sd-card-image.py build/userfs/koraos.img --output build/sd-card.img --size-mib 4096
 tests/run-qemu-smoke.py --target qemu_raspi3b --sd build/sd-card.img
 ```
 
@@ -284,7 +287,7 @@ check the card with `fsck.fat` and mtools after QEMU exits (add `--target
 qemu_raspi4b` to both for the Pi 4):
 
 ```bash
-./build.sh --target qemu_raspi3b --storage-writable --build-dir build/storage-writable --userfs-dir build/userfs/aarch64
+kernel/build.sh --target qemu_raspi3b --storage-writable --build-dir build/storage-writable
 tests/run-qemu-storage-write.py
 ```
 
@@ -302,16 +305,18 @@ transfers one sector at a time and each USB command takes a few USB frames,
 so the driver reads ahead 16 KB per command. Writes stay one sector per
 command: in QEMU (full speed) copying a 300 KB file takes about a minute.
 
-In QEMU raspi3b the smoke test plugs a disposable drive into QEMU's USB, next
-to a QEMU USB keyboard, and reads it from core 0 and from the last core:
+In QEMU raspi3b kora's smoke test plugs a disposable drive into QEMU's USB,
+next to a QEMU USB keyboard, and reads it from core 0 and from the last core.
+From kora:
 
 ```bash
-tests/create-sd-card-image.py build/userfs/aarch64/koraos.img --output build/usb-stick.img --label USBSTICK
+kernel/tests/create-sd-card-image.py build/userfs/koraos.img --output build/usb-stick.img --label USBSTICK
 tests/run-qemu-smoke.py --target qemu_raspi3b --usb-stick build/usb-stick.img
 tests/run-qemu-storage-write.py --media usb    # or both, with a --storage-writable kernel as above
 ```
 
-CI builds shared userfs once and passes its artifact to kernel jobs. It builds
+CI runs the host tests, then kora's system workflow with the change in the
+kernel submodule: it builds the userfs once and passes it to kernel jobs. It builds
 all four targets, both hardware release targets, a complete SD payload, and
 retains host sanitizer/CLI tests and raspi3b smoke. Independent virt profiles
 cover embedded graphics, external disk/keyboard at 128 MiB, no display (no shell) at 64 MiB,
@@ -332,8 +337,9 @@ Aliases produce the new directory layout too. `BOOTMNT` does not implicitly
 install; use `--install-to`. Direct legacy CMake variant options remain available,
 but normal development should use the orchestrating script.
 
-Modern kernel CMake configurations receive `KORAOS_TARGET` and
-`KORAOS_USERFS_DIR`; they only consume the prepared image. The standalone producer
-is `cmake/userfs`. Register user programs in `cmake/userfs.cmake`.
+Kernel CMake configurations receive `KORAOS_TARGET` and `KORAOS_USERFS_DIR`;
+they only consume the prepared image. User programs build with the SDK
+(`cmake/koraos-sdk.cmake`), in their own repositories; the probes here are
+registered in `tests/user/probes.cmake` and built by `cmake/probes`.
 Cross-target static libraries use LLVM ar/ranlib. Use a fresh build directory
 when changing archive tools in an existing CMake cache.

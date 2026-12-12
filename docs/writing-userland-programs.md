@@ -53,7 +53,7 @@ A program runs in EL0 with a deliberately small runtime:
   (`-Wframe-larger-than=2048`); a path (`KORA_PATH_MAX`, 4128 bytes) alone
   passes it. A program that needs more (an interpreter, say) declares its
   main thread's stack when it is linked, `-Wl,-z,stack-size=N` (in
-  `cmake/userfs.cmake`, as the program's `FLAGS`), and gets `N` bytes rounded
+  its `koraos_add_program`'s `FLAGS`), and gets `N` bytes rounded
   up to whole pages, up to 1 MB; a larger request makes the spawn fail. A
   thread asks for its own with `thread_create_stack(fn, arg, core, size)`.
   `task_info` reports each thread's stack (`stack_base`, `stack_size`).
@@ -99,10 +99,10 @@ A program runs in EL0 with a deliberately small runtime:
   `long` or pointer: `atomic_get`/`atomic_set` (acquire/release),
   `atomic_add` (returns the new value), `atomic_inc`/`atomic_dec`,
   `atomic_swap` and `atomic_cas`, plus `cpu_relax()` for spin loops.
-  [`user/jobdemo.c`](../user/jobdemo.c) and [`user/pindemo.c`](../user/pindemo.c)
+  userland's [`jobdemo.c`](https://github.com/kora-os/userland/blob/main/src/jobdemo.c) and [`pindemo.c`](https://github.com/kora-os/userland/blob/main/src/pindemo.c)
   are worked examples of jobs and of pinned sub-processes.
 - **Screens.** Under the screen manager (`screens prog [args] + prog
-  [args]`, [`user/screens.c`](../user/screens.c)) a program opens a screen
+  [args]`, userland's [`screens.c`](https://github.com/kora-os/userland/blob/main/src/screens.c)) a program opens a screen
   of its own with libscreen ([`user/libscreen/screen.h`](../user/libscreen/screen.h)):
   `screen_t *s = screen_open("title")` gives a pixel buffer as large as the
   display (`s->pixels`, `s->width`, `s->height`, `s->pitch`), your program's
@@ -124,7 +124,7 @@ A program runs in EL0 with a deliberately small runtime:
   key brings that screen to front: KoraCLI's canvas sends them to KoraCLI's
   console, whose screen's id `console_size()` answers. If the manager ends, `screen_gone(s)` says so
   (the same signal wakes you): close the screen and stop. `screen_close`, or
-  the program's end, closes it. [`user/gfxdemo.c`](../user/gfxdemo.c) is the smallest example.
+  the program's end, closes it. Userland's [`gfxdemo.c`](https://github.com/kora-os/userland/blob/main/src/gfxdemo.c) is the smallest example.
   Programs that keep track of held keys can call `screen_watch_focus(s)`.
   On `SCREEN_EVENT_FOCUS_LOST` from `screen_event()`, release every held key
   because the matching key-up events may be sent to a different screen.
@@ -180,7 +180,7 @@ A program runs in EL0 with a deliberately small runtime:
 ## The smallest program
 
 ```c
-/* user/greet.c */
+/* src/greet.c */
 #include "libk/koraos.h"
 
 int main(int argc, char **argv) {
@@ -194,26 +194,28 @@ int main(int argc, char **argv) {
 ```
 
 `koraos.h` brings in `<stdio.h>`, and the line reaches the console at its
-newline, in one write. Look at the existing programs for patterns: [`user/hello.c`](../user/hello.c) (minimal),
-[`user/echo.c`](../user/echo.c) (argv), [`user/cat.c`](../user/cat.c) and
-[`user/ls.c`](../user/ls.c) (the file syscalls),
-[`user/init.c`](../user/init.c) (spawning),
-[`user/gfxdemo.c`](../user/gfxdemo.c) (framebuffer), and
-[`user/condemo.c`](../user/condemo.c) (consoles of the console library,
+newline, in one write. Look at userland's programs for patterns:
+[`hello.c`](https://github.com/kora-os/userland/blob/main/src/hello.c) (minimal), [`echo.c`](https://github.com/kora-os/userland/blob/main/src/echo.c) (argv),
+[`cat.c`](https://github.com/kora-os/userland/blob/main/src/cat.c) and [`ls.c`](https://github.com/kora-os/userland/blob/main/src/ls.c) (the file syscalls),
+[`init.c`](https://github.com/kora-os/userland/blob/main/src/init.c) (spawning), [`gfxdemo.c`](https://github.com/kora-os/userland/blob/main/src/gfxdemo.c) (framebuffer),
+and [`condemo.c`](https://github.com/kora-os/userland/blob/main/src/condemo.c) (consoles of the console library,
 `user/libconsole`, drawn in windows on the framebuffer or on a screen; its
-registration in `cmake/userfs.cmake` shows how a program links the
+registration in userland's `CMakeLists.txt` shows how a program links the
 libraries, `LIBS koraos_screen`).
 
 ## Building it
 
-Register the program in [`cmake/userfs.cmake`](../cmake/userfs.cmake), inside the
-`koraos_add_userfs` function, next to the existing registrations:
+Programs live outside the kernel: KoraOS's own in
+[userland](https://github.com/kora-os/userland), a bigger one in a
+repository of its own (see below). In userland, add it to the list in
+`CMakeLists.txt` that suits it, next to the existing ones:
 
 ```cmake
-koraos_add_user_program(greet "${USER_DIR}/greet.c")
+foreach(name hello init echo greet ...)
+    koraos_add_program(${name} SOURCES "${SRC}/${name}.c")
 ```
 
-That is all. `koraos_add_user_program` builds it with the SDK
+That is all. `koraos_add_program` builds it with the SDK
 ([`cmake/koraos-sdk.cmake`](../cmake/koraos-sdk.cmake)): it compiles the
 source and links it with libk (`syscall.S`, the mutex, jobs and heap
 diagnostics), libconsole and the libc archive (entry point, C library,
@@ -227,30 +229,32 @@ using the same cross toolchain as the kernel:
 ```
 
 A program that opens screens or consoles on them names libscreen:
-`koraos_add_user_program(newcon "${USER_DIR}/newcon.c" LIBS koraos_screen)`.
+`koraos_add_program(newcon SOURCES newcon.c LIBS koraos_screen)`.
 
 Extra flags for one program go after `FLAGS`, for example
-`koraos_add_user_program(fpprobe ... FLAGS -mgeneral-regs-only)`.
+`koraos_add_program(fpprobe SOURCES fpprobe.c FLAGS -mgeneral-regs-only)`.
 
 The linker is told to emit classic `DT_RELA` relocations
 (`--pack-dyn-relocs=none`), because the kernel's ELF loader
 ([`src/user/elf.c`](../src/user/elf.c)) only handles `ET_DYN` images with
 `R_AARCH64_RELATIVE` relocations, no dynamic linking, no other reloc types.
 
-Build as usual (`mtools` is required so the FS image can be assembled):
+Build from [kora](https://github.com/kora-os/kora) as usual (`mtools` is
+required so the FS image can be assembled):
 
 ```bash
 ./build.sh --target qemu_virt
 ```
 
-CMake installs `build/userfs/aarch64/user/greet.elf` onto the FAT32 image as `/bin/greet` (the
-`.elf` suffix is stripped) and rebuilds the embedded image automatically. See
-[filesystem.md](filesystem.md) for how the image is put together.
+Userland installs `greet.elf` as `bin/greet` (the `.elf` suffix is
+stripped), and kora writes it onto the FAT32 image as `/bin/greet` and
+rebuilds the kernels around it. See [filesystem.md](filesystem.md) for how
+the image is put together.
 
-### Outside this repository
+### In a repository of its own
 
-The SDK is what programs in other repositories build against (the
-emulators, and soon userland and KoraCLI). A CMake project with a cross
+The SDK is what every program builds against: the kernel's probes here,
+userland, KoraCLI and the emulators. A CMake project with a cross
 toolchain for `aarch64-none-elf` (this repository's
 `cmake/aarch64-toolchain.cmake`, or its own) includes it from a kernel
 checkout and gets the libraries as targets (`koraos_libc`, `koraos_k`,
@@ -277,10 +281,10 @@ links through the compiler driver) links the library targets with
 
 ## Running it
 
-Boot and use the shell:
+Boot and use the shell (from kora, `./build.sh --run` builds and boots):
 
 ```bash
-./run-qemu.sh --target qemu_virt
+kernel/run-qemu.sh --target qemu_virt --build-dir build/kernel
 ```
 
 ```
@@ -295,9 +299,11 @@ spawn by absolute path.
 
 ## Shipping non-program files
 
-To put data files on the image (not programs), drop them under
-[`fsroot/`](../fsroot); the tree is mirrored into the image root. Read them from
-a program with `open` / `read` / `close`.
+To put data files on the image (not programs), install them: userland's
+`fsroot/` is mirrored into the image root, and a project of its own installs
+its files where the volume should have them (`install(FILES ... DESTINATION
+...)`, as KoraCLI installs `koracli/` and `python/`). Read them from a program
+with `open` / `read` / `close`.
 
 ## Constraints to keep in mind
 

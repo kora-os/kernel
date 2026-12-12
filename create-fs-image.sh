@@ -4,7 +4,8 @@
 #
 # The image is a *bare* FAT32 volume (no MBR/partition table): the BPB sits at
 # LBA 0, which is the simplest thing for the in-kernel driver to parse. It is
-# populated by mirroring a source directory tree (fsroot/) into the volume.
+# populated by mirroring a source directory tree (--fsroot) into the volume;
+# kora creates it empty and writes the components' files in order itself.
 #
 # Requires mtools (mformat/mmd/mcopy) -- a pure-userspace toolchain that needs
 # no mounting, loop devices, or root:
@@ -26,7 +27,7 @@ usage() {
 Usage: ./create-fs-image.sh [options]
 
 Options:
-  -r, --fsroot DIR   Source tree copied into the image (default: fsroot)
+  -r, --fsroot DIR   Source tree copied into the image (default: fsroot, none here)
   -o, --output FILE  Output image path (default: build/fs/koraos.img)
   --size SIZE_MB     Image size in MiB (default: 4)
   --volume LABEL     FAT32 volume label (default: KORAOS)

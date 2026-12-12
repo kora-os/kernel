@@ -49,15 +49,12 @@ run_test() {
 
 python3 "$ROOT/tests/check-syscall-abi.py" || failed=1
 python3 "$ROOT/tests/check-console-fds.py" || failed=1
-python3 "$ROOT/tests/run-write-image-tests.py" || failed=1
 python3 "$ROOT/tests/run-ramdisk-image-tests.py" || failed=1
 run_test blkdev src/fs/blkdev.c
 # The console library (user/libconsole), built as the kernel builds it. The
-# font test also reads a real font: Spleen 8x16, converted as the build does
-# (scripts/bdf2psf.py), as a C array.
-python3 "$ROOT/tests/run-font-tests.py" || failed=1
-python3 "$ROOT/scripts/bdf2psf.py" "$ROOT/third_party/spleen/spleen-8x16.bdf" "$OUT/spleen-8x16.psf"
-python3 - "$OUT/spleen-8x16.psf" > "$OUT/spleen_8x16_psf.h" <<'PY'
+# font test also reads a real font: Spleen 8x16 as PSF2
+# (tests/host/fixtures), as a C array.
+python3 - "$ROOT/tests/host/fixtures/spleen-8x16.psf" > "$OUT/spleen_8x16_psf.h" <<'PY'
 import sys
 data = open(sys.argv[1], "rb").read()
 print("static const unsigned char spleen_8x16_psf[] = {")
@@ -99,7 +96,7 @@ TEST_FLAGS=(-DKORAOS_HOST_TEST -DSPINLOCK_PORTABLE -pthread -I "$ROOT/tests/host
 TEST_FLAGS=()
 run_test user_mem src/proc/user_mem.c
 run_test port src/ipc/port.c
-"$ROOT/tests/run-user-tests.sh" || failed=1
+"$ROOT/tests/run-sdk-tests.sh" || failed=1
 "$ROOT/tests/run-filesystem-tests.sh" || failed=1
 "$ROOT/tests/run-fat-write-tests.sh" || failed=1
 "$ROOT/tests/run-fat-namespace-tests.sh" || failed=1

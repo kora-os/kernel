@@ -1,4 +1,4 @@
-/* libscreen: screens of the screen manager (user/screens.c), as AmigaOS
+/* libscreen: screens of the screen manager (userland's screens.c), as AmigaOS
  * Intuition's OpenScreen().
  *
  * A screen is a pixel buffer, 32 bits per pixel, that the program opening

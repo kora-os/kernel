@@ -9,7 +9,8 @@ Usage: ./create-sd-image.sh [options]
   --debug | --release Kernel configuration (default: Debug)
   --build-dir DIR     Build root, as in build.sh
   --userfs-dir DIR    Shared userfs whose programs and files go on the card
-                      (default: BUILD_ROOT/userfs/aarch64)
+                      (default: $KORAOS_USERFS_DIR, else kora's
+                      build/userfs when this kernel is kora's submodule)
   --staging DIR       Consume an existing complete boot payload instead
   --output FILE       Image path (default: BUILD_ROOT/koraos-boot.img)
   --volume LABEL      FAT label (default: KORAOS; up to 11 ASCII characters)
@@ -24,6 +25,7 @@ USAGE
 fail() { echo "Error: $*" >&2; exit 1; }
 require_value() { [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || fail "$1 requires a value"; }
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$script_dir/scripts/userfs-dir.sh"
 build_root="${BUILD_DIR:-$script_dir/build}"
 build_type="${BUILD_TYPE:-Debug}"
 staging_source=""
@@ -98,8 +100,10 @@ else
         done
     fi
     for file in "${kernel_files[@]}"; do [[ -s "$file" && -f "$file" ]] || fail "Missing hardware kernel: $file; build first"; done
-    userfs_image="$(normalize_path "${userfs_dir:-$build_root/userfs/aarch64}")/koraos.img"
-    [[ -s "$userfs_image" && -f "$userfs_image" ]] || fail "Missing shared userfs: $userfs_image; build first"
+    [[ -n "$userfs_dir" ]] || userfs_dir=$(default_userfs_dir "$script_dir")
+    [[ -n "$userfs_dir" ]] || fail "No userfs: $userfs_hint"
+    userfs_image="$(normalize_path "$userfs_dir")/koraos.img"
+    [[ -s "$userfs_image" && -f "$userfs_image" ]] || fail "Missing shared userfs: $userfs_image; $userfs_hint"
 fi
 # Both board generations' firmware is retained, just as install_hw does.
 for file in bootcode.bin start.elf start4.elf fixup.dat fixup4.dat LICENCE.broadcom \

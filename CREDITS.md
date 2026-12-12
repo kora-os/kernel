@@ -47,23 +47,11 @@ Raspberry Pi 4's xHCI controller, letting a single stack serve both boards.
 - **Project:** Spleen, monospaced bitmap fonts.
 - **Author:** Frederic Cambus.
 - **Upstream:** <https://github.com/fcambus/spleen>
-- **License:** BSD 2-Clause (`third_party/spleen/LICENSE`).
-- **What we use:** the BDF sources of the 5x8, 6x12, 8x16, 12x24 and 16x32
-  sizes of release 2.3.0, in `third_party/spleen` (`PROVENANCE.md` there has
-  the exact commit). The build converts them to PSF2 for the consoles'
-  `font` command.
-
-## MicroPython
-
-- **Project:** MicroPython, a lean Python 3 implementation.
-- **Author:** Damien P. George and contributors, as the individual files say.
-- **Upstream:** <https://github.com/micropython/micropython>
-- **License:** MIT (`third_party/micropython/LICENSE`).
-- **What we use:** the core (`py/`), the REPL and its line editor,
-  `framebuf` and its 8x8 font (KoraCLI's canvas), and the unix port as the
-  host interpreter for tests, from release v1.29.0, in
-  `third_party/micropython` (`PROVENANCE.md` there has the exact commit and
-  the file list). KoraOS's port of it is our own code, in `user/micropython`.
+- **License:** BSD 2-Clause (`tests/host/fixtures/spleen-LICENSE`).
+- **What we use:** the 8x16 size of release 2.3.0, converted to PSF2, as a
+  host test fixture (`tests/host/fixtures`). Userland vendors Spleen's
+  sources and builds the consoles' fonts from them; KoraCLI vendors
+  MicroPython.
 
 ## Raspberry Pi boot firmware
 

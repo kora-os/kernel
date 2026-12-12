@@ -3,7 +3,7 @@
 // Circle's GPIO pins (third_party/circle/lib/gpiopin.cpp, for the audio
 // jack's pins) can raise interrupts through a CGPIOManager. KoraOS has no
 // GPIO manager and asks for no pin interrupts (its GPIO is a program's,
-// user/python/gpio.py), so these are never called: they only link the pins.
+// KoraCLI's python/gpio.py), so these are never called: they only link the pins.
 
 #include <circle/gpiomanager.h>
 

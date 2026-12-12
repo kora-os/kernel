@@ -35,22 +35,22 @@ USB completions arrive as interrupts on core 0. Single-sector reads are served
 from a 16 KB read-ahead window per drive.
 
 ```
-create-fs-image.sh ──(mtools)──▶ build/userfs/aarch64/koraos.img ──▶ create-ramdisk-image.py ──(.incbin)──▶ kernel image
-       ▲                                     │                       (--ramdisk SIZE)            _koraos_ramdisk_start/_end
-   fsroot/ + build/userfs/aarch64/user/*.elf  └──(install, create-sd-image.sh)──▶ SD card boot partition
+kora: probes + userland + KoraCLI ──(install, merge)──▶ create-fs-image.sh ──(mtools)──▶ koraos.img
+koraos.img ──▶ create-ramdisk-image.py ──(.incbin)──▶ kernel image (--ramdisk SIZE: _koraos_ramdisk_start/_end)
+koraos.img ──(install, create-sd-image.sh)──▶ SD card boot partition
 ```
 
 - [`create-fs-image.sh`](../create-fs-image.sh) formats a bare FAT32 volume
   (BPB at LBA 0, no MBR/partition table) and
   populates it. It requires **mtools** (`mformat`, `mcopy`); see the
   [developer guide](developer-guide.md).
-- Everything under [`fsroot/`](../fsroot) is mirrored into the image root.
-- Each built user program (`build/userfs/aarch64/user/<name>.elf`) is installed as
-  `/bin/<name>` (the `.elf` suffix is stripped, so programs are spawned by bare
-  name).
-- The standalone userfs producer (`cmake/userfs`) runs the script once. The
-  image is rebuilt whenever anything in `fsroot/` or any user program changes,
-  and is never written to.
+- [Kora](https://github.com/kora-os/kora) assembles the volume: the kernel's
+  probes (`cmake/probes`), userland and KoraCLI each install their files as
+  the volume lays them out (programs as `/bin/<name>`, spawned by bare name;
+  `sys:fonts`, `sys:koracli`, `sys:python`, `sys:tests`, the files of
+  userland's `fsroot/`), and kora writes them into the image, directory by
+  directory in natural order. The kernel takes the result as a prepared
+  image (`build.sh --userfs-dir`) and never writes to it.
 - A kernel built with `./build.sh --ramdisk SIZE` embeds a **ramdisk**:
   [`create-ramdisk-image.py`](../create-ramdisk-image.py) formats a FAT32
   volume of SIZE, copies the userfs contents in (keeping their directory
@@ -159,7 +159,7 @@ write path under the kernel lock, with no filesystem blocking waits. It is not a
 journaled filesystem and does not promise power-loss atomicity.
 
 Write tests use disposable 64 MiB mtools images with valid FAT32 cluster counts,
-never the shared producer artifact or a firmware card. The host sanitizer suite
+never the shared userfs image or a firmware card. The host sanitizer suite
 checks cold remounts and injected transport failures; independent `fsck.fat -n`
 and mtools readback verify the resulting images:
 
@@ -203,18 +203,18 @@ rmdir "work files"
 sync
 ```
 
-The end-to-end writable test creates a fresh 64 MiB scratch root from registered
-prepared programs and `fsroot`, preserving the immutable shared userfs. QEMU
-writes data and Unicode filenames through EL0, exercises quoted file commands,
-and syncs. After the VM closes, the host checks `fsck.fat -n`, exact mtools
-readback, removed paths, FAT mirrors and clean/error flags:
+Kora's end-to-end writable test creates a fresh 64 MiB scratch root holding
+the shared userfs's files, preserving the immutable image. QEMU writes data
+and Unicode filenames through EL0, exercises quoted file commands, and syncs.
+After the VM closes, the host checks `fsck.fat -n`, exact mtools readback,
+removed paths, FAT mirrors and clean/error flags. From kora:
 
 ```bash
-./build.sh --target qemu_virt
+kernel/build.sh --target qemu_virt --ramdisk 16M --build-dir build/kernel
 tests/run-qemu-write.py
 ```
 
-Never attach the shared `build/userfs/aarch64/koraos.img` as writable media.
+Never attach the shared `koraos.img` as writable media.
 The ramdisk is a copy in RAM, so writing to it is always safe. Write tests on
 disks use only scratch images; SD cards containing Pi firmware are outside this
 workflow.
@@ -299,7 +299,7 @@ tests/run-fat-namespace-tests.sh
 
 ```bash
 ./build.sh --target qemu_virt
-KORA_QEMU_DISK=build/userfs/aarch64/koraos.img ./run-qemu.sh --target qemu_virt
+KORA_QEMU_DISK=../build/userfs/koraos.img ./run-qemu.sh --target qemu_virt
 ```
 
 Attach a bare FAT32 volume or a disk with primary MBR FAT32 partitions. The
@@ -334,16 +334,16 @@ ignored; protective GPT and extended entries reject the disk as unsupported.
 A configured VirtIO disk with no usable boot view fails without ramdisk fallback.
 The embedded ramdisk remains registered and mounted alongside external volumes.
 
-To test MBR boot without altering the shared userfs artifact:
+To test MBR boot without altering the shared userfs artifact (from kora):
 
 ```bash
-tests/create-mbr-image.py --output build/mbr-root.img build/userfs/aarch64/koraos.img
+kernel/tests/create-mbr-image.py --output build/mbr-root.img build/userfs/koraos.img
 tests/run-qemu-smoke.py --target qemu_virt --disk build/mbr-root.img
 ```
 
 The helper accepts up to four bare FAT32 source images, aligns partitions at
 2048-sector boundaries, and atomically publishes a separate scratch image.
-It preserves source images and never updates the shared producer artifact.
+It preserves source images and never updates the shared userfs image.
 Every valid registered FAT32 view joins the namespace;
 a failed preferred boot mount never substitutes another mounted volume.
 
@@ -397,7 +397,7 @@ there is no fallback to the boot volume or current volume's `/bin`.
 Assigns are global, single-target names bound to existing directories. `sys:`
 is fixed to the boot volume root; it cannot be replaced or removed. `c:` starts
 at `sys:bin` and can be replaced or removed. init assigns `s:` to `sys:s`
-(KoraCLI's settings and startup file, `docs/koracli.md`) when the boot volume
+(KoraCLI's settings and startup file, koracli's `docs/koracli.md`) when the boot volume
 has that directory. Mount initialization requires the
 boot command directory to exist. Assign targets are resolved when set, so
 changing cwd or replacing/removing another assign cannot redirect an existing
@@ -447,7 +447,7 @@ command directory. The `nsprobe` program checks cwd, descriptor binding, volume
 and assign enumeration, immutable `sys:`, and assign creation/removal.
 
 ```bash
-tests/create-multivolume-image.py --output build/multi-root.img build/userfs/aarch64/koraos.img
+kernel/tests/create-multivolume-image.py --output build/multi-root.img build/userfs/koraos.img
 tests/run-qemu-smoke.py --target qemu_virt --disk build/multi-root.img --multi-volume
 ```
 
@@ -456,13 +456,11 @@ leaves their BPB label copies stale, changes only the EXTRAS README and adds
 its private `extrahello`, then checks that the original shared userfs SHA256
 remains unchanged.
 
-## Shared producer and dependencies
+## The shared userfs and dependencies
 
 All current boards share AArch64 userland and the syscall ABI, so one userfs
-artifact serves all four kernels and Debug/Release configurations. User headers,
-program sources, runtime assembly and added/removed fsroot files trigger updates.
-Image generation is atomic. Kernels depend on the prepared image and reassemble
-their blob when it changes. `--userfs-only` builds it alone; `--userfs-dir` consumes
-an explicitly prepared artifact without rebuilding. A future userland ISA/ABI or
+artifact serves all kernels and Debug/Release configurations. Kora builds it
+(`./build.sh --userfs-only` there); kernels depend on the prepared image and
+reassemble their blob when it changes. A future userland ISA/ABI or
 configuration change needs a distinct artifact, rather than sharing incompatible
 binaries.

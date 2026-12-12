@@ -6,7 +6,7 @@
 // The user-facing terminal: what user programs read on fd 0 and write on fd 1/2.
 // Output goes to the framebuffer screen; input comes from the keyboard. Kernel
 // diagnostics (printf, console_log) stay on the UART and never appear here.
-// Once a screen manager runs (user/screens.c), programs have consoles of their
+// Once a screen manager runs (userland's screens.c), programs have consoles of their
 // own on its screens, and this terminal is the boot and panic fallback.
 //
 // Keyboards do not call in here: they post key events to the input event queue

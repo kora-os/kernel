@@ -3,7 +3,7 @@
 # The probes: test programs the QEMU smoke test runs on the target, each
 # exercising part of the kernel through its syscalls. Built with the SDK
 # (cmake/koraos-sdk.cmake) by the standalone project cmake/probes, which
-# installs them in bin/ for kora's userfs, and by cmake/userfs.
+# installs them in bin/ for kora's userfs.
 include_guard(GLOBAL)
 
 # koraos_add_probes(<list variable> [OUTPUT_DIRECTORY <dir>]) registers every

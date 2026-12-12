@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// EL0 fixture: a client of the screen manager (user/screens.c, libscreen).
+// EL0 fixture: a client of the screen manager (userland's screens.c, libscreen).
 //   screenprobe COLOUR   opens a screen titled "screenprobe COLOUR" (red,
 //                        green, blue or white), fills it, and prints
 //                        "screenprobe: COLOUR on screen N, pid P". Then it

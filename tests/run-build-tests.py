@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Exercise target orchestration and launch/install gates with fake tool binaries."""
+"""Exercise target orchestration and launch/install gates with fake tool binaries.
+
+The kernel consumes a prepared userfs (kora assembles it): build.sh takes it
+from --userfs-dir, else $KORAOS_USERFS_DIR, else kora's build/userfs when the
+kernel is kora's submodule, and refuses to build without one."""
 
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
-import signal
-import time
 import tempfile
 import unittest
 
@@ -25,14 +28,14 @@ if '--build' not in args:
     directory = Path(args[args.index('-B')+1])
     source = args[args.index('-S')+1]
     variables = dict(a[2:].split('=',1) for a in args if a.startswith('-D') and '=' in a)
-    data = {'producer':source.rstrip('/').endswith('/cmake/userfs'),'variables':variables}
+    data = {'variables':variables}
     directory.mkdir(parents=True,exist_ok=True)
     (directory/'mock.json').write_text(json.dumps(data))
 else:
     directory = Path(args[args.index('--build')+1])
     data = json.loads((directory/'mock.json').read_text())
     variables = data['variables']
-    target = variables.get('KORAOS_TARGET','userfs')
+    target = variables['KORAOS_TARGET']
     if os.environ.get('BUILD_TEST_FAIL') == target: sys.exit(42)
     operation = args[args.index('--target')+1] if '--target' in args else ''
     if operation.startswith('install_'):
@@ -40,10 +43,6 @@ else:
         destination.mkdir(parents=True,exist_ok=True)
         name = 'kernel8-rpi3.img' if target=='hw_raspi3b' else 'kernel8-rpi4.img'
         (destination/name).write_bytes((directory/'kernel.img').read_bytes())
-    elif data['producer']:
-        (directory/'user').mkdir(exist_ok=True)
-        (directory/'user/hello.elf').write_bytes(b'ELF fixture')
-        (directory/'koraos.img').write_bytes(b'FAT fixture')
     else:
         (directory/'kernel.img').write_bytes(target.encode())
         (directory/'kernel.elf').write_bytes(target.encode())
@@ -71,19 +70,24 @@ class BuildTests(unittest.TestCase):
             "RPI_VERSION",
             "BOOTMNT",
             "KORA_QEMU_TARGET",
+            "KORAOS_USERFS_DIR",
         ):
             self.env.pop(key, None)
+        self.userfs = self.base / "kora userfs"
+        self.userfs.mkdir()
+        (self.userfs / "koraos.img").write_bytes(b"kora's FAT fixture")
         self.env.update(
             PATH=str(self.bin) + os.pathsep + self.env["PATH"],
             BUILD_TEST_LOG=str(self.log),
+            KORAOS_USERFS_DIR=str(self.userfs),
         )
 
     def tearDown(self):
         self.temp.cleanup()
 
-    def invoke(self, *args, ok=True, script="build.sh", env=None):
+    def invoke(self, *args, ok=True, script="build.sh", env=None, root=ROOT):
         result = subprocess.run(
-            [str(ROOT / script), "--build-dir", str(self.build), *args],
+            [str(root / script), "--build-dir", str(self.build), *args],
             cwd=self.base,
             env=env or self.env,
             text=True,
@@ -123,19 +127,14 @@ class BuildTests(unittest.TestCase):
         (directory / "koraos.img").write_bytes(b"prepared FAT fixture")
         return directory
 
-    def test_all_and_shared_producer(self):
+    def test_all_consume_the_prepared_userfs(self):
         self.invoke("--target", "all")
         self.assertCountEqual(self.selections(), TARGETS)
-        producers = [
-            c
-            for c in self.configs()
-            if not any(a.startswith("-DKORAOS_TARGET=") for a in c["args"])
-        ]
-        self.assertEqual(len(producers), 1)
-        shared = str(self.build / "userfs/aarch64")
-        for c in self.configs()[1:]:
-            self.assertIn("-DKORAOS_USERFS_DIR=" + shared, c["args"])
-        self.assertTrue((self.build / "userfs/aarch64/koraos.img").is_file())
+        self.assertEqual(len(self.configs()), len(TARGETS))
+        for c in self.configs():
+            self.assertIn("-DKORAOS_USERFS_DIR=" + str(self.userfs), c["args"])
+        self.assertEqual((self.userfs / "koraos.img").read_bytes(), b"kora's FAT fixture")
+        self.assertFalse((self.build / "userfs").exists())
         for target in TARGETS:
             self.assertTrue((self.build / "debug" / target / "kernel.img").is_file())
         self.assertEqual(
@@ -184,10 +183,39 @@ class BuildTests(unittest.TestCase):
             (directory / "koraos.img").read_bytes(), b"prepared FAT fixture"
         )
 
-    def test_producer_only(self):
-        self.invoke("--userfs-only")
-        self.assertEqual(self.selections(), [])
-        self.assertTrue((self.build / "userfs/aarch64/koraos.img").exists())
+    def test_userfs_only_is_koras(self):
+        result = self.invoke("--userfs-only", ok=False)
+        self.assertIn("kora", result.stdout)
+        self.assertEqual(self.calls(), [])
+
+    def test_no_userfs_builds_nothing(self):
+        env = self.env.copy()
+        del env["KORAOS_USERFS_DIR"]
+        result = self.invoke("--target", "qemu_virt", ok=False, env=env)
+        self.assertIn("--userfs-dir", result.stdout)
+        self.assertEqual(self.calls(), [])
+        # clean needs none.
+        self.invoke("clean", env=env)
+
+    def test_kora_checkout_supplies_its_userfs(self):
+        kora = self.base / "kora checkout"
+        kernel = kora / "kernel"
+        (kernel / "scripts").mkdir(parents=True)
+        shutil.copy2(ROOT / "build.sh", kernel / "build.sh")
+        shutil.copy2(ROOT / "scripts/userfs-dir.sh", kernel / "scripts/userfs-dir.sh")
+        (kora / "components.json").write_text("{}")
+        (kora / ".gitmodules").write_text("")
+        userfs = kora / "build/userfs"
+        userfs.mkdir(parents=True)
+        (userfs / "koraos.img").write_bytes(b"assembled by kora")
+        env = self.env.copy()
+        del env["KORAOS_USERFS_DIR"]
+        self.invoke("--target", "qemu_virt", env=env, root=kernel)
+        self.assertIn("-DKORAOS_USERFS_DIR=" + str(userfs.resolve()), self.configs()[0]["args"])
+        (userfs / "koraos.img").unlink()
+        self.log.unlink()
+        self.invoke("--target", "qemu_virt", env=env, root=kernel, ok=False)
+        self.assertEqual(self.calls(), [])
 
     def test_install_after_every_build_and_only_hardware(self):
         destination = self.base / "boot volume"
@@ -232,12 +260,6 @@ class BuildTests(unittest.TestCase):
         )
         self.assertFalse(destination.exists())
         self.assertFalse(any("install_hw" in c["args"] for c in self.calls()))
-
-    def test_failed_producer_does_not_build_kernels(self):
-        env = self.env.copy()
-        env["BUILD_TEST_FAIL"] = "userfs"
-        self.invoke("--target", "qemu_virt", ok=False, env=env)
-        self.assertEqual(self.selections(), [])
 
     def test_invalid_input_precedes_clean(self):
         self.build.mkdir()
@@ -335,94 +357,6 @@ class BuildTests(unittest.TestCase):
         )
         self.assertEqual(destination.read_bytes(), b"valid prior image")
         self.assertFalse(list(self.base.glob(".koraos-boot-image.*")))
-
-
-class LockTests(unittest.TestCase):
-    def test_terminated_owner_waits_for_child(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            base = Path(temporary)
-            pidfile = base / "pid"
-            lock = base / "lock"
-            code = (
-                "import os,time; from pathlib import Path; Path(%r).write_text(str(os.getpid())); time.sleep(30)"
-                % str(pidfile)
-            )
-            helper = ROOT / "scripts/with-userfs-lock.py"
-            owner = subprocess.Popen(
-                ["python3", str(helper), str(lock), "python3", "-c", code],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-            )
-            child = None
-            try:
-                deadline = time.monotonic() + 5
-                while not pidfile.exists() and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertTrue(pidfile.exists(), "lock child did not start")
-                child = int(pidfile.read_text())
-                owner.send_signal(signal.SIGTERM)
-                owner.communicate(timeout=5)
-                with self.assertRaises(ProcessLookupError):
-                    os.kill(child, 0)
-                second = subprocess.run(
-                    ["python3", str(helper), str(lock), "python3", "-c", "pass"],
-                    capture_output=True,
-                    timeout=5,
-                )
-                self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
-            finally:
-                if owner.poll() is None:
-                    owner.kill()
-                    owner.communicate()
-                if child:
-                    try:
-                        os.kill(child, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-
-    def test_killed_wrapper_retains_lock_until_child_exits(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            base = Path(temporary)
-            pidfile = base / "pid"
-            lock = base / "lock"
-            code = (
-                "import os,time; from pathlib import Path; Path(%r).write_text(str(os.getpid())); time.sleep(2)"
-                % str(pidfile)
-            )
-            helper = ROOT / "scripts/with-userfs-lock.py"
-            owner = subprocess.Popen(
-                ["python3", str(helper), str(lock), "python3", "-c", code],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            child = None
-            try:
-                deadline = time.monotonic() + 5
-                while not pidfile.exists() and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertTrue(pidfile.exists())
-                child = int(pidfile.read_text())
-                owner.kill()
-                owner.wait(timeout=5)
-                env = dict(os.environ, KORAOS_USERFS_LOCK_TIMEOUT="0.2")
-                second = subprocess.run(
-                    ["python3", str(helper), str(lock), "python3", "-c", "pass"],
-                    env=env,
-                    capture_output=True,
-                    timeout=5,
-                )
-                self.assertNotEqual(
-                    second.returncode, 0, "lock released with live orphan child"
-                )
-            finally:
-                if owner.poll() is None:
-                    owner.kill()
-                    owner.wait()
-                if child:
-                    try:
-                        os.kill(child, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
 
 
 if __name__ == "__main__":
