@@ -6,8 +6,8 @@
 // points to a glyph, sequences skipped, UTF-8 of every length, the map
 // sorted with the first glyph for each code point), the fallbacks,
 // fonts without a table, and every malformed font refused. Then Spleen
-// 8x16, converted as the build converts it (spleen_8x16_psf.h, made by
-// tests/run-host-tests.sh).
+// 8x16 as userland converts it (tests/host/fixtures/spleen-8x16.psf, as
+// spleen_8x16_psf.h, made by tests/run-host-tests.sh).
 
 #include "test.h"
 #include "libconsole/font.h"

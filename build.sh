@@ -10,33 +10,33 @@ Usage: ./build.sh [options] [clean]
                       first-seen order)
   --debug | --release Kernel configuration (default: Debug)
   --build-dir DIR     Build root (default: build beside this script)
-  --userfs-only       Build only the shared AArch64 user programs/FAT image
-  --userfs-dir DIR    Consume DIR/koraos.img without rebuilding userfs
+  --userfs-dir DIR    The prepared userfs, DIR/koraos.img (default:
+                      $KORAOS_USERFS_DIR, else kora's build/userfs when this
+                      kernel is kora's submodule); kora assembles it
   --install-to DIR    Install selected hardware targets after all builds pass
   --ramdisk SIZE      Embed a read-write ramdisk of SIZE (e.g. 16M, 1G) holding the
                       user programs; without it the kernel boots from the first
                       SD card, USB drive or VirtIO disk volume with /bin/init
   --storage-writable  Let the kernel write to SD cards and USB drives (default:
                       read-only); --sd-writable is an alias
-  --clean             Clean selected configuration/targets and owned userfs first
+  --clean             Clean selected configuration/targets first
   clean               Clean those outputs and exit
   --help              Show this help
 Legacy --qemu, --virt, --hw, --variant and --all flags are deprecated aliases.
-Userfs generation/consumption is serialized. Python3 is required for path/locking.
+Python3 is required for path checks.
 USAGE
 }
 fail() { echo "Error: $*" >&2; exit 1; }
 warn() { echo "Deprecated: $*" >&2; }
 require_value() { [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || fail "$1 requires a value"; }
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-original_args=("$@")
+source "$script_dir/scripts/userfs-dir.sh"
 build_root="${BUILD_DIR:-$script_dir/build}"
 build_type="${BUILD_TYPE:-Debug}"
 storage_writable=OFF
 ramdisk_size=""
 userfs_override=""
 install_dir=""
-userfs_only=0
 clean_first=0
 clean_only=0
 targets=()
@@ -82,7 +82,7 @@ while [[ $# -gt 0 ]]; do
         --install-to) require_value "$@"; install_dir="$2"; shift 2 ;;
         --storage-writable|--sd-writable) storage_writable=ON; shift ;;
         --ramdisk) require_value "$@"; ramdisk_size="$2"; shift 2 ;;
-        --userfs-only) userfs_only=1; shift ;;
+        --userfs-only) fail "--userfs-only is kora's now: $userfs_hint" ;;
         --clean) clean_first=1; shift ;;
         clean) clean_only=1; shift ;;
         --help|-h) usage; exit 0 ;;
@@ -91,8 +91,6 @@ while [[ $# -gt 0 ]]; do
 done
 [[ ${#targets[@]} -gt 0 ]] || add_target all
 case "$build_type" in Debug|debug) build_type=Debug; configuration=debug ;; Release|release) build_type=Release; configuration=release ;; *) fail "BUILD_TYPE must be Debug or Release" ;; esac
-[[ $userfs_only -eq 0 || -z "$userfs_override" ]] || fail "--userfs-only and --userfs-dir cannot be combined"
-[[ $userfs_only -eq 0 || -z "$install_dir" ]] || fail "--userfs-only cannot install kernels"
 [[ $clean_only -eq 0 || -z "$install_dir" ]] || fail "clean cannot install kernels"
 hardware_selected=0
 for target in "${targets[@]}"; do
@@ -110,11 +108,15 @@ broad = {os.path.realpath(path) for path in ("/", "/tmp", "/var/tmp", os.path.ex
 if root in broad or root == checkout or checkout.startswith(root + os.sep):
     sys.exit("Unsafe build root: " + root)
 PY
-if [[ -n "$userfs_override" ]]; then
+[[ -n "$userfs_override" ]] || userfs_override=$(default_userfs_dir "$script_dir")
+if [[ $clean_only -eq 0 ]]; then
+    [[ -n "$userfs_override" ]] || fail "No userfs: $userfs_hint"
     userfs_dir=$(normalize_path "$userfs_override")
-    [[ -s "$userfs_dir/koraos.img" && -f "$userfs_dir/koraos.img" ]] || fail "Prepared userfs image missing or empty: $userfs_dir/koraos.img"
+    [[ -s "$userfs_dir/koraos.img" && -f "$userfs_dir/koraos.img" ]] || fail "Prepared userfs image missing or empty: $userfs_dir/koraos.img; $userfs_hint"
+elif [[ -n "$userfs_override" ]]; then
+    userfs_dir=$(normalize_path "$userfs_override")
 else
-    userfs_dir="$build_root/userfs/aarch64"
+    userfs_dir=""
 fi
 if [[ -n "$install_dir" ]]; then install_dir=$(normalize_path "$install_dir"); fi
 # Validate every prospective clean path first, protecting prepared userfs even
@@ -122,54 +124,20 @@ if [[ -n "$install_dir" ]]; then install_dir=$(normalize_path "$install_dir"); f
 if [[ $clean_only -eq 1 || $clean_first -eq 1 ]]; then
     for target in "${targets[@]}"; do
         path="$build_root/$configuration/$target"
-        if [[ -n "$userfs_override" && ( "$userfs_dir" == "$path" || "$userfs_dir" == "$path/"* ) ]]; then
+        if [[ -n "$userfs_dir" && ( "$userfs_dir" == "$path" || "$userfs_dir" == "$path/"* ) ]]; then
             fail "Clean target contains prepared userfs: $path"
         fi
         [[ ! -L "$path" && "$(normalize_path "$path")" == "$path" ]] || fail "Refusing to clean a symlink path: $path"
     done
-    if [[ -z "$userfs_override" ]]; then
-        [[ ! -L "$userfs_dir" && "$(normalize_path "$userfs_dir")" == "$userfs_dir" ]] || fail "Refusing to clean a symlink userfs path: $userfs_dir"
-    fi
 fi
 mkdir -p "$build_root"
-# Keep the lock outside the producer directory; --clean must not remove it.
-# All operations in this build root share the lock, including prepared-image
-# consumers and cleans. External prepared images are the caller's responsibility.
-lock_path="$build_root/.userfs-aarch64.lock"
-lock_inherited=0
-if [[ "${KORAOS_USERFS_LOCK_PATH:-}" == "$lock_path" && -n "${KORAOS_USERFS_LOCK_FD:-}" ]]; then
-    if python3 - "$KORAOS_USERFS_LOCK_FD" "$lock_path" <<'PYLOCK'
-import os, sys
-try:
-    inherited = os.fstat(int(sys.argv[1]))
-    expected = os.stat(sys.argv[2])
-    valid = (inherited.st_dev, inherited.st_ino) == (expected.st_dev, expected.st_ino)
-except (ValueError, OSError):
-    valid = False
-sys.exit(0 if valid else 1)
-PYLOCK
-    then lock_inherited=1; fi
-fi
-if [[ $lock_inherited -eq 0 ]]; then
-    exec python3 "$script_dir/scripts/with-userfs-lock.py" "$lock_path" "$script_dir/build.sh" ${original_args[@]+"${original_args[@]}"}
-fi
 if [[ $clean_only -eq 1 || $clean_first -eq 1 ]]; then
-    if [[ $userfs_only -eq 0 ]]; then
-        for target in "${targets[@]}"; do rm -rf -- "$build_root/$configuration/$target"; done
-        rm -f -- "$build_root/compile_commands.json"
-    fi
-    if [[ -z "$userfs_override" ]]; then rm -rf -- "$userfs_dir"; fi
+    for target in "${targets[@]}"; do rm -rf -- "$build_root/$configuration/$target"; done
+    rm -f -- "$build_root/compile_commands.json"
     echo "Cleaned selected outputs under $build_root"
     [[ $clean_only -eq 0 ]] || exit 0
 fi
 jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
-if [[ -z "$userfs_override" ]]; then
-    cmake -S "$script_dir/cmake/userfs" -B "$userfs_dir" -G "Unix Makefiles" \
-        -DCMAKE_BUILD_TYPE="$build_type"
-    cmake --build "$userfs_dir" --parallel "$jobs"
-    [[ -s "$userfs_dir/koraos.img" ]] || fail "Producer did not create $userfs_dir/koraos.img"
-fi
-if [[ $userfs_only -eq 1 ]]; then echo "Userfs ready: $userfs_dir/koraos.img"; exit 0; fi
 copied_commands=0
 for target in "${targets[@]}"; do
     target_dir="$build_root/$configuration/$target"

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Host tests of the EDID decoder (user/libscreen/edid.c) and the display
-// tool (user/display.c) on the fake kernel. The EDIDs are built here, as a
-// monitor's would be: a 1920x1200 computer monitor (EDID 1.3, established,
+// Host tests of the EDID decoder (user/libscreen/edid.c); userland's
+// display_test.c tests the display tool with the same EDIDs. They are built
+// here, as a monitor's would be: a 1920x1200 computer monitor (EDID 1.3, established,
 // standard and detailed timings, its name) and an HDMI television (a
 // CTA-861 extension with video codes, HDMI's vendor block, audio and a
 // detailed timing of its own); then broken ones.
@@ -12,11 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "fake_syscall.h"
-
-#define main display_main
-#include "../display.c"
-#undef main
+#include "libscreen/edid.h"
 
 static unsigned char bytes[512];
 static size_t length;
@@ -212,120 +208,4 @@ static void broken(void) {
     CHECK(edid_preferred(&in) == NULL && in.name[0] == '\0', "no preferred mode, no name");
 }
 
-// The fake kernel: the framebuffer's size and the EDID.
-static int have_edid;
-
-static long kernel(long number, long a0, long a1, long a2, long a3) {
-    (void)a2;
-    (void)a3;
-    switch (number) {
-    case SYS_FB_INFO: {
-        struct fb_info *fb = (struct fb_info *)a0;
-        memset(fb, 0, sizeof *fb);
-        fb->width = 1920;
-        fb->height = 1200;
-        fb->bpp = 32;
-        fb->pitch = 1920 * 4;
-        return 0;
-    }
-    case SYS_DISPLAY_EDID: {
-        if (!have_edid) {
-            return 0;
-        }
-        size_t n = (size_t)a1 < length ? (size_t)a1 : length;
-        memcpy((void *)a0, bytes, n);
-        return (long)length;
-    }
-    }
-    return -1;
-}
-
-static int run(char *arg) {
-    char *argv[] = {"display", arg, NULL};
-    fake_reset_console();
-    fake_set_handler(kernel);
-    int status = display_main(arg != NULL ? 2 : 1, argv);
-    fflush(stdout);
-    fflush(stderr);
-    return status;
-}
-
-static int printed(const char *out, const char *err) {
-    const char *got = fake_output(1, NULL), *got_err = fake_output(2, NULL);
-    if (strcmp(got, out) != 0 || strcmp(got_err, err) != 0) {
-        test_printf("stdout:\n%s\nstderr:\n%s\n", got, got_err);
-        return 0;
-    }
-    return 1;
-}
-
-static void tool(void) {
-    monitor();
-    have_edid = 1;
-    CHECK(run(NULL) == 0, "display");
-    CHECK(printed("display: 1920x1200, 32 bits a pixel\n"
-                  "monitor: DEL DELL U2412M, EDID 1.3, 52x32 cm\n"
-                  "modes:\n"
-                  "  1920x1200 60 Hz (preferred)\n"
-                  "  1920x1080 60 Hz\n"
-                  "  1600x1200 60 Hz\n"
-                  "  1680x1050 60 Hz\n"
-                  "  1280x1024 75 Hz\n"
-                  "  1280x1024 60 Hz\n"
-                  "  1024x768 60 Hz\n"
-                  "  800x600 60 Hz\n"
-                  "  640x480 60 Hz\n"
-                  "  720x400 70 Hz\n",
-                  ""),
-          "the monitor shown");
-    television();
-    CHECK(run(NULL) == 0, "display, a television");
-    CHECK(printed("display: 1920x1200, 32 bits a pixel\n"
-                  "monitor: SAM TV, EDID 1.3, HDMI with audio\n"
-                  "modes:\n"
-                  "  3840x2160 60 Hz\n"
-                  "  1920x1080 60 Hz (preferred)\n"
-                  "  1920x1080 50 Hz\n"
-                  "  1920x1080i 60 Hz\n"
-                  "  1280x720 60 Hz\n"
-                  "  720x480 60 Hz\n"
-                  "  640x480 60 Hz\n",
-                  ""),
-          "the television shown");
-    have_edid = 0;
-    CHECK(run(NULL) == 0, "display without EDID");
-    CHECK(printed("display: 1920x1200, 32 bits a pixel\n"
-                  "monitor: no EDID (QEMU, virt, or no monitor at boot)\n",
-                  ""),
-          "no EDID");
-    CHECK(run("edid") == 1, "display edid without EDID");
-    CHECK(printed("", "display: no EDID (QEMU, virt, or no monitor at boot)\n"), "said so");
-    have_edid = 1;
-    monitor();
-    bytes[30] ^= 1;
-    CHECK(run(NULL) == 1, "an EDID that does not decode");
-    CHECK(printed("display: 1920x1200, 32 bits a pixel\n",
-                  "display: the monitor's EDID (128 bytes) does not decode: see display edid\n"),
-          "said so");
-    CHECK(run("edid") == 0, "display edid");
-    const char *out = fake_output(1, NULL);
-    CHECK(strncmp(out, "00 ff ff ff ff ff ff 00 10 ac 34 12 00 00 00 00\n", 48) == 0 &&
-              strlen(out) == 8 * 48,
-          "eight lines of hex: %s", out);
-    static const char usage[] = "usage: display [edid | WIDTHxHEIGHT | full]\n";
-    CHECK(run("modes") == 1 && printed("", usage), "a wrong argument");
-    CHECK(run("0x200") == 1 && printed("", usage) && run("320x") == 1 && printed("", usage) &&
-              run("x200") == 1 && printed("", usage) && run("320x200x") == 1 &&
-              printed("", usage),
-          "sizes that are not one");
-    CHECK(run("320x200") == 1 &&
-              printed("", "display: this console has no screen to size (run it on KoraCLI's or "
-                          "newcon's)\n"),
-          "the kernel console has no screen to size");
-    CHECK(run("full") == 1 &&
-              printed("", "display: this console has no screen to size (run it on KoraCLI's or "
-                          "newcon's)\n"),
-          "nor to make full");
-}
-
-TEST_MAIN(decode_monitor, decode_television, broken, tool)
+TEST_MAIN(decode_monitor, decode_television, broken)

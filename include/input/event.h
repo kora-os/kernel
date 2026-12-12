@@ -7,8 +7,8 @@
 // them from the drivers to one consumer through the queue in input/input.h and
 // gives them no meaning: turning keys into bytes or escape sequences, and
 // movements into a pointer on the screen, is the consumer's business (the
-// screen manager, user/screens.c; the tty adapter in input/input_tty.h while
-// none runs).
+// screen manager, userland's screens.c; the tty adapter in input/input_tty.h
+// while none runs).
 
 #define INPUT_EVENT_KEY_DOWN 1
 #define INPUT_EVENT_KEY_UP   2

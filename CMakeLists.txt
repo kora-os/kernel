@@ -96,25 +96,19 @@ file(GLOB LIBCONSOLE_SOURCES CONFIGURE_DEPENDS "${LIBCONSOLE_DIR}/*.c")
 set(KERNEL_SOURCES ${KERNEL_C_SOURCES} ${KERNEL_CXX_SOURCES} ${KERNEL_ASM_SOURCES} ${LIB_C_SOURCES}
     ${LIB_ASM_SOURCES} ${LIBCONSOLE_SOURCES})
 
-# Canonical kernel configurations consume the already prepared immutable
-# image; only the standalone userfs project is a producer for modern builds.
-if(KORAOS_TARGET)
-    if(NOT KORAOS_USERFS_DIR)
-        message(FATAL_ERROR "KORAOS_USERFS_DIR is required; build cmake/userfs first.")
-    endif()
-    get_filename_component(_userfs_dir "${KORAOS_USERFS_DIR}" ABSOLUTE
-        BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-    set(FS_IMAGE "${_userfs_dir}/koraos.img")
-    if(NOT EXISTS "${FS_IMAGE}" OR IS_DIRECTORY "${FS_IMAGE}")
-        message(FATAL_ERROR "Prepared userfs image not found: ${FS_IMAGE}; build cmake/userfs first.")
-    endif()
-    add_custom_target(filesystem_image DEPENDS "${FS_IMAGE}")
-else()
-    # Compatibility with old direct multi-variant CMake builds.
-    set(FS_IMAGE "${CMAKE_BINARY_DIR}/fs/koraos.img")
-    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/userfs.cmake")
-    koraos_add_userfs("${CMAKE_CURRENT_SOURCE_DIR}" "${FS_IMAGE}")
+# The kernel consumes a prepared, immutable userfs image (DIR/koraos.img):
+# kora assembles it from the kernel's probes, userland and KoraCLI.
+if(NOT KORAOS_USERFS_DIR)
+    message(FATAL_ERROR "KORAOS_USERFS_DIR is required: a directory holding the "
+        "koraos.img kora assembles (kora's ./build.sh --userfs-only).")
 endif()
+get_filename_component(_userfs_dir "${KORAOS_USERFS_DIR}" ABSOLUTE
+    BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+set(FS_IMAGE "${_userfs_dir}/koraos.img")
+if(NOT EXISTS "${FS_IMAGE}" OR IS_DIRECTORY "${FS_IMAGE}")
+    message(FATAL_ERROR "Prepared userfs image not found: ${FS_IMAGE}")
+endif()
+add_custom_target(filesystem_image DEPENDS "${FS_IMAGE}")
 
 # The embedded ramdisk (./build.sh --ramdisk SIZE): the shared userfs contents
 # in a FAT32 volume of SIZE, laid out in RAM at boot and read-write. The kernel
@@ -495,8 +489,8 @@ if(BUILD_HW_VARIANT)
 endif()
 # QEMU virt uses independent VirtIO input and never links Circle.
 
-# The libc (library, link and header checks, host unit tests; built on request,
-# or by the legacy userfs above, which links it into the user programs).
+# The libc (library, link and header checks, host unit tests; built on
+# request: user programs link it through the SDK, cmake/koraos-sdk.cmake).
 if(NOT TARGET koraos_libc)
     add_subdirectory(user/libc)
 endif()
