@@ -44,36 +44,9 @@ function(koraos_add_userfs SOURCE_ROOT IMAGE_PATH)
     koraos_add_user_program(jobdemo "${USER_DIR}/jobdemo.c" LIBS koraos_screen)
     koraos_add_user_program(condemo "${USER_DIR}/condemo.c" LIBS koraos_screen
         FLAGS -Wextra -Werror)
-    koraos_add_user_program(allocprobe "${SOURCE_ROOT}/tests/user/allocprobe.c")
-    # fpprobe checks FP/SIMD registers it filled by hand, so its own C code
-    # must not use them in between.
-    koraos_add_user_program(fpprobe "${SOURCE_ROOT}/tests/user/fpprobe.c"
-        "${SOURCE_ROOT}/tests/user/fpregs.S" FLAGS -mgeneral-regs-only)
-    koraos_add_user_program(schedprobe "${SOURCE_ROOT}/tests/user/schedprobe.c")
-    koraos_add_user_program(forbidprobe "${SOURCE_ROOT}/tests/user/forbidprobe.c")
-    koraos_add_user_program(threadprobe "${SOURCE_ROOT}/tests/user/threadprobe.c")
-    koraos_add_user_program(sumprobe "${SOURCE_ROOT}/tests/user/sumprobe.c")
-    koraos_add_user_program(portprobe "${SOURCE_ROOT}/tests/user/portprobe.c")
-    koraos_add_user_program(sigprobe "${SOURCE_ROOT}/tests/user/sigprobe.c")
-    koraos_add_user_program(wakeprobe "${SOURCE_ROOT}/tests/user/wakeprobe.c")
-    koraos_add_user_program(faultprobe "${SOURCE_ROOT}/tests/user/faultprobe.c")
-    koraos_add_user_program(inputprobe "${SOURCE_ROOT}/tests/user/inputprobe.c"
-        LIBS koraos_screen)
-    koraos_add_user_program(screenprobe "${SOURCE_ROOT}/tests/user/screenprobe.c"
-        LIBS koraos_screen)
-    koraos_add_user_program(conprobe "${SOURCE_ROOT}/tests/user/conprobe.c")
-    koraos_add_user_program(nsprobe "${SOURCE_ROOT}/tests/user/nsprobe.c")
-    koraos_add_user_program(writeprobe "${SOURCE_ROOT}/tests/user/writeprobe.c")
-    koraos_add_user_program(libcprobe "${SOURCE_ROOT}/tests/user/libcprobe.c"
-        "${USER_DIR}/libc/tests/setjmp_registers.S")
-    # A program declares its main thread's stack when it is linked (PT_GNU_STACK):
-    # 64 KB here, and for stackbig more than the kernel allows (1 MB).
-    koraos_add_user_program(stackprobe "${SOURCE_ROOT}/tests/user/stackprobe.c"
-        FLAGS -Wl,-z,stack-size=65536)
-    koraos_add_user_program(stackbig "${SOURCE_ROOT}/tests/user/stackprobe.c"
-        FLAGS -Wl,-z,stack-size=2097152)
-    koraos_add_user_program(breakprobe "${SOURCE_ROOT}/tests/user/breakprobe.c")
-    koraos_add_user_program(keyprobe "${SOURCE_ROOT}/tests/user/keyprobe.c")
+    # The probes the smoke test runs (tests/user/probes.cmake).
+    include("${SOURCE_ROOT}/tests/user/probes.cmake")
+    koraos_add_probes(USER_PROGRAM_ELVES OUTPUT_DIRECTORY "${USER_BUILD_DIR}")
 
     # MicroPython (cmake/micropython.cmake): the core and the port in a static
     # library, linked with the stack its stack check is set up for.
