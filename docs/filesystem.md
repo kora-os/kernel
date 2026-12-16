@@ -56,10 +56,9 @@ koraos.img ──(install, create-sd-image.sh)──▶ SD card boot partition
   volume of SIZE, copies the userfs contents in (keeping their directory
   order), and keeps only its non-zero 4 KiB runs, so even a `1G` ramdisk adds
   a few hundred KB to the kernel image. At boot
-  [`src/fs/ramdisk.c`](../src/fs/ramdisk.c) finds free RAM past the page pool
-  (on a Pi from the firmware's ARM memory size and board revision, so a Pi 4
-  with 2 GB or more puts a large ramdisk above its first gigabyte; on virt from
-  the device tree), zeroes it and copies the runs in. The ramdisk is
+  [`src/fs/ramdisk.c`](../src/fs/ramdisk.c) takes SIZE from the page pool (on a
+  Pi 4 with 2 GB or more above the first gigabyte, where it fits), zeroes it
+  and copies the runs in. Programs have that much less memory. The ramdisk is
   read-write; its changes last until the machine stops.
 - Without a ramdisk the boot volume is the first registered volume with a
   file at `/bin/init` (SD card, then USB drives; on virt a configured VirtIO

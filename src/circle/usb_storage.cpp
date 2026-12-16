@@ -20,6 +20,7 @@
 #include <circle/util.h>
 
 #include "arch/irq.h"
+#include "mm/frame_alloc.h"
 
 extern "C" void tfp_printf(const char *fmt, ...);
 
@@ -53,15 +54,29 @@ int transfer(Drive *d, uint32_t lba, uint32_t count, void *buf, bool write) {
     CUSBBulkOnlyMassStorageDevice *umsd = d->umsd;
     uint8_t *p = static_cast<uint8_t *>(buf);
     int rc = 0;
+    // A program's buffer may be in RAM the controller cannot reach (a Pi 4's
+    // fourth gigabyte): it goes through the window, which is in low memory.
+    bool bounce = !frame_is_low(buf, (size_t)count * BLK_SECTOR_SIZE);
+    uint32_t chunk = bounce ? kWindowSectors : kChunkSectors;
+    if (bounce) {
+        d->ra.valid = false;
+    }
     uint64_t flags = irq_save();
     irq_enable();
     while (count > 0) {
-        uint32_t n = count < kChunkSectors ? count : kChunkSectors;
+        uint32_t n = count < chunk ? count : chunk;
         int bytes = (int)(n * BLK_SECTOR_SIZE);
         umsd->Seek((u64)lba * BLK_SECTOR_SIZE);
-        if ((write ? umsd->Write(p, bytes) : umsd->Read(p, bytes)) != bytes) {
+        uint8_t *at = bounce ? d->window : p;
+        if (bounce && write) {
+            memcpy(at, p, bytes);
+        }
+        if ((write ? umsd->Write(at, bytes) : umsd->Read(at, bytes)) != bytes) {
             rc = BLK_ERR_IO;
             break;
+        }
+        if (bounce && !write) {
+            memcpy(p, at, bytes);
         }
         lba += n;
         count -= n;

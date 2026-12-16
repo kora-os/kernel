@@ -71,19 +71,17 @@ void kernel_main(uintptr_t dtb) {
   task_init_boot();
   printf_lock_init();
 
-  frame_alloc_init();
-#ifndef KORAOS_VIRT
-  // The firmware's device tree (x0 at entry) may lie in the pool: Circle
-  // reads it at USB bring-up, after the heap has taken pages.
-  if (dtb != 0 && dtb % 8 == 0 && dtb < frame_alloc_pool_end()) {
-    const uint8_t *fdt = (const uint8_t *)dtb;
-    uint32_t magic = (uint32_t)fdt[0] << 24 | (uint32_t)fdt[1] << 16 | (uint32_t)fdt[2] << 8 | fdt[3];
-    uint32_t size = (uint32_t)fdt[4] << 24 | (uint32_t)fdt[5] << 16 | (uint32_t)fdt[6] << 8 | fdt[7];
-    if (magic == 0xd00dfeed && size <= 1024 * 1024) {
-      frame_alloc_reserve(dtb, size);
-    }
+  // The page pool is all the RAM the board has past the kernel.
+  struct ram_range ram[RAM_RANGES_MAX];
+  uint64_t dma_end;
+  unsigned ram_count = ram_detect(dtb, ram, &dma_end);
+  frame_alloc_init(ram, ram_count, dma_end);
+  for (unsigned i = 0; i < ram_count; i++) {
+    printf("[memory] 0x%lx to 0x%lx\n", (unsigned long)ram[i].base,
+           (unsigned long)(ram[i].base + ram[i].size));
   }
-#endif
+  printf("[memory] %u MB for programs\n",
+         (unsigned)(frame_alloc_total_count() / ((1024 * 1024) / PAGE_SIZE)));
 
   // Exercise the kernel heap once before anything depends on it.
   int heap_rc = kmalloc_stress(2000, 1);

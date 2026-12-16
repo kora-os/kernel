@@ -18,7 +18,8 @@ void *memset(void *dest, int c, size_t n);
 
 static int live_runs;
 
-void *frame_alloc_pages(size_t count) {
+void *frame_alloc_run(size_t count, unsigned flags) {
+    (void)flags;
     void *p = NULL;
     if (count == 0 || posix_memalign(&p, PAGE_SIZE, count * PAGE_SIZE) != 0) {
         return NULL;

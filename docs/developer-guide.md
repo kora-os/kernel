@@ -59,7 +59,7 @@ Run `./build.sh` at least once. CMake writes `build/compile_commands.json`, whic
 `--ramdisk SIZE` (e.g. `16M`, `512M`, `1G`; K, M or G) embeds a read-write
 ramdisk holding the user programs and files, which becomes the boot volume.
 The kernel image only grows by the used parts (a few hundred KB, even for
-`1G`): the volume is laid out in RAM at boot, past the page pool, and its
+`1G`): the volume is laid out at boot in RAM taken from the page pool, and its
 changes last until the machine stops. A Pi 3 build refuses `1G` (1 GB of RAM
 in all); the kernel reports at boot if a ramdisk does not fit. Without
 `--ramdisk` the kernel boots from the first volume that has `/bin/init`: on a

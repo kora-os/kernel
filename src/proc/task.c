@@ -856,7 +856,7 @@ static int load_program(const char *name, struct loaded_prog *lp) {
     }
 
     size_t npages = ((size_t)f.size + PAGE_SIZE - 1) / PAGE_SIZE;
-    uint8_t *buf = frame_alloc_pages(npages);
+    uint8_t *buf = frame_alloc_run(npages, FRAME_HIGH | FRAME_RAW);
     if (buf == NULL) {
         fat32_close(&f);
         printf("spawn: out of memory reading '%s'\n", name);
@@ -933,7 +933,7 @@ static void copy_name(char *dst, const char *src) {
 // `stack_pages` of user stack, still UNUSED (not yet runnable). NULL if the
 // table or memory runs out; *full tells which.
 static task_t *thread_alloc(struct process *p, unsigned core, size_t stack_pages, bool *full) {
-    void *stack = frame_alloc_pages(stack_pages);
+    void *stack = frame_alloc_run(stack_pages, FRAME_HIGH);
     void *kstack = frame_alloc_pages(KSTACK_PAGES);
     task_t *t = stack != NULL && kstack != NULL ? task_alloc() : NULL;
     if (t == NULL) {

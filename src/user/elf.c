@@ -132,7 +132,7 @@ int elf_load(const void *data, size_t len, struct loaded_prog *out) {
     hi = page_up(hi);
     size_t pages = (size_t)((hi - lo) / PAGE_SIZE);
 
-    uint8_t *region = frame_alloc_pages(pages);
+    uint8_t *region = frame_alloc_run(pages, FRAME_HIGH);
     if (region == NULL) {
         return ELF_ERR_NOMEM;
     }
@@ -141,7 +141,7 @@ int elf_load(const void *data, size_t len, struct loaded_prog *out) {
     // maps any link address X to X + bias at runtime.
     uint64_t bias = (uint64_t)region - lo;
 
-    // Copy each loadable segment; frame_alloc_pages already zeroed the region,
+    // Copy each loadable segment; frame_alloc_run already zeroed the region,
     // so the BSS tail (p_memsz - p_filesz) needs no extra work.
     for (uint16_t i = 0; i < eh->e_phnum; i++) {
         const Elf64_Phdr *ph = phdr_at(data, eh, i);

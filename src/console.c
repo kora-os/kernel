@@ -105,8 +105,8 @@ void console_cmd_heap(const char *args) {
   printf("heap: %u live, %u allocated, %u failed, %u bad frees\n",
          (unsigned)st.live_allocs, (unsigned)st.total_allocs,
          (unsigned)st.failed_allocs, (unsigned)st.bad_frees);
-  printf("pages: %u of %u free\n", (unsigned)frame_alloc_free_count(),
-         (unsigned)frame_alloc_total_count());
+  printf("pages: %u of %u free, longest run %u\n", (unsigned)frame_alloc_free_count(),
+         (unsigned)frame_alloc_total_count(), (unsigned)frame_alloc_largest_run());
 }
 
 // Run the deterministic heap stress; the seed follows the uptime so repeated

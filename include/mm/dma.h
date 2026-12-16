@@ -5,8 +5,9 @@
 
 // DMA buffer helpers for bus-mastering peripherals (USB, and later others).
 //
-// Buffers come from the frame allocator, so they are zeroed, page-aligned, and
-// physically contiguous; under the flat identity map their virtual address is
+// Buffers come from the frame allocator's low memory, which every device reaches
+// (mm/frame_alloc.h), so they are zeroed, page-aligned, and physically
+// contiguous; under the flat identity map their virtual address is
 // also their physical address. Note that the VideoCore/legacy DMA on the
 // Broadcom SoCs sees a *bus* address (an alias of physical RAM), not the ARM
 // physical address; that translation is peripheral-specific and is handled where

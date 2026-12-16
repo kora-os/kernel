@@ -4,6 +4,7 @@
 
 #include "proc/user_mem.h"
 
+#include "arch/irq.h"
 #include "mm/frame_alloc.h"
 #include "mm/kmalloc.h"
 #include "proc/task.h"
@@ -16,11 +17,19 @@ void *user_pages_alloc(struct process *p, size_t pages) {
     if (run == NULL) {
         return NULL;
     }
-    void *base = frame_alloc_pages(pages);
+    void *base = frame_alloc_run(pages, FRAME_HIGH | FRAME_RAW);
     if (base == NULL) {
         kfree(run);
         return NULL;
     }
+    // Syscalls run with interrupts masked, and a run may be most of the RAM:
+    // zeroing it takes a good part of a second, too long for the sound, USB
+    // and the tick to wait. The run is not the process's yet, so nothing else
+    // can free it meanwhile.
+    uint64_t flags = irq_save();
+    irq_enable();
+    frame_zero_pages(base, pages);
+    irq_restore(flags);
     run->base = base;
     run->pages = pages;
     run->next = p->runs;
