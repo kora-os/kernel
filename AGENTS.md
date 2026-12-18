@@ -104,6 +104,12 @@ the roadmap; each component has its own handbook.
   the board and the memory map (`src/sys/machine.c`); libk's `code_sync`
   makes machine code a program wrote runnable (EL0 cache maintenance,
   `SCTLR_EL1.UCI`/`UCT`). `faultprobe` tests them.
+- The page pool is all the RAM the board has past the kernel, found at boot
+  (`src/mm/ram_detect.c`, `ram.c`; `src/mm/frame_alloc.c`,
+  `tests/host/frame_alloc_test.c`). Its first gigabyte is low memory, which
+  every device reaches: the kernel heap, Circle and `dma_alloc` take pages
+  there, programs get `FRAME_HIGH`. A driver that hands a program's buffer to
+  a device checks `frame_is_low` first.
 - The display's size is the firmware's on a Pi (`src/video/display.c`:
   `config.txt`'s `framebuffer_width`/`framebuffer_height`, else the
   monitor's mode; 1024x768 under QEMU and on virt, or without an answer).

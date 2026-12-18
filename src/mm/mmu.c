@@ -8,7 +8,7 @@
 #include "sys/machine.h"
 #ifndef KORAOS_VIRT
 #include "drivers/mailbox.h"
-#include "fs/ramdisk_image.h"
+#include "mm/ram.h"
 #endif
 #ifdef KORAOS_VIRT
 #include "platform/virt.h"
@@ -250,7 +250,7 @@ void mmu_machine_info(struct kmachine_info *out) {
                             (uint64_t)text_end);
 #else
         uint32_t revision = mailbox_board_revision();
-        machine_pi_layout(&machine, RPI_VERSION, revision, ramdisk_pi_ram_bytes(revision),
+        machine_pi_layout(&machine, RPI_VERSION, revision, ram_pi_bytes(revision),
                           (uint64_t)text_end, PBASE, DEVICE_BASE);
 #endif
         known = true;

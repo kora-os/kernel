@@ -16,9 +16,10 @@
 
 // new (HEAP_DMA30 etc.): Circle asks for a buffer a device can reach by DMA,
 // e.g. the bounce buffer the mass storage driver stages an unaligned transfer
-// through. The kernel heap is low in RAM, within every DMA window, so the type
-// only needs whole cache lines: the driver cleans and invalidates the buffer
-// around the transfer, which must not touch a neighbour's data.
+// through. The kernel heap is in low memory (mm/frame_alloc.h), within every
+// DMA window, so the type only needs whole cache lines: the driver cleans and
+// invalidates the buffer around the transfer, which must not touch a
+// neighbour's data.
 static void *dma_new(size_t nSize) {
     return kmalloc_aligned((nSize + DATA_CACHE_LINE_LENGTH_MAX - 1) & ~(size_t)(DATA_CACHE_LINE_LENGTH_MAX - 1),
                            DATA_CACHE_LINE_LENGTH_MAX);

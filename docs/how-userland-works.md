@@ -43,9 +43,9 @@ libk's thread start with `fn` and `arg`.
 ## Where a binary is placed
 
 All dynamic memory comes from a single **physical page allocator**
-([`src/mm/frame_alloc.c`](../src/mm/frame_alloc.c)): a fixed pool (128 MB, on
-virt at most half the RAM past the kernel) of 4 KB pages that begins just past
-the kernel image. Because the MMU uses a **flat
+([`src/mm/frame_alloc.c`](../src/mm/frame_alloc.c)): a pool of 4 KB pages that
+is all the RAM the board has past the kernel image, found at boot
+([`src/mm/ram_detect.c`](../src/mm/ram_detect.c)). Because the MMU uses a **flat
 identity map** (see below), a physical page returned by the allocator is usable
 as-is at the same address by both the kernel and EL0, there is no separate
 "map it into the process" step.
@@ -75,25 +75,27 @@ runs the program never freed.
 
 ## The memory map
 
-![The memory map of a 1 GB Pi 3: the kernel, the frame pool and what it holds, and the RAM after it](images/memory-map.svg)
+![The memory map of a 1 GB Pi 3: the kernel, the frame pool and what it holds, and the GPU's memory](images/memory-map.svg)
 
-The map above is a 1 GB Pi 3, not to scale. From address 0:
+The map above is a 1 GB Pi 3, not to scale. From address 0 (the kernel's own
+addresses change a little from build to build):
 
 | Range | What | Size |
 |-------|------|------|
 | `0x0` | The firmware's page: the ARM stub, the secondary cores' spin table, the device tree's address. Read-only, so writes through `NULL` fault | 4 KB |
-| `0x80000` to `0x400000` | Kernel code: the kernel, Circle and their constants, read-only and executable. The end is rounded up to 2 MB, the MMU's block size | 3.5 MB |
-| `0x400000` to `0xA48000` | Kernel data and BSS: the pool's bitmap, the page tables, the 2 MB coherent area for the mailbox and DMA, the 64 KB boot stack. Fixed when the kernel is linked | 6.3 MB |
-| `0xA48000` up | The frame pool (`src/mm/frame_alloc.c`): every page anything allocates while running | 128 MB |
-| after the pool | The ramdisk, when the kernel is built with `--ramdisk SIZE` | `SIZE` |
-| up to the GPU's share | Unused | about 820 MB |
+| `0x80000` to `0x200000` | Kernel code: the kernel, Circle and their constants, read-only and executable. The end is rounded up to 2 MB, the MMU's block size | 1.5 MB |
+| `0x200000` to `0x849000` | Kernel data and BSS: the pool's bitmap, the page tables, the 2 MB coherent area for the mailbox and DMA, the 64 KB boot stack. Fixed when the kernel is linked | 6.3 MB |
+| `0x849000` up to the GPU's share | The frame pool (`src/mm/frame_alloc.c`): every page anything allocates while running | about 950 MB |
 | the GPU's share | The firmware's memory (`gpu_mem`), the framebuffer included, which the kernel maps non-cacheable | 64 MB by default |
 | `0x3F000000` | Peripherals (MMIO) | 16 MB |
 
 ### What the pool holds
 
 The pool is the only memory handed out at run time: pages of 4 KB, one bit
-each, taken first-fit as contiguous runs. It holds:
+each (a static array, 32 KB a gigabyte), taken first-fit as contiguous runs.
+Its size is the firmware's answer on a Pi (the ARM's share of the first
+gigabyte, and the board revision for the RAM above) and the device tree's on
+virt; the kernel prints the ranges at boot (`[memory]`). It holds:
 
 - **the kernel heap** (`kmalloc`), which the kernel and Circle's USB stack
   allocate from, and the DMA buffers (`dma_alloc`);
@@ -102,38 +104,55 @@ each, taken first-fit as contiguous runs. It holds:
   its stacks, its page runs from `alloc_pages`, where the libc's `malloc`
   pools and MicroPython's heap live, and its screen's pixels. A screen is the
   display's size, so about 8 MB at 1920x1080. The framebuffer the monitor
-  shows is not in the pool: the firmware allocates it in the GPU's share.
+  shows is not in the pool: the firmware allocates it in the GPU's share;
+- **the ramdisk**, when the kernel is built with `--ramdisk SIZE`: taken at
+  boot and kept, so it leaves that much less to programs.
 
 ### How much one program can have
 
-Everything above shares the pool, so no program can have more than 128 MB,
-and in practice it has what the others leave: after boot, with KoraCLI on a
-1920x1080 display, about 29000 of the 32767 pages are free. One allocation
-also needs one contiguous run, because there is no paging to join scattered
-pages: as programs come and go, the largest free run can be smaller than the
-free total. A `malloc` above 256 KB gets a run of its own; smaller ones come
-from 64 KB pools. A stack is at most 1 MB (`-Wl,-z,stack-size=N` for the
-main thread, `thread_create_stack` for the others).
+Everything above shares the pool, so a program can have what the others
+leave: on a 1 GB Pi 3, with KoraCLI on a 1920x1080 display, over 900 MB. One
+allocation also needs one contiguous run, because there is no paging to join
+scattered pages: as programs come and go, the longest free run can be shorter
+than the free total (the debug console's `heap` prints both). A `malloc`
+above 256 KB gets a run of its own; smaller ones come from 64 KB pools. A
+stack is at most 1 MB (`-Wl,-z,stack-size=N` for the main thread,
+`thread_create_stack` for the others).
 
-### The RAM the pool does not use
+`alloc_pages` hands out zeroed pages, and zeroing hundreds of MB takes a
+noticeable part of a second. Interrupts stay open meanwhile, but the kernel
+does nothing else: other programs wait at their next system call.
 
-The pool has a fixed size, so the RAM after it (and after the ramdisk) is
-unused: about 820 MB on a 1 GB Pi 3, and on a Pi 4 also everything above
-1 GB. Only the ramdisk can use it. The pool's bitmap is a static array, 4 KB
-for 128 MB, so covering all the RAM would be cheap (32 KB a GB); what a
-larger pool needs is a rule for sharing the RAM with the ramdisk.
+### Low memory
+
+Not every device reaches all the RAM of a Pi 4 with more than 1 GB: the
+firmware and the older DMA engines take 30-bit addresses, and the USB
+controller cannot safely use the fourth gigabyte. So the pool has a **low**
+part, the first gigabyte, as an Amiga had chip memory:
+
+- the kernel, its heap, Circle's drivers and `dma_alloc` take pages there
+  only;
+- programs (their images, stacks and page runs) and the ramdisk get the RAM
+  above it first, and low memory when that is full.
+
+A board with 1 GB or less has only the low part, which all share. A driver
+that is given a program's buffer asks `frame_is_low` before a device
+transfers into it, and goes through a buffer of its own otherwise, as the USB
+drives do.
 
 ### On a Pi 4 and on virt
 
 - **Pi 4:** the same layout. Its coherent area is 4 MB (Circle's xHCI driver
-  needs it), so the pool starts at `0xC49000`. Its peripherals are at
-  `0xFE000000`, mapped from `0xFC000000` with the PCIe bridge; the RAM above
-  1 GB, up to there, is only for the ramdisk.
+  needs it), so the pool starts about 2 MB higher. Its peripherals are at
+  `0xFE000000`, mapped from `0xFC000000` with the PCIe bridge. The pool is the
+  RAM below the GPU's share and the RAM from 1 GB up to `0xFC000000`. The MMU
+  maps the low 4 GB, so an 8 GB board uses a little under 4 GB.
 - **virt:** RAM starts at `0x40000000` and the kernel at `0x40080000`; the
   device tree gives the RAM's size and the devices. The framebuffer (ramfb,
-  4 MB) is in the kernel's BSS, and the pool takes at most half the RAM after
-  the kernel, so in QEMU's default 256 MB it is about 120 MB and the ramdisk
-  still fits after it.
+  4 MB) is in the kernel's BSS. The pool is all the RAM after the kernel,
+  without the device tree and the ranges it reserves, up to the 4 GB the MMU
+  maps. Nothing on virt needs low memory; its first gigabyte counts as that,
+  so a machine with more is used as a Pi 4 is.
 
 ## Several programs at once
 
@@ -208,9 +227,8 @@ everywhere. The mappings distinguish code, ordinary RAM, coherent RAM and device
 On virt, RAM starts at `0x40000000`; the DTB supplies its size and device
 locations. Code mappings cover the aligned kernel text range, while other RAM
 holds loaded EL0 programs. Coherent DMA/framebuffer blocks are Normal
-non-cacheable memory. The allocator's pool takes at most half the RAM after
-the image (up to 128 MB), excluding DTB/reserved regions. These platform differences
-preserve the same flat, open memory model and process ABI.
+non-cacheable memory. The allocator's pool is the RAM after the image,
+excluding DTB/reserved regions. These platform differences preserve the same flat, open memory model and process ABI.
 
 The only hardware-enforced protections are:
 

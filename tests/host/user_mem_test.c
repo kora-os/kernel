@@ -19,12 +19,36 @@ static int records_live;
 static bool fail_frames;
 static bool fail_records;
 
-void *frame_alloc_pages(size_t count) {
+void *memset(void *dest, int c, size_t n);
+
+void *frame_alloc_run(size_t count, unsigned flags) {
     if (fail_frames || count == 0) {
         return NULL;
     }
+    CHECK(flags == (FRAME_HIGH | FRAME_RAW), "a program's pages: high first, zeroed later");
     frames_live++;
-    return malloc(count * 4096);
+    return memset(malloc(count * 4096), 0xa5, count * 4096);
+}
+
+// Zeroing must have interrupts open, and leave them as they were.
+static bool irqs_open;
+
+uint64_t irq_save(void) {
+    return 7;
+}
+
+void irq_enable(void) {
+    irqs_open = true;
+}
+
+void irq_restore(uint64_t flags) {
+    CHECK(flags == 7, "irq_restore(%lu)", (unsigned long)flags);
+    irqs_open = false;
+}
+
+void frame_zero_pages(void *pages, size_t count) {
+    CHECK(irqs_open, "zeroing with interrupts masked");
+    memset(pages, 0, count * 4096);
 }
 
 void frame_free_pages(void *pages, size_t count) {
@@ -52,6 +76,8 @@ static void test_alloc_free(void) {
     void *b = user_pages_alloc(&t, 5);
     void *c = user_pages_alloc(&t, 2);
     CHECK(a && b && c, "allocations failed");
+    CHECK(((char *)b)[0] == 0 && ((char *)b)[5 * 4096 - 1] == 0, "pages not zeroed");
+    CHECK(!irqs_open, "interrupts left open");
     size_t runs = 0;
     CHECK(user_pages_count(&t, &runs) == 8 && runs == 3, "count %zu pages in %zu runs",
           user_pages_count(&t, NULL), runs);

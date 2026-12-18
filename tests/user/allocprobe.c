@@ -5,6 +5,7 @@
 #include "libk/koraos.h"
 
 #define SLOTS 96
+#define LARGE_PAGES (256ul * 1024 * 1024 / KORAOS_PAGE_SIZE)
 
 static unsigned char *blocks[SLOTS];
 static size_t sizes[SLOTS];
@@ -59,6 +60,48 @@ static int check_pages(void) {
     if (free_pages(run) != 0 || free_pages(run) != -1) {
         return fail("free_pages did not free exactly once", 14);
     }
+    return 0;
+}
+
+// One run longer than the 128 MB the whole pool once was, where the machine
+// has that much free: zeroed throughout, each page a page of its own (RAM that
+// is not there, or is there twice, shows), and all of it given back.
+static int check_large(void) {
+    struct sysinfo info;
+    if (sysinfo(&info) != 0) {
+        return fail("sysinfo failed", 15);
+    }
+    unsigned long before = info.pages_free;
+    unsigned long count = before / 2;
+    if (count > LARGE_PAGES) {
+        count = LARGE_PAGES;
+    }
+    unsigned char *run = alloc_pages(count);
+    if (run == NULL) {
+        return fail("no run of half the free pages", 16);
+    }
+    for (int round = 0; round < 2; round++) {
+        for (unsigned long i = 0; i < count; i++) {
+            unsigned long *page = (unsigned long *)(run + i * KORAOS_PAGE_SIZE);
+            const unsigned long words = KORAOS_PAGE_SIZE / sizeof(unsigned long);
+            if (round == 0) {
+                for (unsigned long w = 0; w < words; w++) {
+                    if (page[w] != 0) {
+                        return fail("a large run not zeroed", 17);
+                    }
+                }
+                page[0] = i + 1;
+                page[words - 1] = ~i;
+            } else if (page[0] != i + 1 || page[words - 1] != ~i) {
+                return fail("two pages of a large run are the same RAM", 18);
+            }
+        }
+    }
+    // (The kernel's record of the run may leave it a page of its heap.)
+    if (free_pages(run) != 0 || sysinfo(&info) != 0 || info.pages_free + 1 < before) {
+        return fail("a large run was not given back", 19);
+    }
+    printf("allocprobe: %lu MB in one run\n", count / (1024 * 1024 / KORAOS_PAGE_SIZE));
     return 0;
 }
 
@@ -147,6 +190,9 @@ static int check_heap(void) {
 int main(void) {
     rng = (unsigned)getpid() * 2654435761u;
     int rc = check_pages();
+    if (rc == 0) {
+        rc = check_large();
+    }
     if (rc == 0) {
         rc = check_heap();
     }

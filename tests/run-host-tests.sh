@@ -77,6 +77,7 @@ run_test synth src/drivers/synth.c
 run_test sound_follow src/drivers/sound_follow.c
 run_test readahead src/drivers/readahead.c
 run_test ramdisk_image src/fs/ramdisk_image.c
+run_test ram src/mm/ram.c
 run_test fault src/proc/fault.c
 run_test machine src/sys/machine.c
 run_test input src/input/input.c
@@ -87,6 +88,7 @@ run_test hid_keyboard src/input/hid_keyboard.c
 TEST_FLAGS=(-DKORAOS_HOST_TEST)
 run_test display src/video/display.c
 run_test kmalloc src/mm/kmalloc.c src/mm/kmalloc_stress.c src/arch/spinlock.c
+run_test frame_alloc src/mm/frame_alloc.c src/arch/spinlock.c
 TEST_FLAGS=(-DKORAOS_HOST_TEST -pthread)
 run_test spinlock src/arch/spinlock.c
 # The same test on the compiler-atomic fallback (what non-arm64 hosts build).
