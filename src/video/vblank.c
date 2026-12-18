@@ -142,9 +142,7 @@ enum blank_verdict blank_pace_interrupt(struct blank_pace *pace, uint64_t now_us
     pace->blanks++;
     bool display_rate = period >= MIN_PERIOD_US && period <= MAX_PERIOD_US;
     if (display_rate) {
-        pace->period_us = pace->period_us == 0
-                              ? (uint32_t)period
-                              : (uint32_t)((pace->period_us * 7ul + period + 4) / 8);
+        pace->periods[pace->period_count++ % BLANK_PERIODS] = (uint32_t)period;
     }
     pace->good = display_rate ? pace->good + 1 : 0;
     if (pace->pacing) {
@@ -158,5 +156,18 @@ enum blank_verdict blank_pace_interrupt(struct blank_pace *pace, uint64_t now_us
 }
 
 uint32_t blank_pace_hz(const struct blank_pace *pace) {
-    return pace->period_us == 0 ? 0 : (1000000u + pace->period_us / 2) / pace->period_us;
+    unsigned count = pace->period_count < BLANK_PERIODS ? pace->period_count : BLANK_PERIODS;
+    if (count == 0) {
+        return 0;
+    }
+    uint32_t sorted[BLANK_PERIODS];
+    for (unsigned i = 0; i < count; i++) {
+        unsigned at = i;
+        for (; at > 0 && sorted[at - 1] > pace->periods[i]; at--) {
+            sorted[at] = sorted[at - 1];
+        }
+        sorted[at] = pace->periods[i];
+    }
+    uint32_t median = sorted[count / 2];
+    return (1000000u + median / 2) / median;
 }

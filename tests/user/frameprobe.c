@@ -8,6 +8,13 @@
 //
 //   frameprobe        all of it
 //   frameprobe rate   the frame rate alone, for a person to read
+//   frameprobe bars [SECONDS]
+//                     for a person to watch, 10 seconds: white bars moving
+//                     over black, a picture a flip. Each buffer is painted
+//                     red as soon as the display should have left it, so a
+//                     flash of red is a flip that was not done when the
+//                     kernel said so, and a bar broken across its height is
+//                     tearing.
 #include "libk/koraos.h"
 #include "libscreen/screen.h"
 
@@ -138,6 +145,43 @@ static void flips(void) {
     printf("frameprobe: flips at frames %ld\n", at);
 }
 
+static int bars(unsigned seconds) {
+    struct display_state st;
+    if (fb_claim(1) != 0 || display_state(&st) != 0 || st.buffers[1] == 0) {
+        printf("frameprobe: FAIL two buffers to flip\n");
+        return 1;
+    }
+    int bit = sig_alloc(-1);
+    display_frames(bit);
+    unsigned width = st.width / 16, pictures = 0;
+    unsigned long first = st.frame, start = counter();
+    while (counter() - start < seconds * counter_hz()) {
+        display_state(&st);
+        unsigned back = st.shown ^ 1, shift = pictures * 8 % (width * 4);
+        fill(&st, back, 0x00FF0000);
+        for (unsigned y = 0; y < st.height; y++) {
+            unsigned *row = (unsigned *)(st.buffers[back] + (unsigned long)y * st.pitch);
+            for (unsigned x = 0; x < st.width; x++) {
+                row[x] = (x + width * 4 - shift) % (width * 4) < width ? 0x00FFFFFF : 0;
+            }
+        }
+        long at = display_flip();
+        if (at < 0) {
+            printf("frameprobe: FAIL flip\n");
+            failures++;
+            break;
+        }
+        pictures++;
+        wait_for(bit, (unsigned long)at);
+    }
+    unsigned long frames = frame_now() - first;
+    display_frames(-1);
+    sig_free(bit);
+    fb_claim(0);
+    printf("frameprobe: bars: %u pictures in %lu frames\n", pictures, frames);
+    return failures != 0;
+}
+
 int main(int argc, char **argv) {
     struct display_state st;
     if (display_state(&st) != 0 || st.buffers[0] == 0) {
@@ -147,7 +191,10 @@ int main(int argc, char **argv) {
     }
     printf("frameprobe: %ux%u, %u buffer%s, frames by %s\n", st.width, st.height,
            st.buffers[1] != 0 ? 2 : 1, st.buffers[1] != 0 ? "s" : "", source_name(st.source));
-    frame_signal(&st);
+    int watch_bars = argc > 1 && !strcmp(argv[1], "bars");
+    if (!watch_bars) {
+        frame_signal(&st);
+    }
     if (argc > 1 && !strcmp(argv[1], "rate")) {
         return failures != 0;
     }
@@ -155,6 +202,11 @@ int main(int argc, char **argv) {
     if (borrowed && screens_borrow() != 0) {
         printf("frameprobe: FAIL borrow the display\n");
         return 1;
+    }
+    if (watch_bars) {
+        int seconds = argc > 2 ? atoi(argv[2]) : 10;
+        int result = bars(seconds > 0 ? (unsigned)seconds : 10);
+        return (borrowed && screens_return() != 0) || result;
     }
     flips();
     if (borrowed) {

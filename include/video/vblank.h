@@ -33,11 +33,13 @@ struct vblank_info {
 bool vblank_info(struct vblank_info *out);
 
 // The blanks' pace, all zero to begin with.
+#define BLANK_PERIODS 15
 struct blank_pace {
     uint64_t blanks;         // seen
     uint64_t last_us;        // the last blank
     uint64_t last_entry_us;  // the last interrupt, a blank or not
-    uint32_t period_us;      // between blanks, smoothed
+    uint32_t periods[BLANK_PERIODS];  // the latest between blanks, in microseconds
+    unsigned period_count;   // ever measured
     unsigned good;           // blanks in a row at a display's rate
     unsigned close;          // interrupts in a row far too close
     bool pacing;             // they pace frames
@@ -53,5 +55,8 @@ enum blank_verdict {
 // An interrupt at `now_us`; `blank`: vblank_ack's answer.
 enum blank_verdict blank_pace_interrupt(struct blank_pace *pace, uint64_t now_us, bool blank);
 
-// The blanks' rate in hertz, rounded; 0 before it is known.
+// The blanks' rate in hertz, rounded; 0 before it is known. From the median
+// of the latest periods: an interrupt handled late (a core with interrupts
+// masked) gives a long one and a short one, and a blank missed a double one,
+// which a mean would take in.
 uint32_t blank_pace_hz(const struct blank_pace *pace);

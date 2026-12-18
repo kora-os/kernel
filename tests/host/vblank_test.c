@@ -133,6 +133,25 @@ static void test_pace(void) {
         CHECK(last == BLANK_TRUSTED && blank_pace_hz(&q) == rates[i], "%u Hz: %u", rates[i],
               blank_pace_hz(&q));
     }
+    // Interrupts handled late at boot, as on a real Pi 3 (56 Hz reported for
+    // a 60 Hz display): the rate comes right once they are on time, and late
+    // or missed ones do not move it.
+    struct blank_pace late = {0};
+    uint64_t due = 1000000;
+    static const unsigned delays[] = {0, 1200, 2400, 3600};
+    for (unsigned n = 0; n < 4; n++) {
+        blank_pace_interrupt(&late, (due += 16667) + delays[n], true);
+    }
+    CHECK(late.pacing && blank_pace_hz(&late) == 56, "a first guess: %u", blank_pace_hz(&late));
+    for (int n = 0; n < BLANK_PERIODS; n++) {
+        blank_pace_interrupt(&late, due += 16667, true);
+    }
+    CHECK(blank_pace_hz(&late) == 60, "then right: %u", blank_pace_hz(&late));
+    for (int n = 0; n < 200; n++) {
+        due += n % 10 == 0 ? 2 * 16667 : 16667;                     // missed
+        blank_pace_interrupt(&late, due + (n % 5 == 0) * 9000, true);  // late
+        CHECK(blank_pace_hz(&late) == 60, "kept at %d: %u", n, blank_pace_hz(&late));
+    }
     // Never at a display's rate.
     struct blank_pace slow = {0};
     for (int n = 1; n < 20; n++) {

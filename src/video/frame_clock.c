@@ -14,7 +14,8 @@
 #include "peripherals/irq.h"
 #include "video/vblank.h"
 
-#define WATCH_HZ 10  // the timer's rate while the blanks pace frames
+#define WATCH_HZ 10     // the timer's rate while the blanks pace frames
+#define RATE_BLANKS 16  // blanks between two looks at their rate
 
 static uint64_t timer_interval;  // counter ticks between timer interrupts
 static uint64_t timer_deadline;
@@ -73,6 +74,11 @@ static void vblank_isr(void *ctx) {
         frame_tick();
         break;
     case BLANK_FRAME:
+        // The first blanks come while the kernel boots, with interrupts
+        // masked for long: their rate is only a first guess.
+        if (pace.blanks % RATE_BLANKS == 0) {
+            frame_set_source(FRAME_SOURCE_VSYNC, blank_pace_hz(&pace));
+        }
         frame_tick();
         break;
     case BLANK_STORM:
