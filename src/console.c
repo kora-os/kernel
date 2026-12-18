@@ -16,6 +16,8 @@
 #include "arch/smp.h"
 #include "proc/task.h"
 #include "utils.h"
+#include "video/frame.h"
+#include "video/vblank.h"
 
 // conlog: the consoles copy what they show to the serial line (tty.c, and
 // user consoles through the conlog syscall), and this console stops echoing
@@ -107,6 +109,33 @@ void console_cmd_heap(const char *args) {
          (unsigned)st.failed_allocs, (unsigned)st.bad_frees);
   printf("pages: %u of %u free, longest run %u\n", (unsigned)frame_alloc_free_count(),
          (unsigned)frame_alloc_total_count(), (unsigned)frame_alloc_largest_run());
+}
+
+// The display's frames: what paces them, the count, the buffers and flips.
+void console_cmd_frames(const char *args) {
+  (void)args;
+  static const char *const sources[] = {"none", "timer", "vertical blank"};
+  struct display_state st;
+  frame_state(&st);
+  uint64_t flips, blanks;
+  uint32_t longest_us;
+  bool stormed;
+  frame_flip_stats(&flips, &longest_us);
+  frame_clock_stats(&blanks, &stormed);
+  printf("frames: %lu by the %s, %u Hz\n", (unsigned long)st.frame,
+         sources[st.source < 3 ? st.source : 0], (unsigned)st.hz);
+  printf("vertical blanks seen: %lu%s\n", (unsigned long)blanks,
+         stormed ? " (their interrupt did not clear: stopped)" : "");
+  struct vblank_info valve;
+  if (vblank_info(&valve)) {
+    printf("from %s: control 0x%x 0x%x, interrupts 0x%x (the blank's 0x%x), status 0x%x\n",
+           valve.name, (unsigned)valve.control, (unsigned)valve.v_control,
+           (unsigned)valve.int_enable, (unsigned)valve.ours, (unsigned)valve.int_status);
+  }
+  printf("buffers: 0x%lx 0x%lx, %u shown%s\n", (unsigned long)st.buffers[0],
+         (unsigned long)st.buffers[1], (unsigned)st.shown,
+         st.pending ? ", a flip waits" : "");
+  printf("flips: %lu, the longest call %u us\n", (unsigned long)flips, (unsigned)longest_us);
 }
 
 // Run the deterministic heap stress; the seed follows the uptime so repeated
@@ -301,6 +330,7 @@ console_command_t commands[] = {
     {"irqs", "Show interrupt counters and the system tick", console_cmd_irqs},
     {"heap", "Show kernel heap and page pool usage", console_cmd_heap},
     {"heaptest", "Stress the kernel heap", console_cmd_heaptest},
+    {"frames", "Show the display's frames, buffers and flips", console_cmd_frames},
     {"tasks", "List tasks and kernel stack use", console_cmd_tasks},
     {"cpus", "List cores, their ticks and current tasks", console_cmd_cpus},
     {"keylog", "Trace input events (on or off)", console_cmd_keylog},

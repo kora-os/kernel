@@ -84,6 +84,9 @@ kernel dispatches them in [`src/sys/syscall.c`](../src/sys/syscall.c).
 | 74 | `sound_write` | `long sound_write(const short *frames, size_t count)` | frames queued (all unless a break), or `-1` no sound device or bad pointer |
 | 75 | `sound_play` | `int sound_play(const struct sound_note *note)` | `0` queued, `1` a break stopped the wait, or `-1` bad note, no sound device or bad pointer |
 | 76 | `sound_voice` | `int sound_voice(unsigned int voice)` | the notes on the voice, or `-1` no such voice or no sound device |
+| 77 | `display_frames` | `int display_frames(int bit)` | `0`, or `-1` bit not allocated or too many watchers |
+| 78 | `display_state` | `int display_state(struct display_state *out)` | `0`, or `-1` bad pointer |
+| 79 | `display_flip` | `long display_flip(void)` | the frame the flip shows from, or `-1` not the display's holder, one buffer, or a flip waits |
 
 ## Notes per call
 
@@ -524,6 +527,42 @@ as it was read at boot:
   program decodes them with `user/libscreen/edid.c` (`edid_decode`), as
   the `display` tool does.
 
+The display has two buffers where the board can show either (a Pi's
+framebuffer twice the display's height, two ramfb buffers on virt), and
+**frames** pace them (`src/video/frame.c`, `frame_clock.c`). A frame is the
+display's vertical blank where the board reports one: on a Pi, the interrupt
+of the pixel valve that feeds the display (`src/video/vblank.c`). Elsewhere,
+and on a Pi until three blanks have come at a display's rate, the virtual
+timer ticks frames at `DISPLAY_TIMER_HZ` (60); should the blanks stop, it
+paces them again.
+
+- **`display_frames(bit)`** sets the calling thread's signal `bit` at every
+  frame, for any program, so it can draw once a frame: `sig_wait` on it.
+  Asking again changes the bit; `-1` stops it, as do freeing the bit and the
+  thread's end. At most 32 threads watch at once.
+- **`display_state`** fills `struct display_state`: the frames counted since
+  boot, which source paces them and at what rate, the buffers' addresses
+  (`buffers[1]` is `0` with one buffer), which is shown, and the frame the
+  last flip shows from, with `pending` set until that frame has begun.
+- **`display_flip`**, by the program holding the display (`fb_claim`), shows
+  the buffer not shown from the next frame on, and returns that frame's
+  number. The program then draws into the other buffer, the one shown until
+  now, once `display_state`'s `frame` has reached the number (or `pending`
+  is clear): before that, the display may still be reading it. A flip
+  while one waits returns `-1`, as does one by any other program or with
+  one buffer. On a Pi the firmware takes the new buffer at the next blank;
+  when a blank passes during its call, the flip is sure only from the one
+  after, and the number says so. So it does on a Pi whose frames the timer
+  paces: the flip is then three frames away, which holds a blank.
+
+The kernel's console draws into `buffers[0]`, `fb_info`'s address, and
+shows it again when the display comes back to it (`fb_claim(0)` or the
+holder's end), whichever buffer the holder left shown. That too is a flip:
+a program that claims the display right after waits while `pending` is set
+before it draws into the other buffer or flips. The debug console's
+`frames` shows the source, the rate, the blanks seen, the buffers and the
+longest flip call.
+
 ### Sound (73 to 76)
 
 The sound device plays on the Pi's 3.5 mm audio jack, Circle's PWM
@@ -761,6 +800,17 @@ struct input_event {       /* filled by input_read() */
 /* A mouse reports movements, in its own units; a tablet (QEMU's) positions,
    with INPUT_FLAG_ABSOLUTE. The pointer's position on the display is the
    consumer's to keep: the screen manager's. */
+
+struct display_state {           /* filled by display_state() */
+    unsigned long frame;         /* frames since boot */
+    unsigned long buffers[2];    /* the buffers; buffers[1] is 0 with one */
+    unsigned long flip_frame;    /* the frame the last flip shows from */
+    unsigned int shown;          /* the buffer shown, 0 or 1 */
+    unsigned int pending;        /* the last flip waits for its frame */
+    unsigned int source;         /* DISPLAY_FRAMES_NONE, _TIMER or _VSYNC */
+    unsigned int hz;             /* frames a second */
+    unsigned int width, height, pitch, bpp;
+};
 
 struct fb_info {           /* filled by fb_info() */
     unsigned long addr;    /* framebuffer base (physical == virtual) */

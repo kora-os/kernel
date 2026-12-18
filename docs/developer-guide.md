@@ -186,6 +186,8 @@ Put them under `[pi3]` or `[pi4]` for one board only, or under `[all]`. An answe
 
 The firmware also reads the monitor's EDID, what it says about itself, which the kernel keeps (`display_edid`, syscall 72). `display` shows the display's size, the monitor (its maker, name and size, HDMI and audio) and the modes it lists, the preferred one marked; `display edid` prints the EDID in hex, for a bug report. QEMU gives none.
 
+The display has two buffers, and **frames** pace them: the program holding the display draws into the one not shown and flips (`display_flip`), and any program can have a signal at every frame (`display_frames`), so a game draws once a frame (`docs/syscalls.md`, "The display"). On a Pi a frame is the monitor's vertical blank, the interrupt of the pixel valve that feeds the display (`src/video/vblank.c`). Without one, and under QEMU, a 60 Hz timer paces frames. The debug console's `frames` says which: `frames: 1234 by the vertical blank, 60 Hz`, with the blanks seen and the longest flip. `frameprobe bars` draws white bars moving over black for ten seconds, a picture a flip: a flash of red or a broken bar would be a flip that tears.
+
 The display's size never changes while KoraOS runs. A screen can still have a size of its own (`display 1280x720` for the console it runs in, `screen_open_size` and `screen_resize` for a program): the screen manager scales it to the display, its aspect kept and centred between black bands, by a whole factor when it fits twice or more. `display full` makes the console's screen as large as the display again.
 
 ### Sound

@@ -37,6 +37,7 @@
 #include "lib/string.h"
 #include "lib/timer.h"
 #include "video/console_fb.h"
+#include "video/frame.h"
 
 #define KSTACK_SIZE (KSTACK_PAGES * PAGE_SIZE)
 #define KSTACK_FILL 0x6b6b6b6b6b6b6b6bull  // untouched kernel stack words
@@ -695,6 +696,7 @@ int task_sig_free(int bit) {
     if (!task_sig_allocated(bit) || !sig_bit_ok(bit)) {
         return -1;
     }
+    frame_watch_drop(t->pid, bit);  // before the clearing: frames come from an interrupt
     t->sig_allocated &= ~(1u << bit);
     task_sig_set(0, 1u << bit);
     port_signal_freed(t->pid, bit);
@@ -1229,6 +1231,7 @@ static void thread_die(long value) {
     // A screen manager's claims go back to the kernel: the input queue with
     // the thread that claimed it, the screen with the process.
     input_release(me->pid);
+    frame_watch_drop(me->pid, -1);
     end_watches_drop(me->pid, -1);
     if (last) {
         screen_release(p->pid);

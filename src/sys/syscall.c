@@ -19,6 +19,7 @@
 #include "sys/machine.h"
 #include "video/console_fb.h"
 #include "video/display.h"
+#include "video/frame.h"
 #include "drivers/sound.h"
 
 // lseek whence values; must match user/libk/koraos.h.
@@ -57,6 +58,7 @@ _Static_assert(sizeof(struct kvolume_info) == 24, "volume info ABI");
 _Static_assert(sizeof(struct kassign_info) == 4164, "assign info ABI");
 
 _Static_assert(sizeof(struct port_received) == 16, "port message ABI");
+_Static_assert(sizeof(struct display_state) == 64, "display state ABI");
 
 // Kernel-side mirror of the userland struct sysinfo (user/libk/koraos.h).
 struct ksysinfo {
@@ -455,6 +457,20 @@ static long sys_input_claim(int bit) {
     return input_claim(tid, bit);
 }
 
+// display_frames(bit): the calling thread's signal `bit` is set at every
+// frame; -1 stops it.
+static long sys_display_frames(int bit) {
+    int tid = task_current()->pid;
+    if (bit == -1) {
+        frame_watch_drop(tid, -1);
+        return 0;
+    }
+    if (proc_current() == NULL || bit < 0 || bit > 31 || !task_sig_allocated(bit)) {
+        return -1;
+    }
+    return frame_watch(tid, bit);
+}
+
 #define INPUT_READ_MAX 32
 
 // input_read(events, max): the claimer takes up to `max` queued events.
@@ -839,6 +855,22 @@ void syscall_handle(struct trapframe *tf) {
             ret = -1;
         }
         break;
+    case SYS_display_frames:
+        ret = sys_display_frames((int)a0);
+        break;
+    case SYS_display_state:
+        if (uptr_ok(a0, sizeof(struct display_state))) {
+            frame_state((struct display_state *)a0);
+            ret = 0;
+        } else {
+            ret = -1;
+        }
+        break;
+    case SYS_display_flip: {
+        struct process *p = proc_current();
+        ret = p != NULL ? (long)frame_flip(p->pid) : -1;
+        break;
+    }
     case SYS_sound_voice:
         ret = sound_voice((uint32_t)a0 == a0 ? (uint32_t)a0 : SOUND_VOICES);
         break;

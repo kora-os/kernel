@@ -118,7 +118,9 @@ static void test_wire_format_and_scanout(void) {
     // Mach-O caps host segment alignment at16KiB; kernel ELF has no such cap.
     CHECK(!(mapped_base & (0x200000 - 1)), "scanout owns aligned MMU blocks");
 #endif
-    CHECK(mapped_size == 0x400000, "scanout mapping covers full reservation");
+    CHECK(mapped_size == 0x800000, "scanout mapping covers both buffers");
+    CHECK(fb.buffer_count == 2 && fb.buffers[0] == fb.buffer &&
+          fb.buffers[1] == fb.buffer + 0x400000, "two buffers, the first shown");
     uint64_t address = (uint64_t)be32(0) << 32 | be32(4);
     CHECK(address == (uintptr_t)fb.buffer, "DMA address is64-bit big endian");
     CHECK(be32(8) == 0x34325258U, "DRM XRGB8888 preserves0x00RRGGBB pixel colors");
@@ -132,6 +134,13 @@ static void test_wire_format_and_scanout(void) {
     CHECK(*(uint32_t *)(fb.buffer + 19 * fb.pitch + 17 * 4) == 0x445566, "shared put_pixel layout");
     framebuffer_put_pixel(&fb, fb.width, 0, 0);
     CHECK(*(uint32_t *)fb.buffer == 0x112233, "out-of-bounds pixel leaves scanout intact");
+    CHECK(ramfb_show(&fb, 1) && write_calls == 2, "show the second buffer");
+    address = (uint64_t)be32(0) << 32 | be32(4);
+    CHECK(address == (uintptr_t)fb.buffers[1] && be32(16) == 1024 && be32(24) == 4096,
+          "the scanout points at it, the geometry kept");
+    CHECK(ramfb_show(&fb, 0) && ((uint64_t)be32(0) << 32 | be32(4)) == (uintptr_t)fb.buffer,
+          "and back");
+    CHECK(!ramfb_show(&fb, 2) && !ramfb_show(NULL, 0) && write_calls == 3, "no third buffer");
     reset();
     framebuffer_info_t maximum;
     CHECK(ramfb_init(&maximum, 1024, 1024, 32), "allow exact4MiB capacity");

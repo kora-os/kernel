@@ -28,6 +28,7 @@ function(koraos_add_probes LIST)
     # must not use them in between.
     probe(fpprobe SOURCES "${dir}/fpprobe.c" "${dir}/fpregs.S" FLAGS -mgeneral-regs-only)
     probe(inputprobe SOURCES "${dir}/inputprobe.c" LIBS koraos_screen)
+    probe(frameprobe SOURCES "${dir}/frameprobe.c" LIBS koraos_screen)
     probe(screenprobe SOURCES "${dir}/screenprobe.c" LIBS koraos_screen)
     probe(libcprobe SOURCES "${dir}/libcprobe.c" "${KORAOS_USER_DIR}/libc/tests/setjmp_registers.S")
     # A program declares its main thread's stack when it is linked (PT_GNU_STACK):

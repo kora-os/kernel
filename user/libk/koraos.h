@@ -602,6 +602,35 @@ long sound_write(const short *frames, size_t count);
 int sound_play(const struct sound_note *note);
 int sound_voice(unsigned int voice);
 
+/* Frames. The display shows one of its two buffers while the program
+ * holding it (fb_claim) draws into the other, then flips: display_flip()
+ * shows the other from the next frame on and returns that frame's number,
+ * or -1 (the caller does not hold the display, it has one buffer, or the
+ * last flip still waits for its frame). A frame is the display's vertical
+ * blank where the board reports one, else a tick of a timer at
+ * DISPLAY_TIMER_HZ. display_frames(bit) has the calling thread's signal
+ * `bit` set at every frame (-1 stops it), for any program, to draw once a
+ * frame: 0, or -1 for a bit not allocated or too many watchers.
+ * display_state() reports the frame count, the buffers and which is shown:
+ * 0, or -1 for a bad pointer. The kernel's console draws into buffers[0],
+ * fb_info()'s address, and shows it again when the display comes back: a
+ * flip too, so a new holder waits while `pending` is set. */
+enum { DISPLAY_FRAMES_NONE = 0, DISPLAY_FRAMES_TIMER = 1, DISPLAY_FRAMES_VSYNC = 2 };
+#define DISPLAY_TIMER_HZ 60
+struct display_state {
+    unsigned long frame;        /* frames since boot */
+    unsigned long buffers[2];   /* the buffers; buffers[1] is 0 with one */
+    unsigned long flip_frame;   /* the frame the last flip shows from */
+    unsigned int shown;         /* the buffer shown, 0 or 1 */
+    unsigned int pending;       /* the last flip waits for its frame */
+    unsigned int source;        /* DISPLAY_FRAMES_ */
+    unsigned int hz;            /* frames a second */
+    unsigned int width, height, pitch, bpp;
+};
+int display_frames(int bit);
+int display_state(struct display_state *out);
+long display_flip(void);
+
 /* One task (a thread of a program), as task_info() reports it (`ps`). */
 #define TASK_NAME_MAX 16
 enum { TASK_RUNNING = 0, TASK_READY, TASK_SLEEPING, TASK_ZOMBIE };

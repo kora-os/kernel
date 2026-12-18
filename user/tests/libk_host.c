@@ -264,3 +264,15 @@ int sound_play(const struct sound_note *note) {
 int sound_voice(unsigned int voice) {
     return (int)CALL(SYS_SOUND_VOICE, voice, 0, 0, 0);
 }
+
+int display_frames(int bit) {
+    return (int)CALL(SYS_DISPLAY_FRAMES, bit, 0, 0, 0);
+}
+
+int display_state(struct display_state *out) {
+    return (int)CALL(SYS_DISPLAY_STATE, out, 0, 0, 0);
+}
+
+long display_flip(void) {
+    return CALL(SYS_DISPLAY_FLIP, 0, 0, 0, 0);
+}
