@@ -124,7 +124,6 @@
 #define IRQ_USB   IRQ_VC(9)   // DWC2 USB controller (Pi 3)
 #define IRQ_AUX   IRQ_VC(29)  // mini-UART (shared with SPI1/SPI2)
 #define IRQ_UART0 IRQ_VC(57)  // PL011
-#define IRQ_SMI   IRQ_VC(48)  // SMI: the firmware's vsync (fake_vsync_isr=1)
 #else
 #define IRQ_UART0 (virt_platform_get()->uart_irq)
 #endif

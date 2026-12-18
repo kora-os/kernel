@@ -17,6 +17,7 @@
 #include "proc/task.h"
 #include "utils.h"
 #include "video/frame.h"
+#include "video/vblank.h"
 
 // conlog: the consoles copy what they show to the serial line (tty.c, and
 // user consoles through the conlog syscall), and this console stops echoing
@@ -125,6 +126,12 @@ void console_cmd_frames(const char *args) {
          sources[st.source < 3 ? st.source : 0], (unsigned)st.hz);
   printf("vertical blanks seen: %lu%s\n", (unsigned long)blanks,
          stormed ? " (their interrupt did not clear: stopped)" : "");
+  struct vblank_info valve;
+  if (vblank_info(&valve)) {
+    printf("from %s: control 0x%x 0x%x, interrupts 0x%x (the blank's 0x%x), status 0x%x\n",
+           valve.name, (unsigned)valve.control, (unsigned)valve.v_control,
+           (unsigned)valve.int_enable, (unsigned)valve.ours, (unsigned)valve.int_status);
+  }
   printf("buffers: 0x%lx 0x%lx, %u shown%s\n", (unsigned long)st.buffers[0],
          (unsigned long)st.buffers[1], (unsigned)st.shown,
          st.pending ? ", a flip waits" : "");

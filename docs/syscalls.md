@@ -530,11 +530,11 @@ as it was read at boot:
 The display has two buffers where the board can show either (a Pi's
 framebuffer twice the display's height, two ramfb buffers on virt), and
 **frames** pace them (`src/video/frame.c`, `frame_clock.c`). A frame is the
-display's vertical blank where the board reports one: a Pi's firmware
-raises the SMI interrupt at every blank with `fake_vsync_isr=1` in
-`config.txt`. Elsewhere, and on a Pi until three blanks have come at a
-display's rate, the virtual timer ticks frames at `DISPLAY_TIMER_HZ` (60);
-should the blanks stop, it paces them again.
+display's vertical blank where the board reports one: on a Pi, the interrupt
+of the pixel valve that feeds the display (`src/video/vblank.c`). Elsewhere,
+and on a Pi until three blanks have come at a display's rate, the virtual
+timer ticks frames at `DISPLAY_TIMER_HZ` (60); should the blanks stop, it
+paces them again.
 
 - **`display_frames(bit)`** sets the calling thread's signal `bit` at every
   frame, for any program, so it can draw once a frame: `sig_wait` on it.
