@@ -77,6 +77,11 @@
 #define SYS_sound_write 74
 #define SYS_sound_play 75
 #define SYS_sound_voice 76
+// Frames (roadmap step 13.2, video/frame.h): a signal at every frame, the
+// display's state and buffers, and a flip at the next frame.
+#define SYS_display_frames 77
+#define SYS_display_state 78
+#define SYS_display_flip 79
 
 // Dispatch a syscall described by a trap frame from EL0. The return value is
 // written back into the frame's x0.

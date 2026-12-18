@@ -104,7 +104,8 @@ virt; the kernel prints the ranges at boot (`[memory]`). It holds:
   its stacks, its page runs from `alloc_pages`, where the libc's `malloc`
   pools and MicroPython's heap live, and its screen's pixels. A screen is the
   display's size, so about 8 MB at 1920x1080. The framebuffer the monitor
-  shows is not in the pool: the firmware allocates it in the GPU's share;
+  shows is not in the pool: the firmware allocates it in the GPU's share,
+  twice the display's size for its two buffers;
 - **the ramdisk**, when the kernel is built with `--ramdisk SIZE`: taken at
   boot and kept, so it leaves that much less to programs.
 

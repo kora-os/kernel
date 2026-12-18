@@ -29,7 +29,23 @@ _Static_assert(sizeof(struct ramfb_config) == 28, "ramfb configuration size");
 
 // Own whole MMU blocks so changing cacheability cannot affect unrelated data.
 // BSS storage also keeps this reservation out of the general-purpose allocator.
-static uint8_t pixels[RAMFB_CAPACITY] __attribute__((aligned(RAMFB_BLOCK_SIZE)));
+// Two buffers, one after the other (video/frame.h).
+static uint8_t pixels[2 * RAMFB_CAPACITY] __attribute__((aligned(RAMFB_BLOCK_SIZE)));
+static uint16_t ramfb_selector;
+
+static bool write_config(const framebuffer_info_t *fb, const uint8_t *buffer) {
+    struct ramfb_config *config = coherent_page(COHERENT_SLOT_RAMFB_CONFIG);
+    if (!config) {
+        return false;
+    }
+    config->address = __builtin_bswap64((uintptr_t)buffer);
+    config->fourcc = __builtin_bswap32(DRM_FORMAT_XRGB8888);
+    config->flags = 0;
+    config->width = __builtin_bswap32(fb->width);
+    config->height = __builtin_bswap32(fb->height);
+    config->stride = __builtin_bswap32(fb->pitch);
+    return fw_cfg_write(ramfb_selector, config, sizeof(*config));
+}
 
 int ramfb_init(framebuffer_info_t *fb, uint32_t width, uint32_t height, uint32_t depth) {
     if (!fb) {
@@ -53,25 +69,23 @@ int ramfb_init(framebuffer_info_t *fb, uint32_t width, uint32_t height, uint32_t
         config_size != sizeof(struct ramfb_config)) {
         return 0;
     }
-    struct ramfb_config *config = coherent_page(COHERENT_SLOT_RAMFB_CONFIG);
-    if (!config) {
-        return 0;
-    }
     mmu_map_coherent((uintptr_t)pixels, sizeof(pixels));
-    config->address = __builtin_bswap64((uintptr_t)pixels);
-    config->fourcc = __builtin_bswap32(DRM_FORMAT_XRGB8888);
-    config->flags = 0;
-    config->width = __builtin_bswap32(width);
-    config->height = __builtin_bswap32(height);
-    config->stride = __builtin_bswap32(pitch);
-    if (!fw_cfg_write(selector, config, sizeof(*config))) {
+    ramfb_selector = selector;
+    framebuffer_info_t info = {.width = width, .height = height, .pitch = pitch, .depth = depth};
+    if (!write_config(&info, pixels)) {
         return 0;
     }
-    fb->width = width;
-    fb->height = height;
-    fb->depth = depth;
-    fb->pitch = pitch;
-    fb->buffer = pixels;
+    *fb = info;
+    fb->buffer = fb->buffers[0] = pixels;
+    fb->buffers[1] = pixels + RAMFB_CAPACITY;
+    fb->buffer_count = 2;
     return 1;
+}
+
+bool ramfb_show(framebuffer_info_t *fb, uint32_t index) {
+    if (fb == NULL || index >= fb->buffer_count) {
+        return false;
+    }
+    return write_config(fb, fb->buffers[index]);
 }
 #endif

@@ -113,6 +113,10 @@ the roadmap; each component has its own handbook.
 - The display's size is the firmware's on a Pi (`src/video/display.c`:
   `config.txt`'s `framebuffer_width`/`framebuffer_height`, else the
   monitor's mode; 1024x768 under QEMU and on virt, or without an answer).
+  Frames pace its two buffers (`src/video/frame.c`, `frame_clock.c`,
+  `tests/host/frame_test.c`, the `frameprobe` probe): the vertical blank
+  on a Pi (`fake_vsync_isr=1`), else a 60 Hz timer; `display_flip`,
+  `display_frames` and `display_state` (syscalls 77 to 79).
   The kernel keeps the monitor's EDID (`display_edid`, syscall 72);
   `user/libscreen/edid.c` decodes it (`user/tests/edid_test.c`) and
   userland's `display` tool shows it.

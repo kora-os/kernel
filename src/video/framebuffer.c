@@ -13,6 +13,7 @@
 #define TAG_SET_VIRT_WH 0x00048004
 #define TAG_SET_DEPTH 0x00048005
 #define TAG_SET_PIXEL_ORDER 0x00048006
+#define TAG_SET_VIRT_OFFSET 0x00048009
 #define TAG_ALLOCATE_BUFFER 0x00040001
 #define TAG_GET_PITCH 0x00040008
 #define TAG_END 0x00000000
@@ -48,11 +49,14 @@ int framebuffer_init(framebuffer_info_t *fb, uint32_t width, uint32_t height, ui
     framebuffer_mailbox[idx++] = width;
     framebuffer_mailbox[idx++] = height;
 
+    // Twice as tall as the display: two buffers, one above the other, and
+    // the virtual offset says which one is shown (framebuffer_show).
+    int virt_tag_index = idx;
     framebuffer_mailbox[idx++] = TAG_SET_VIRT_WH;
     framebuffer_mailbox[idx++] = 8;
     framebuffer_mailbox[idx++] = 8;
     framebuffer_mailbox[idx++] = width;
-    framebuffer_mailbox[idx++] = height;
+    framebuffer_mailbox[idx++] = height * 2;
 
     framebuffer_mailbox[idx++] = TAG_SET_DEPTH;
     framebuffer_mailbox[idx++] = 4;
@@ -98,6 +102,14 @@ int framebuffer_init(framebuffer_info_t *fb, uint32_t width, uint32_t height, ui
     fb->depth = depth;
     fb->pitch = pitch;
     fb->buffer = (uint8_t *)(uintptr_t)bus_to_phys(fb_addr);
+    fb->buffers[0] = fb->buffer;
+    fb->buffer_count = 1;
+    // The firmware may give fewer rows than asked for: one buffer then.
+    uint32_t virt_height = framebuffer_mailbox[virt_tag_index + 4];
+    if (virt_height >= height * 2 && fb_size >= (uint64_t)pitch * height * 2) {
+        fb->buffers[1] = fb->buffer + (uint64_t)pitch * height;
+        fb->buffer_count = 2;
+    }
 
     // The display scans the framebuffer out of RAM, so pixel writes must not
     // sit in the D-cache: remap it non-cacheable.
@@ -106,14 +118,41 @@ int framebuffer_init(framebuffer_info_t *fb, uint32_t width, uint32_t height, ui
     return 1;
 }
 
+bool framebuffer_show(framebuffer_info_t *fb, uint32_t index) {
+    if (fb == NULL || index >= fb->buffer_count) {
+        return false;
+    }
+    volatile uint32_t *m = (volatile uint32_t *)coherent_page(COHERENT_SLOT_KORA_MAILBOX);
+    int idx = 0;
+    m[idx++] = 0;
+    m[idx++] = 0;
+    m[idx++] = TAG_SET_VIRT_OFFSET;
+    m[idx++] = 8;
+    m[idx++] = 8;
+    m[idx++] = 0;
+    m[idx++] = index * fb->height;
+    m[idx++] = TAG_END;
+    m[0] = idx * 4;
+    return mailbox_call(MAILBOX_CHANNEL_PROPERTY, m) && m[1] == 0x80000000u;
+}
+
 #elif defined(KORAOS_RAMFB)
 int framebuffer_init(framebuffer_info_t *fb, uint32_t width, uint32_t height, uint32_t depth) {
     return ramfb_init(fb, width, height, depth);
+}
+
+bool framebuffer_show(framebuffer_info_t *fb, uint32_t index) {
+    return ramfb_show(fb, index);
 }
 #else
 int framebuffer_init(framebuffer_info_t *fb, uint32_t width, uint32_t height, uint32_t depth) {
     (void)fb; (void)width; (void)height; (void)depth;
     return 0;
+}
+
+bool framebuffer_show(framebuffer_info_t *fb, uint32_t index) {
+    (void)fb; (void)index;
+    return false;
 }
 #endif
 

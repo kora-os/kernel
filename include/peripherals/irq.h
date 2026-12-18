@@ -65,6 +65,7 @@
 #define IRQ_VC(n)        GIC_SPI(64 + (n))
 #define IRQ_IPI          0            // SGI 0: reschedule (arch/smp.h)
 #define IRQ_TIMER_CNTPNS GIC_PPI(14)  // non-secure physical timer (CNTP_EL0)
+#define IRQ_TIMER_CNTV   GIC_PPI(11)  // virtual timer (CNTV_EL0): frames
 #define IRQ_PCIE_INTA    GIC_SPI(143) // PCIe INTA: the VL805 xHCI controller
 #define IRQ_COUNT        256
 
@@ -112,6 +113,7 @@
 #define IRQ_VC(n)        (n)
 #define IRQ_LOCAL_BASE   64
 #define IRQ_TIMER_CNTPNS (IRQ_LOCAL_BASE + 1)  // matches CORE_IRQ_CNTPNS bit
+#define IRQ_TIMER_CNTV   (IRQ_LOCAL_BASE + 3)  // matches CORE_IRQ_CNTV: frames
 #define IRQ_IPI          (IRQ_LOCAL_BASE + 4)  // mailbox 0: reschedule (arch/smp.h)
 #define IRQ_COUNT        96
 
@@ -122,6 +124,7 @@
 #define IRQ_USB   IRQ_VC(9)   // DWC2 USB controller (Pi 3)
 #define IRQ_AUX   IRQ_VC(29)  // mini-UART (shared with SPI1/SPI2)
 #define IRQ_UART0 IRQ_VC(57)  // PL011
+#define IRQ_SMI   IRQ_VC(48)  // SMI: the firmware's vsync (fake_vsync_isr=1)
 #else
 #define IRQ_UART0 (virt_platform_get()->uart_irq)
 #endif

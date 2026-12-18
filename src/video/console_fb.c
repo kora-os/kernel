@@ -4,6 +4,7 @@
 // screen, and the screen_* calls the tty uses. See console_fb.h.
 
 #include "video/console_fb.h"
+#include "video/frame.h"
 
 #include "mm.h"
 #include "mm/frame_alloc.h"
@@ -116,8 +117,10 @@ void screen_release(int pid) {
         return;
     }
     screen_owner_pid = 0;
-    // Whatever the owner drew goes: the terminal redraws all of it, with the
-    // text printed meanwhile.
+    // The console's buffer is shown again (the owner may have flipped to the
+    // other, video/frame.h), and whatever the owner drew goes: the terminal
+    // redraws all of it, with the text printed meanwhile.
+    frame_show_console();
     framebuffer_clear(&active_console->fb, TERM_DEFAULT_BG);
     term_render_all(&active_console->render);
 }

@@ -79,6 +79,9 @@
 #define SYS_SOUND_WRITE   74
 #define SYS_SOUND_PLAY    75
 #define SYS_SOUND_VOICE   76
+#define SYS_DISPLAY_FRAMES 77
+#define SYS_DISPLAY_STATE  78
+#define SYS_DISPLAY_FLIP   79
 
 /* open() flags, as the FAT32 layer defines them (checked too). */
 #define KORA_O_RDONLY 0

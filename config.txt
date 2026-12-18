@@ -27,3 +27,6 @@ enable_gic=1
 kernel=kernel8-rpi4.img
 
 [all]
+# The firmware raises the SMI interrupt at every vertical blank, which paces
+# the display's frames (src/video/frame_clock.c). Without it a timer does.
+fake_vsync_isr=1

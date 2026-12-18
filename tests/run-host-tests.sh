@@ -89,6 +89,7 @@ TEST_FLAGS=(-DKORAOS_HOST_TEST)
 run_test display src/video/display.c
 run_test kmalloc src/mm/kmalloc.c src/mm/kmalloc_stress.c src/arch/spinlock.c
 run_test frame_alloc src/mm/frame_alloc.c src/arch/spinlock.c
+run_test frame src/video/frame.c src/arch/spinlock.c
 TEST_FLAGS=(-DKORAOS_HOST_TEST -pthread)
 run_test spinlock src/arch/spinlock.c
 # The same test on the compiler-atomic fallback (what non-arm64 hosts build).

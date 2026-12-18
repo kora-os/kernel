@@ -68,6 +68,9 @@
 #define sound_write libk_sound_write
 #define sound_play libk_sound_play
 #define sound_voice libk_sound_voice
+#define display_frames libk_display_frames
+#define display_state libk_display_state
+#define display_flip libk_display_flip
 #define wait libk_wait
 
 #endif // LIBK_HOST_RENAME_H

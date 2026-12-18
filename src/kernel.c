@@ -27,6 +27,7 @@
 #include "utils.h"
 #include "video/console_fb.h"
 #include "video/display.h"
+#include "video/frame.h"
 
 void putc(void *p, char c) {
   if (c == '\n') {
@@ -167,10 +168,15 @@ void kernel_main(uintptr_t dtb) {
   }
   if (!fb_ok) {
     printf("video: framebuffer init failed (no HDMI output)\n");
+    frame_init(NULL);
   } else {
-    printf("video: framebuffer %ux%ux%u pitch %u at 0x%lx\n", fb_console.fb.width,
+    printf("video: framebuffer %ux%ux%u pitch %u at 0x%lx, %u buffer%s\n", fb_console.fb.width,
            fb_console.fb.height, fb_console.fb.depth, fb_console.fb.pitch,
-           (unsigned long)(uintptr_t)fb_console.fb.buffer);
+           (unsigned long)(uintptr_t)fb_console.fb.buffer, fb_console.fb.buffer_count,
+           fb_console.fb.buffer_count == 1 ? "" : "s");
+    // Frames: the display's buffers, and the clock that paces them.
+    frame_init(&fb_console.fb);
+    frame_clock_init();
     fb_console_make_active(&fb_console);
     fb_console_write(&fb_console, "KoraOS\n");
     fb_console_write(&fb_console, "Hello from framebuffer console.\n");
