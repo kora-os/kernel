@@ -14,6 +14,7 @@
 #include "mm/kmalloc.h"
 #include "arch/percpu.h"
 #include "arch/smp.h"
+#include "proc/cpu_speed.h"
 #include "proc/task.h"
 #include "utils.h"
 #include "video/frame.h"
@@ -53,6 +54,7 @@ void console_cmd_help(const char *args) {
   uart_puts("  get_el - Get current Exception Level\n");
   uart_puts("  version - Print current KoraOS version\n");
   uart_puts("  irqs - Show interrupt counters and the system tick\n");
+  uart_puts("  clock - Show the CPU's clock and what decides it\n");
   uart_puts("  heap - Show kernel heap and page pool usage\n");
   uart_puts("  heaptest [rounds] - Stress the kernel heap (default 2000 rounds)\n");
   uart_puts("  tasks - List tasks with their state and kernel stack use\n");
@@ -136,6 +138,13 @@ void console_cmd_frames(const char *args) {
          (unsigned long)st.buffers[1], (unsigned)st.shown,
          st.pending ? ", a flip waits" : "");
   printf("flips: %lu, the longest call %u us\n", (unsigned long)flips, (unsigned)longest_us);
+}
+
+// The ARM clock and what decides it. Asking the firmware is not for an
+// interrupt handler, which this is: the boot thread asks and prints.
+void console_cmd_clock(const char *args) {
+  (void)args;
+  cpu_speed_report();
 }
 
 // Run the deterministic heap stress; the seed follows the uptime so repeated
@@ -331,6 +340,7 @@ console_command_t commands[] = {
     {"heap", "Show kernel heap and page pool usage", console_cmd_heap},
     {"heaptest", "Stress the kernel heap", console_cmd_heaptest},
     {"frames", "Show the display's frames, buffers and flips", console_cmd_frames},
+    {"clock", "Show the CPU's clock and what decides it", console_cmd_clock},
     {"tasks", "List tasks and kernel stack use", console_cmd_tasks},
     {"cpus", "List cores, their ticks and current tasks", console_cmd_cpus},
     {"keylog", "Trace input events (on or off)", console_cmd_keylog},

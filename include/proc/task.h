@@ -205,6 +205,16 @@ int task_wait_ex(int pid, int *code, int flags);
 // Reap child `pid`, blocking until it exits; returns its exit code, or -1.
 int task_wait(int pid);
 
+// The boot thread's wait for init: task_wait, but `serve` is called, with the
+// BKL held, first and then after every task_wake_kernel(). It does the work an
+// interrupt finds but may not do itself, such as a firmware call
+// (proc/cpu_speed.h).
+int task_wait_serving(int pid, void (*serve)(void));
+
+// Have the boot thread call its `serve`. Safe from interrupt handlers, but
+// not with the scheduler's lock held.
+void task_wake_kernel(void);
+
 // Block the current task for at least `ms` milliseconds (it wakes on the first
 // tick of its core after that); 0 just yields.
 void task_msleep(uint64_t ms);

@@ -161,3 +161,40 @@ bool mailbox_edid_block(uint32_t block, uint8_t out[128]) {
     }
     return true;
 }
+
+bool mailbox_throttled(uint32_t *flags) {
+    // The request's word would clear the since-boot flags set in it: none.
+    return property_get(0x00030046, 1, flags);
+}
+
+// The firmware's command interface, the one vcgencmd uses: a command's text
+// in, its answer's text out in the same buffer after an error word.
+#define GENCMD_TEXT 1024
+
+bool mailbox_force_turbo(void) {
+    static const char command[] = "get_config force_turbo";
+    static const char on[] = "force_turbo=1";
+    volatile uint32_t *msg = coherent_page(COHERENT_SLOT_KORA_PROPERTY);
+    msg[0] = (7 + GENCMD_TEXT / 4) * 4;  // six words before the text, the end tag after it
+    msg[1] = MAILBOX_REQUEST;
+    msg[2] = 0x00030080;  // get the result of a command
+    msg[3] = 4 + GENCMD_TEXT;
+    msg[4] = 0;
+    msg[5] = 0;  // the error
+    for (unsigned w = 0; w <= GENCMD_TEXT / 4; w++) {
+        msg[6 + w] = 0;  // the text and the end tag
+    }
+    for (unsigned i = 0; i < sizeof(command); i++) {
+        msg[6 + i / 4] |= (uint32_t)(uint8_t)command[i] << (8 * (i % 4));
+    }
+    if (!mailbox_call(MAILBOX_CHANNEL_PROPERTY, msg) || msg[1] != MAILBOX_RESPONSE_OK ||
+        !(msg[4] & 0x80000000u) || msg[5] != 0) {
+        return false;
+    }
+    for (unsigned i = 0; i < sizeof(on) - 1; i++) {
+        if ((char)(msg[6 + i / 4] >> (8 * (i % 4))) != on[i]) {
+            return false;
+        }
+    }
+    return true;
+}

@@ -10,10 +10,15 @@ int mailbox_call(uint8_t channel, volatile uint32_t *buffer);
 
 // Clock ids for mailbox_clock_query (the firmware's property interface).
 #define MAILBOX_CLOCK_EMMC 1
+#define MAILBOX_CLOCK_ARM 3
+#define MAILBOX_CLOCK_CORE 4
+#define MAILBOX_CLOCK_SDRAM 8
 #define MAILBOX_CLOCK_EMMC2 12
 
 // Property tags for mailbox_clock_query.
 #define MAILBOX_TAG_GET_CLOCK_RATE 0x00030002
+#define MAILBOX_TAG_GET_MAX_CLOCK_RATE 0x00030004
+#define MAILBOX_TAG_GET_MIN_CLOCK_RATE 0x00030007
 #define MAILBOX_TAG_GET_CLOCK_RATE_MEASURED 0x00030047
 
 // What a clock query brought back, for diagnostics as well as the rate.
@@ -25,11 +30,19 @@ struct mailbox_clock_reply {
     uint32_t rate;       // Hz; 0 if the firmware does not know
 };
 
-// Ask the firmware for clock `id` with `tag` (one of the two above). Returns
+// Ask the firmware for clock `id` with `tag` (one of those above). Returns
 // the rate in Hz, or 0; *reply (may be NULL) gets the details. Uses its own
 // coherent page; callers are serialized by the BKL.
 uint32_t mailbox_clock_query(uint32_t tag, uint32_t id, struct mailbox_clock_reply *reply);
 
+// The firmware's throttling flags: bit 0 under-voltage, 1 the ARM clock
+// capped, 2 throttled, 3 the soft temperature limit, now; bits 16 to 19 the
+// same since boot. False if the firmware did not answer.
+bool mailbox_throttled(uint32_t *flags);
+
+// Whether config.txt has force_turbo=1, as `vcgencmd get_config force_turbo`
+// asks. False also when the firmware did not answer.
+bool mailbox_force_turbo(void);
 
 // The ARM's share of the first gigabyte of RAM (the GPU's memory follows it):
 // false if the firmware did not answer. Same coherent page and rules as above.

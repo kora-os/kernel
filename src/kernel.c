@@ -18,6 +18,7 @@
 #include "mm/frame_alloc.h"
 #include "mm/kmalloc.h"
 #include "mm/mmu.h"
+#include "proc/cpu_speed.h"
 #include "proc/task.h"
 #include "lib/panic.h"
 #include "lib/printf.h"
@@ -217,14 +218,19 @@ void kernel_main(uintptr_t dtb) {
   }
 #endif
 
+  cpu_speed_init();
+
   // Start /bin/init as the first (and only) user program the kernel launches.
   // init owns userland policy from here: it spawns the shell, which spawns
   // further programs -- all loaded from the filesystem.
-  int pid = task_spawn("init", 0, 0, 0, NULL);  // the console for its standard handles
+  // The console for its standard handles; waited for below.
+  int pid = task_spawn("init", 0, 0, SPAWN_NOWAIT, NULL);
   if (pid < 0) {
     printf("kernel: failed to load /bin/init\n");
   } else {
-    int code = task_wait(pid);  // reap init (its parent is the kernel)
+    // Reap init (its parent is the kernel), doing the firmware's clock calls
+    // meanwhile.
+    int code = task_wait_serving(pid, cpu_speed_serve);
     printf("init (pid %d) exited with code %d\n", pid, code);
   }
   task_reap_all();  // release anything left unreaped

@@ -1148,6 +1148,41 @@ int task_wait(int pid) {
     return task_wait_ex(pid, &code, 0) > 0 ? code : -1;
 }
 
+static bool kernel_woken;  // under sched_lock
+
+void task_wake_kernel(void) {
+    uint64_t flags = spin_lock_irqsave(&sched_lock);
+    kernel_woken = true;
+    if (boot_task.state == TASK_BLOCKED && boot_task.blocked_on == BLOCK_CHILD) {
+        make_runnable(&boot_task);
+    }
+    spin_unlock_irqrestore(&sched_lock, flags);
+}
+
+int task_wait_serving(int pid, void (*serve)(void)) {
+    for (;;) {
+        // Cleared before the work, so a wake-up during it is not lost.
+        uint64_t flags = spin_lock_irqsave(&sched_lock);
+        kernel_woken = false;
+        spin_unlock_irqrestore(&sched_lock, flags);
+        serve();
+        int code;
+        int reaped = task_wait_ex(pid, &code, WAIT_NOHANG);
+        if (reaped != 0) {
+            return reaped > 0 ? code : -1;
+        }
+        // Still running, and only this thread reaps it.
+        struct process *child = proc_find(pid);
+        flags = spin_lock_irqsave(&sched_lock);
+        if (!kernel_woken && !child->zombie) {
+            current->state = TASK_BLOCKED;
+            current->blocked_on = BLOCK_CHILD;
+            current->waiting_for = child;
+        }
+        block_and_switch(flags);
+    }
+}
+
 int task_getpid(void) {
     struct process *p = current->proc;
     return p != NULL ? p->pid : 0;
