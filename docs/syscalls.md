@@ -552,11 +552,14 @@ paces them again.
   while one waits returns `-1`, as does one by any other program or with
   one buffer. On a Pi the firmware takes the new buffer at the next blank;
   when a blank passes during its call, the flip is sure only from the one
-  after, and the number says so.
+  after, and the number says so. So it does on a Pi whose frames the timer
+  paces: the flip is then three frames away, which holds a blank.
 
 The kernel's console draws into `buffers[0]`, `fb_info`'s address, and
 shows it again when the display comes back to it (`fb_claim(0)` or the
-holder's end), whichever buffer the holder left shown. The debug console's
+holder's end), whichever buffer the holder left shown. That too is a flip:
+a program that claims the display right after waits while `pending` is set
+before it draws into the other buffer or flips. The debug console's
 `frames` shows the source, the rate, the blanks seen, the buffers and the
 longest flip call.
 

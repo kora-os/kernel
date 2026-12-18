@@ -23,6 +23,9 @@ static uint64_t timer_deadline;
 // Both interrupts are core 0's, so neither handler interrupts the other.
 static struct blank_pace pace;
 static uint64_t blanks_watched;
+// Blank interrupts begun and done with: they differ while one that may be
+// acknowledged already has not been counted as a frame.
+static volatile uint32_t blanks_begun, blanks_done;
 static bool storm;  // the blank's interrupt did not clear: disconnected
 
 static inline uint64_t read_cntvct(void) {
@@ -65,6 +68,8 @@ static void timer_isr(void *ctx) {
 
 static void vblank_isr(void *ctx) {
     (void)ctx;
+    blanks_begun++;
+    __asm__ volatile("dmb sy" ::: "memory");
     bool blank = vblank_ack();
     switch (blank_pace_interrupt(&pace, timer_us(), blank)) {
     case BLANK_TRUSTED:
@@ -90,6 +95,27 @@ static void vblank_isr(void *ctx) {
     case BLANK_IGNORED:
         break;
     }
+    __asm__ volatile("dmb sy" ::: "memory");
+    blanks_done++;
+}
+
+unsigned frame_clock_ticks_to_show(void) {
+#if defined(KORAOS_VIRT) || defined(QEMU_TESTING)
+    return 1;  // the emulator's display shows it at once
+#else
+    if (!pace.pacing) {
+        // The timer knows nothing of the display's blanks: three ticks hold
+        // two whole periods, so a blank of any display from 30 Hz up.
+        return 3;
+    }
+    // A blank from before the request may still wait for core 0 (which has
+    // interrupts masked in a system call) or be in its handler: its tick is
+    // not the one that shows the buffer. The valve first, then the handler:
+    // an acknowledged blank has been counted as begun.
+    bool waits = vblank_waits();
+    __asm__ volatile("dmb sy" ::: "memory");
+    return waits || blanks_begun != blanks_done ? 2 : 1;
+#endif
 }
 
 void frame_clock_stats(uint64_t *blanks, bool *stormed) {

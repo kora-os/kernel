@@ -57,8 +57,6 @@ void frame_set_source(enum frame_source new_source, uint32_t new_hz) {
 }
 
 void frame_tick(void) {
-    struct frame_watch signal[FRAME_WATCHES];
-    int count = 0;
     uint64_t flags = spin_lock_irqsave(&lock);
     frame++;
     if (pending && frame >= flip_frame) {
@@ -66,14 +64,13 @@ void frame_tick(void) {
     }
     for (int i = 0; i < FRAME_WATCHES; i++) {
         if (watches[i].tid != 0) {
-            signal[count++] = watches[i];
+            // Under the lock, so that no signal comes once a watch is
+            // dropped. The scheduler's lock is taken inside this one, never
+            // the other way round.
+            task_signal(watches[i].tid, watches[i].mask);
         }
     }
     spin_unlock_irqrestore(&lock, flags);
-    // Outside the lock: a thread that has ended is dropped at its end.
-    for (int i = 0; i < count; i++) {
-        task_signal(signal[i].tid, signal[i].mask);
-    }
 }
 
 int frame_watch(int tid, int bit) {
@@ -116,16 +113,14 @@ int64_t frame_flip(int pid) {
     bool ok = display != NULL && display->buffer_count == 2 && pid > 0 &&
               screen_owner() == pid && !pending && !flipping;
     uint32_t next = shown ^ 1;
-    uint64_t before = frame;
     flipping = ok;
     spin_unlock_irqrestore(&lock, flags);
     if (!ok) {
         return -1;
     }
     // The firmware's call may take a while: not under the lock. The new
-    // buffer is shown from the next vertical blank on; when one passed
-    // during the call it may have been missed, so the flip is only sure from
-    // the one after.
+    // buffer is shown from the next vertical blank on, so the frames counted
+    // by the end of the call, and a blank not counted yet, do not show it.
     uint64_t start = timer_us();
     bool shows = framebuffer_show(display, next);
     uint32_t took = (uint32_t)(timer_us() - start);
@@ -134,7 +129,7 @@ int64_t frame_flip(int pid) {
     int64_t result = -1;
     if (shows) {
         shown = next;
-        flip_frame = frame == before ? before + 1 : frame + 1;
+        flip_frame = frame + frame_clock_ticks_to_show();
         pending = true;
         flips++;
         if (took > longest_flip_us) {
@@ -150,12 +145,22 @@ void frame_show_console(void) {
     uint64_t flags = spin_lock_irqsave(&lock);
     bool other = display != NULL && shown != 0;
     spin_unlock_irqrestore(&lock, flags);
-    if (!other || !framebuffer_show(display, 0)) {
+    if (!other) {
         return;
     }
+    bool shows = false;
+    for (int tries = 0; tries < 3 && !shows; tries++) {
+        shows = framebuffer_show(display, 0);
+    }
+    if (!shows) {
+        return;  // `shown` stays what the display shows
+    }
+    // A flip like any other: the buffer left is still shown until its frame,
+    // so the next holder may not draw into it before.
     flags = spin_lock_irqsave(&lock);
     shown = 0;
-    pending = false;
+    flip_frame = frame + frame_clock_ticks_to_show();
+    pending = true;
     spin_unlock_irqrestore(&lock, flags);
 }
 

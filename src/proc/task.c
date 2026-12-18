@@ -696,11 +696,11 @@ int task_sig_free(int bit) {
     if (!task_sig_allocated(bit) || !sig_bit_ok(bit)) {
         return -1;
     }
+    frame_watch_drop(t->pid, bit);  // before the clearing: frames come from an interrupt
     t->sig_allocated &= ~(1u << bit);
     task_sig_set(0, 1u << bit);
     port_signal_freed(t->pid, bit);
     input_signal_freed(t->pid, bit);
-    frame_watch_drop(t->pid, bit);
     end_watches_drop(t->pid, bit);
     return 0;
 }

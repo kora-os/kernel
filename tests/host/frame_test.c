@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Host tests for frames (src/video/frame.c): watchers signalled at every
 // frame, replaced, stopped and dropped; flips only by the display's holder,
-// one at a time, done at the frame they name (one later when a frame passed
-// during the firmware's call); the console's buffer shown again; one buffer.
+// one at a time, done at the frame they name (later when a frame passed
+// during the firmware's call, or the clock says a blank is still to be
+// counted); the console's buffer shown again; one buffer.
 #include "arch/percpu.h"
+#include "lib/panic.h"
 #include "video/frame.h"
 #include "test.h"
 
@@ -23,6 +25,11 @@ void irq_restore(uint64_t flags) {
     (void)flags;
 }
 
+void panic(const char *fmt, ...) {
+    printf("panic: %s\n", fmt);
+    __builtin_trap();
+}
+
 // --- The kernel around it -----------------------------------------------------
 
 #define TIDS 64
@@ -32,6 +39,11 @@ static int show_calls;
 static uint32_t shown_by_hardware;
 static bool show_fails;
 static bool tick_during_show;  // a frame begins while the firmware answers
+static unsigned ticks_to_show;
+
+unsigned frame_clock_ticks_to_show(void) {
+    return ticks_to_show;
+}
 
 int task_signal(int tid, uint32_t mask) {
     if (tid <= 0 || tid >= TIDS) {
@@ -79,6 +91,7 @@ static void reset(framebuffer_info_t *fb) {
     show_calls = 0;
     shown_by_hardware = 0;
     show_fails = tick_during_show = false;
+    ticks_to_show = 1;
 }
 
 static struct display_state state(void) {
@@ -151,6 +164,18 @@ static void test_flips(void) {
     CHECK(state().pending == 1, "not done at the frame during the call");
     frame_tick();
     CHECK(state().pending == 0 && state().frame == 5, "done at the one after");
+    // A blank from before the call is still to be counted: its frame is not
+    // the flip's.
+    ticks_to_show = 2;
+    at = frame_flip(7);
+    CHECK(at == 7, "the frame after the late one: %ld", (long)at);
+    frame_tick();
+    CHECK(state().pending == 1 && frame_flip(7) == -1, "not done at the late one");
+    ticks_to_show = 1;
+    frame_tick();
+    CHECK(state().pending == 0, "done at its own");
+    at = frame_flip(7);  // the second buffer again
+    frame_tick();
     show_fails = true;
     CHECK(frame_flip(7) == -1 && state().shown == 1 && state().pending == 0,
           "the firmware refuses: nothing changes");
@@ -159,17 +184,27 @@ static void test_flips(void) {
     owner = 0;
     frame_show_console();
     st = state();
-    CHECK(st.shown == 0 && shown_by_hardware == 0 && st.pending == 0, "the console's buffer");
+    CHECK(st.shown == 0 && shown_by_hardware == 0, "the console's buffer");
+    CHECK(st.pending == 1 && st.flip_frame == st.frame + 1, "from the next frame on");
     int calls = show_calls;
     frame_show_console();
     CHECK(show_calls == calls, "already shown: no call");
     owner = 8;
-    frame_flip(8);
+    CHECK(frame_flip(8) == -1, "the next holder waits for it");
+    frame_tick();
+    CHECK(state().pending == 0 && frame_flip(8) > 0, "then flips");
     owner = 0;
     frame_show_console();
-    CHECK(state().pending == 0 && state().shown == 0, "a waiting flip is forgotten");
+    CHECK(state().shown == 0 && shown_by_hardware == 0, "over a flip that waits");
+    frame_tick();
     owner = 9;
     CHECK(frame_flip(9) > 0, "the next holder flips");
+    frame_tick();
+    owner = 0;
+    show_fails = true;
+    calls = show_calls;
+    frame_show_console();
+    CHECK(state().shown == 1 && show_calls == calls + 3, "refused: tried again, told as it is");
 }
 
 static void test_one_buffer(void) {

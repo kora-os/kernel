@@ -613,7 +613,8 @@ int sound_voice(unsigned int voice);
  * frame: 0, or -1 for a bit not allocated or too many watchers.
  * display_state() reports the frame count, the buffers and which is shown:
  * 0, or -1 for a bad pointer. The kernel's console draws into buffers[0],
- * fb_info()'s address, and shows it again when the display comes back. */
+ * fb_info()'s address, and shows it again when the display comes back: a
+ * flip too, so a new holder waits while `pending` is set. */
 enum { DISPLAY_FRAMES_NONE = 0, DISPLAY_FRAMES_TIMER = 1, DISPLAY_FRAMES_VSYNC = 2 };
 #define DISPLAY_TIMER_HZ 60
 struct display_state {

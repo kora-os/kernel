@@ -87,8 +87,9 @@ static void test_interrupts(void) {
     CHECK(vblank_start() && INTSTAT(0) == 0x37F, "only ours cleared at the start");
     CHECK(!vblank_ack(), "no blank yet");
     INTSTAT(0) |= 0x80;
+    CHECK(vblank_waits() && INTSTAT(0) == 0x3FF, "waiting, not acknowledged by asking");
     CHECK(vblank_ack() && INTSTAT(0) == 0x37F, "a blank acknowledged, the others left");
-    CHECK(!vblank_ack(), "once");
+    CHECK(!vblank_waits() && !vblank_ack(), "once");
     vblank_stop();
     CHECK(INTEN(0) == 0, "stopped");
     // The firmware uses the same interrupt: take the other.
@@ -99,6 +100,13 @@ static void test_interrupts(void) {
     CHECK(!vblank_ack() && INTSTAT(0) == 0x80, "the firmware's is not a blank of ours");
     vblank_stop();
     CHECK(INTEN(0) == 0x81, "the firmware's stay");
+    // It uses both: neither is taken.
+    reset(true, false);
+    INTEN(0) = 0x90;
+    INTSTAT(0) = 0x90;
+    CHECK(!vblank_start() && writes == 0, "none free: nothing touched");
+    vblank_stop();
+    CHECK(INTEN(0) == 0x90 && vblank_irq() == 0, "and nothing stopped");
 }
 
 static void test_pace(void) {

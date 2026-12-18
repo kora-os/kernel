@@ -10,7 +10,8 @@
 #include "common.h"
 
 // Find the pixel valve that is running and have it interrupt at the start of
-// each vertical blank. False if none runs.
+// each vertical blank. False if none runs, or if the firmware uses both of
+// the interrupts that would do.
 bool vblank_start(void);
 
 // The started valve's interrupt (peripherals/irq.h).
@@ -19,6 +20,9 @@ unsigned vblank_irq(void);
 // In its handler: whether a blank has begun, acknowledging it. False for
 // another of the valve's interrupts (the firmware's).
 bool vblank_ack(void);
+
+// Whether a blank has begun that is not acknowledged yet.
+bool vblank_waits(void);
 
 // Stop the valve's blank interrupts.
 void vblank_stop(void);

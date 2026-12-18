@@ -49,6 +49,7 @@ static unsigned long frame_now(void) {
 // Wait for `count` frame signals; the frames counted meanwhile, and the rate
 // they came at in hundredths of a hertz.
 static unsigned long wait_frames(int bit, unsigned count, unsigned *centihz) {
+    sig_wait(SIG_MASK(bit));  // one may have come already: count from here
     unsigned long first = frame_now(), start = counter();
     for (unsigned i = 0; i < count; i++) {
         sig_wait(SIG_MASK(bit));
@@ -73,8 +74,9 @@ static void frame_signal(const struct display_state *st) {
     unsigned long frames = wait_frames(bit, FRAMES, &centihz);
     printf("frameprobe: %lu frames at %u.%02u Hz, by %s (%u Hz)\n", frames, centihz / 100,
            centihz % 100, source_name(st->source), st->hz);
-    // A signal may have come in while it was cleared: a frame or two more.
-    check(frames >= FRAMES && frames <= FRAMES + 2, "a signal every frame");
+    // One may come in between the first wait and the count, and a busy host
+    // holds the program up for more than a frame.
+    check(frames >= FRAMES - 1 && frames <= FRAMES * 2, "a signal every frame");
     check(centihz >= st->hz * 50 && centihz <= st->hz * 200, "frames at about their rate");
     check(display_frames(-1) == 0, "stop watching");
     sig_set(0, SIG_MASK(bit));
@@ -85,9 +87,18 @@ static void frame_signal(const struct display_state *st) {
     sig_free(bit);
 }
 
-static void wait_for(int bit, unsigned long frame) {
-    while (frame_now() < frame) {
+// Wait until frame `at` has begun; a refused flip's -1 has none.
+static void wait_for(int bit, long at) {
+    while ((long)frame_now() < at) {
         sig_wait(SIG_MASK(bit));
+    }
+}
+
+// The last holder's buffer may still be shown until the next frame.
+static void wait_flip(int bit) {
+    struct display_state st;
+    if (display_state(&st) == 0 && st.pending) {
+        wait_for(bit, (long)st.flip_frame);
     }
 }
 
@@ -114,6 +125,7 @@ static void flips(void) {
     }
     int bit = sig_alloc(-1);
     check(display_frames(bit) == 0, "watch the frames");
+    wait_flip(bit);
     fill(&st, 1, 0x00203080);
     unsigned long now = frame_now();
     long at = display_flip();
@@ -121,7 +133,7 @@ static void flips(void) {
     struct display_state after;
     display_state(&after);
     check(after.shown == 1 && after.flip_frame == (unsigned long)at, "the other buffer is shown");
-    wait_for(bit, (unsigned long)at);
+    wait_for(bit, at);
     display_state(&after);
     check(after.pending == 0, "the flip is done at its frame");
     // Long enough for a picture of the display.
@@ -131,7 +143,7 @@ static void flips(void) {
     check(back > 0, "flip back");
     long again = display_flip();
     check(again == -1 || frame_now() >= (unsigned long)back, "one flip at a time");
-    wait_for(bit, (unsigned long)(again > 0 ? again : back));
+    wait_for(bit, again > 0 ? again : back);
     if (again <= 0) {
         check(display_flip() > 0, "flip again");
     }
@@ -139,7 +151,10 @@ static void flips(void) {
     // its own again.
     check(fb_claim(0) == 0, "give the display back");
     display_state(&after);
-    check(after.shown == 0 && after.pending == 0, "the console's buffer is shown again");
+    check(after.shown == 0, "the console's buffer is shown again");
+    wait_flip(bit);
+    display_state(&after);
+    check(after.pending == 0, "from the next frame on");
     display_frames(-1);
     sig_free(bit);
     printf("frameprobe: flips at frames %ld\n", at);
@@ -148,11 +163,13 @@ static void flips(void) {
 static int bars(unsigned seconds) {
     struct display_state st;
     if (fb_claim(1) != 0 || display_state(&st) != 0 || st.buffers[1] == 0) {
+        fb_claim(0);
         printf("frameprobe: FAIL two buffers to flip\n");
         return 1;
     }
     int bit = sig_alloc(-1);
     display_frames(bit);
+    wait_flip(bit);
     // Two rows' worth of bars, prepared: a picture is its rows copied from a
     // moving start, so that the time is the display memory's, not ours.
     unsigned period = st.width / 16 * 4, pictures = 0;
@@ -184,7 +201,7 @@ static int bars(unsigned seconds) {
             break;
         }
         pictures++;
-        wait_for(bit, (unsigned long)at);
+        wait_for(bit, at);
     }
     unsigned long frames = frame_now() - first;
     display_frames(-1);

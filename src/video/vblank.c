@@ -60,7 +60,14 @@ bool vblank_start(void) {
     // The firmware may have interrupts of its own here: they stay, and ours
     // is a bit it does not use, so neither clears the other's.
     uint32_t enabled = read32(valve->base + PV_INTEN);
-    ours = (enabled & PV_INT_VFP_START) == 0 ? PV_INT_VFP_START : PV_INT_VSYNC_START;
+    if ((enabled & PV_INT_VFP_START) == 0) {
+        ours = PV_INT_VFP_START;
+    } else if ((enabled & PV_INT_VSYNC_START) == 0) {
+        ours = PV_INT_VSYNC_START;
+    } else {
+        valve = NULL;
+        return false;
+    }
     write32(valve->base + PV_INTSTAT, ours);  // nothing left from before
     write32(valve->base + PV_INTEN, enabled | ours);
     return true;
@@ -70,8 +77,12 @@ unsigned vblank_irq(void) {
     return valve != NULL ? valve->irq : 0;
 }
 
+bool vblank_waits(void) {
+    return valve != NULL && (read32(valve->base + PV_INTSTAT) & ours) != 0;
+}
+
 bool vblank_ack(void) {
-    if (valve == NULL || (read32(valve->base + PV_INTSTAT) & ours) == 0) {
+    if (!vblank_waits()) {
         return false;
     }
     write32(valve->base + PV_INTSTAT, ours);
@@ -108,6 +119,10 @@ unsigned vblank_irq(void) {
 }
 
 bool vblank_ack(void) {
+    return false;
+}
+
+bool vblank_waits(void) {
     return false;
 }
 

@@ -70,9 +70,14 @@ void frame_watch_drop(int tid, int bit);
 // display, it has one buffer, or a flip still waits. BKL held.
 int64_t frame_flip(int pid);
 
-// The display goes back to the kernel's console: its buffer is shown at
-// once. BKL held.
+// The display goes back to the kernel's console: its buffer is shown from the
+// next frame on, a flip that display_state reports as any other. BKL held.
 void frame_show_console(void);
+
+// How many frame_tick calls from now a buffer the display was just asked to
+// show is surely shown (frame_clock.c): one, or more when a blank from before
+// is still to be counted or the ticks are not the display's own blanks.
+unsigned frame_clock_ticks_to_show(void);
 
 // The state, for display_state and the debug console.
 void frame_state(struct display_state *out);
