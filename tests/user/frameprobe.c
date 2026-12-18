@@ -153,18 +153,30 @@ static int bars(unsigned seconds) {
     }
     int bit = sig_alloc(-1);
     display_frames(bit);
-    unsigned width = st.width / 16, pictures = 0;
+    // Two rows' worth of bars, prepared: a picture is its rows copied from a
+    // moving start, so that the time is the display memory's, not ours.
+    unsigned period = st.width / 16 * 4, pictures = 0;
+    unsigned *bars_row = period != 0 ? malloc((st.width + period) * sizeof(unsigned)) : NULL;
+    if (bars_row == NULL) {
+        printf("frameprobe: FAIL memory for a row\n");
+        fb_claim(0);
+        return 1;
+    }
+    for (unsigned x = 0; x < st.width + period; x++) {
+        bars_row[x] = x % period < period / 4 ? 0x00FFFFFF : 0;
+    }
+    unsigned long painting = 0;
     unsigned long first = st.frame, start = counter();
     while (counter() - start < seconds * counter_hz()) {
         display_state(&st);
-        unsigned back = st.shown ^ 1, shift = pictures * 8 % (width * 4);
+        unsigned back = st.shown ^ 1, shift = pictures * 8 % period;
+        unsigned long began = counter();
         fill(&st, back, 0x00FF0000);
         for (unsigned y = 0; y < st.height; y++) {
-            unsigned *row = (unsigned *)(st.buffers[back] + (unsigned long)y * st.pitch);
-            for (unsigned x = 0; x < st.width; x++) {
-                row[x] = (x + width * 4 - shift) % (width * 4) < width ? 0x00FFFFFF : 0;
-            }
+            memcpy((void *)(st.buffers[back] + (unsigned long)y * st.pitch),
+                   bars_row + (period - shift) % period, st.width * sizeof(unsigned));
         }
+        painting += counter() - began;
         long at = display_flip();
         if (at < 0) {
             printf("frameprobe: FAIL flip\n");
@@ -178,7 +190,10 @@ static int bars(unsigned seconds) {
     display_frames(-1);
     sig_free(bit);
     fb_claim(0);
-    printf("frameprobe: bars: %u pictures in %lu frames\n", pictures, frames);
+    free(bars_row);
+    unsigned long us = pictures != 0 ? painting * 1000000 / counter_hz() / pictures : 0;
+    printf("frameprobe: bars: %u pictures in %lu frames, each painted twice over in %lu.%lu ms\n",
+           pictures, frames, us / 1000, us / 100 % 10);
     return failures != 0;
 }
 
