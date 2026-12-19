@@ -18,8 +18,33 @@ static int transact(int manager, int reply_port, struct screen_request *r) {
     return -1;
 }
 
-static int request(screen_t *s) {
-    return s->gone ? -1 : transact(s->manager, s->reply_port, &s->request);
+void screen_damage_wait(screen_t *s) {
+    struct port_message got;
+    /* It comes back even when the manager ends: returned. */
+    while (s->damage_out && port_wait(s->reply_port, &got) == 1) {
+        s->damage_out = got.msg != &s->request;
+    }
+    s->damage_out = 0;
+}
+
+int screen_damage_done(screen_t *s) {
+    struct port_message got;
+    while (s->damage_out && port_get(s->reply_port, &got) == 1) {
+        s->damage_out = got.msg != &s->request;
+    }
+    return !s->damage_out;
+}
+
+/* Send a request about the screen, once the last damage is done (the request
+ * is the same memory), and wait for its answer. */
+static int request(screen_t *s, struct screen_request r) {
+    screen_damage_wait(s);
+    if (s->gone) {
+        return -1;
+    }
+    r.screen = s->screen;
+    s->request = r;
+    return transact(s->manager, s->reply_port, &s->request);
 }
 
 /* A request that needs no screen, with a reply port of its own. */
@@ -61,6 +86,7 @@ static void release(screen_t *s) {
     if (s->reply_port > 0) {
         port_delete(s->reply_port);
     }
+    screen_frames(s, 0);
     if (s->bit >= 0) {
         sig_free(s->bit);
     }
@@ -172,9 +198,52 @@ int screen_gone(screen_t *s) {
 }
 
 void screen_damage(screen_t *s, int x, int y, int width, int height) {
+    request(s, (struct screen_request){
+        .op = SCREEN_DAMAGE, .x = x, .y = y, .width = width, .height = height});
+}
+
+int screen_damage_start(screen_t *s, int x, int y, int width, int height) {
+    if (!screen_damage_done(s) || s->gone) {
+        return -1;
+    }
+    /* From the first one on, the replies set the screen's signal. */
+    if (!s->damage_signals) {
+        if (port_signal(s->reply_port, s->bit) != 0) {
+            return -1;
+        }
+        s->damage_signals = 1;
+    }
     s->request = (struct screen_request){
-        .op = SCREEN_DAMAGE, .screen = s->screen, .x = x, .y = y, .width = width, .height = height};
-    request(s);
+        .op = SCREEN_DAMAGE, .result = -1, .screen = s->screen, .x = x, .y = y, .width = width,
+        .height = height};
+    if (port_put(s->manager, &s->request, s->reply_port) != 0) {
+        return -1;
+    }
+    s->damage_out = 1;
+    return 0;
+}
+
+int screen_frames(screen_t *s, int on) {
+    if (on && s->frames == 0) {
+        int bit = sig_alloc(-1);
+        if (bit < 0) {
+            return -1;
+        }
+        if (display_frames(bit) != 0) {
+            sig_free(bit);
+            return -1;
+        }
+        s->frames = SIG_MASK(bit);
+    } else if (!on && s->frames != 0) {
+        display_frames(-1);
+        sig_free(__builtin_ctz(s->frames));
+        s->frames = 0;
+    }
+    return 0;
+}
+
+unsigned screen_frame_signal(const screen_t *s) {
+    return s->frames;
 }
 
 int screen_resize(screen_t *s, unsigned width, unsigned height) {
@@ -185,10 +254,9 @@ int screen_resize(screen_t *s, unsigned width, unsigned height) {
     if (pixels == NULL) {
         return -1;
     }
-    s->request = (struct screen_request){
-        .op = SCREEN_RESIZE, .screen = s->screen, .pixels = pixels, .width = (int)width,
-        .height = (int)height, .pitch = width * 4};
-    if (request(s) != 0) {
+    if (request(s, (struct screen_request){
+            .op = SCREEN_RESIZE, .pixels = pixels, .width = (int)width, .height = (int)height,
+            .pitch = width * 4}) != 0) {
         free_pages(pixels);
         return -1;
     }
@@ -202,24 +270,19 @@ int screen_resize(screen_t *s, unsigned width, unsigned height) {
 }
 
 void screen_to_front(screen_t *s) {
-    s->request = (struct screen_request){.op = SCREEN_FRONT, .screen = s->screen};
-    request(s);
+    request(s, (struct screen_request){.op = SCREEN_FRONT});
 }
 
 int screen_keys(screen_t *s, int id, int flags) {
-    s->request = (struct screen_request){.op = SCREEN_KEYS, .screen = s->screen, .id = id,
-                                         .flags = flags};
-    return request(s);
+    return request(s, (struct screen_request){.op = SCREEN_KEYS, .id = id, .flags = flags});
 }
 
 int screen_watch_focus(screen_t *s) {
-    s->request = (struct screen_request){.op = SCREEN_WATCH_FOCUS, .screen = s->screen};
-    return request(s);
+    return request(s, (struct screen_request){.op = SCREEN_WATCH_FOCUS});
 }
 
 void screen_close(screen_t *s) {
     /* Once the manager has replied (or ended), it no longer reads the pixels. */
-    s->request = (struct screen_request){.op = SCREEN_CLOSE, .screen = s->screen};
-    request(s);
+    request(s, (struct screen_request){.op = SCREEN_CLOSE});
     release(s);
 }

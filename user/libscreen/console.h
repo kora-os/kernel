@@ -6,9 +6,9 @@
  * line editor (libconsole/edit.h) between the screen's keys and the programs.
  * Programs reach it through its message port, as their stdin, stdout or
  * stderr (spawn_std with STD_PORT handles): the libc sends it packets
- * (<_libc/console.h>). Writes are shown at once; reads wait for a line in
- * cooked mode (the default) or for any key in raw mode (console_mode() in
- * <libk/koraos.h>). Shift+PageUp and Shift+PageDown scroll back through its
+ * (<_libc/console.h>). Writes are shown from the display's next frame on;
+ * reads wait for a line in cooked mode (the default) or for any key in raw
+ * mode (console_mode() in <libk/koraos.h>). Shift+PageUp and Shift+PageDown scroll back through its
  * history, and so does the mouse's wheel. It draws in the built-in 8x8 font
  * or a PSF2 font a program gives it (console_set_font).
  *
@@ -109,7 +109,8 @@ unsigned console_signals(const console_t *c);
 
 /* Do what the signals in `got` (sig_wait's answer) ask: take the screen's
  * keys, serve the packets, answer the reads that can be answered, drop those
- * of programs that ended, and show what changed. */
+ * of programs that ended, and show what changed, once the manager has copied
+ * what changed before (its signal is the screen's). */
 void console_service(console_t *c, unsigned got);
 
 /* Draw the console in a PSF2 font (`size` bytes at `psf`, copied), or with
@@ -129,7 +130,8 @@ int console_set_font(console_t *c, const void *psf, size_t size);
  * memory. */
 int console_set_size(console_t *c, unsigned width, unsigned height);
 
-/* Show text of the client's own on the console ('\n' starts a new line). */
+/* Show text of the client's own on the console ('\n' starts a new line),
+ * after waiting for what changed before to be copied. */
 void console_write(console_t *c, const char *text, size_t length);
 
 /* Call `fn(ctx)` on Ctrl+C. */

@@ -566,6 +566,10 @@ before it draws into the other buffer or flips. The debug console's
 `frames` shows the source, the rate, the blanks seen, the buffers and the
 longest flip call.
 
+Under the screen manager a program needs none of the three: the manager
+holds the display and flips the screens' pictures itself, and libscreen's
+`screen_frames` gives the frame signal (`user/libscreen/screen.h`).
+
 ### The CPU's speed (80)
 
 The four cores share one clock, which on a Pi the kernel sets through the

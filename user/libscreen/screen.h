@@ -8,7 +8,11 @@
  * the display, its aspect kept and centred between black bands, by a whole
  * factor when it fits twice or more (pixel art stays sharp). After drawing,
  * the program says which rectangle changed; when its screen is in front, the
- * manager copies that rectangle to the display.
+ * manager copies that rectangle to the display: to the buffer not shown, which
+ * the display shows from the next frame on, so a picture is never seen half
+ * copied. A program that shows a picture after another is so held to the
+ * display's rate; screen_frames() gives it a signal at every frame, to draw
+ * one picture each.
  * Only one screen is in front: Meta+M (Command or the Windows key, with M)
  * brings the next one there, and the keys go to the program whose screen is
  * in front, as events (<libk/koraos.h>'s struct input_event), or to another
@@ -112,6 +116,9 @@ typedef struct screen_handle {
     struct screen_events *batch;   /* events taken and not all read: the manager's */
     int next;                      /* the next one of them */
     int gone;                      /* the manager has ended */
+    int damage_out;                /* screen_damage_start: not done yet */
+    int damage_signals;            /* its end sets the screen's signal */
+    unsigned frames;               /* screen_frames: its signal's mask, or 0 */
     struct screen_request request;
 } screen_t;
 
@@ -142,9 +149,38 @@ int screen_event(screen_t *s, struct input_event *event);
 int screen_gone(screen_t *s);
 
 /* The rectangle drawn since the last call (clipped to the screen): the
- * manager copies it to the display if the screen is in front, and returns
- * when it has. */
+ * manager copies it if the screen is in front, and the display shows it from
+ * the next frame on. Returns once it is copied, so the program may draw the
+ * next picture: at once, or at the next frame when the display does not yet
+ * show the last one. */
 void screen_damage(screen_t *s, int x, int y, int width, int height);
+
+/* screen_damage() without the wait, for a program with more to do than draw
+ * (a console takes its programs' text meanwhile): the screen's signal is set
+ * once the rectangle is copied, and until screen_damage_done() says so the
+ * program does not draw into the screen's pixels. One at a time: 0, or -1
+ * when the last is not done or the manager ended.
+ * screen_damage_done(): 1, or 0 while it is not. screen_damage_wait() waits
+ * for it, as every other call on the screen does by itself. */
+int screen_damage_start(screen_t *s, int x, int y, int width, int height);
+int screen_damage_done(screen_t *s);
+void screen_damage_wait(screen_t *s);
+
+/* A signal of its own at every frame of the display, for the calling thread
+ * (on), or none any more: 0, or -1 when there is no signal left. An
+ * animation draws a picture at each:
+ *
+ *   screen_frames(s, 1);
+ *   for (;;) {
+ *       unsigned got = sig_wait(screen_signal(s) | screen_frame_signal(s));
+ *       if (got & screen_frame_signal(s)) { ... draw, screen_damage() ... }
+ *       ... events, screen_gone() ...
+ *   }
+ *
+ * Frames a program is too slow for are missed, not queued: display_state()
+ * counts them. */
+int screen_frames(screen_t *s, int on);
+unsigned screen_frame_signal(const screen_t *s);
 
 /* Bring the screen to front. */
 void screen_to_front(screen_t *s);
