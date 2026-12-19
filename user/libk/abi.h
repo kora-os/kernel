@@ -85,3 +85,4 @@
 #define SYS_DISPLAY_FRAMES 77
 #define SYS_DISPLAY_STATE  78
 #define SYS_DISPLAY_FLIP   79
+#define SYS_TURBO          80

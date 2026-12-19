@@ -871,6 +871,10 @@ void syscall_handle(struct trapframe *tf) {
         ret = p != NULL ? (long)frame_flip(p->pid) : -1;
         break;
     }
+    case SYS_turbo:
+        task_turbo(a0 != 0);
+        ret = 0;
+        break;
     case SYS_sound_voice:
         ret = sound_voice((uint32_t)a0 == a0 ? (uint32_t)a0 : SOUND_VOICES);
         break;

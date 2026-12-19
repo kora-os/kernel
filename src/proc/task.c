@@ -31,6 +31,7 @@
 #include "mm.h"
 #include "mm/frame_alloc.h"
 #include "mm/kmalloc.h"
+#include "proc/cpu_speed.h"
 #include "proc/placement.h"
 #include "proc/user_mem.h"
 #include "lib/printf.h"
@@ -277,6 +278,31 @@ static void proc_free(struct process *p) {
     p->pid = 0;
 }
 
+// The programs that want full speed (proc/cpu_speed.h), after one changed.
+static void turbo_changed(void) {
+    unsigned holders = 0;
+    for (int i = 0; i < MAX_PROCS; i++) {
+        holders += procs[i].pid != 0 && procs[i].turbo;
+    }
+    cpu_speed_turbo(holders);
+}
+
+void task_turbo(bool on) {
+    struct process *p = current->proc;
+    if (p->turbo != on) {
+        p->turbo = on;
+        turbo_changed();
+    }
+}
+
+void task_for_each_turbo(void (*fn)(int pid, const char *name)) {
+    for (int i = 0; i < MAX_PROCS; i++) {
+        if (procs[i].pid != 0 && procs[i].turbo) {
+            fn(procs[i].pid, procs[i].name);
+        }
+    }
+}
+
 void proc_messages_back(struct process *p) {
     proc_free(p);
 }
@@ -381,14 +407,19 @@ void schedule_tail(void) {
 }
 
 // The idle loop: hand the core to any runnable task of its, otherwise wait
-// for an interrupt. Runs with IRQs masked except in WFI.
+// for an interrupt. Runs with IRQs masked except between two waits: a pending
+// interrupt ends WFI even so, one that comes just before it is not slept
+// through, and the time in WFI is the time the core is idle.
 static void idle_loop(void) __attribute__((noreturn));
 static void idle_loop(void) {
     for (;;) {
         uint64_t flags = spin_lock_irqsave(&sched_lock);
         switch_away();  // returns at once if nothing is runnable
         spin_unlock_irqrestore(&sched_lock, flags);
-        asm volatile("msr daifclr, #2\n\twfi\n\tmsr daifset, #2" ::: "memory");
+        cpu_idle_begin(this_cpu());
+        asm volatile("dsb sy\n\twfi" ::: "memory");
+        cpu_idle_end(this_cpu());
+        asm volatile("msr daifclr, #2\n\tisb\n\tmsr daifset, #2" ::: "memory");
     }
 }
 
@@ -1269,6 +1300,10 @@ static void thread_die(long value) {
     frame_watch_drop(me->pid, -1);
     end_watches_drop(me->pid, -1);
     if (last) {
+        if (p->turbo) {
+            p->turbo = false;
+            turbo_changed();
+        }
         screen_release(p->pid);
         // Its ports go, its queued messages are withdrawn, those it holds go
         // back to their senders.

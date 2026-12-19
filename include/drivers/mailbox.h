@@ -35,6 +35,11 @@ struct mailbox_clock_reply {
 // coherent page; callers are serialized by the BKL.
 uint32_t mailbox_clock_query(uint32_t tag, uint32_t id, struct mailbox_clock_reply *reply);
 
+// Set the ARM clock, leaving the others as they are (no turbo, which would
+// change the core clock, and with it the mini-UART's speed). Returns the rate
+// the firmware set, or 0 if it did not.
+uint32_t mailbox_set_arm_clock(uint32_t hz);
+
 // The firmware's throttling flags: bit 0 under-voltage, 1 the ARM clock
 // capped, 2 throttled, 3 the soft temperature limit, now; bits 16 to 19 the
 // same since boot. False if the firmware did not answer.

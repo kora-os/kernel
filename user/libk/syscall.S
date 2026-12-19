@@ -78,6 +78,7 @@ SYSCALL sound_voice, SYS_SOUND_VOICE
 SYSCALL display_frames, SYS_DISPLAY_FRAMES
 SYSCALL display_state, SYS_DISPLAY_STATE
 SYSCALL display_flip, SYS_DISPLAY_FLIP
+SYSCALL turbo, SYS_TURBO
 
 // exit(), rename() and the program entry point come from the libc (user/libc).
 

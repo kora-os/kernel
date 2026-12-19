@@ -631,6 +631,15 @@ int display_frames(int bit);
 int display_state(struct display_state *out);
 long display_flip(void);
 
+/* The CPU's speed is the system's to choose: full while there is work, the
+ * minimum after a second or so with little. turbo(1) asks for full speed
+ * whatever the program does, busy or waiting, and has it when it returns: for
+ * a game or anything else that must not start slowly. turbo(0) gives it back;
+ * so does the program's end. One wish per program, not a count; full speed
+ * lasts until every program that asked gave it back. Returns 0, also where
+ * the speed is fixed (config.txt's force_turbo=1, QEMU). */
+int turbo(int on);
+
 /* One task (a thread of a program), as task_info() reports it (`ps`). */
 #define TASK_NAME_MAX 16
 enum { TASK_RUNNING = 0, TASK_READY, TASK_SLEEPING, TASK_ZOMBIE };

@@ -8,6 +8,7 @@
 #include "arch/percpu.h"
 #include "lib/timer.h"
 #include "peripherals/irq.h"
+#include "proc/cpu_speed.h"
 #include "proc/task.h"
 
 // Every core runs its own tick on its own generic timer (deadline and count in
@@ -44,8 +45,11 @@ static void systick_isr(void *ctx) {
         g_ticks++;
     }
     sched_tick();  // every core schedules its own tasks
-    if (c->id == 0 && g_tick_hook != NULL) {
-        g_tick_hook();  // Circle's timers: core 0 only
+    if (c->id == 0) {
+        cpu_speed_tick();
+        if (g_tick_hook != NULL) {
+            g_tick_hook();  // Circle's timers: core 0 only
+        }
     }
 }
 

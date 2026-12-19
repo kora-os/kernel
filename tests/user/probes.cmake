@@ -21,7 +21,7 @@ function(koraos_add_probes LIST)
         list(APPEND elves "${${name}_ELF}")
     endmacro()
     foreach(name allocprobe schedprobe forbidprobe threadprobe sumprobe portprobe sigprobe
-            wakeprobe faultprobe conprobe nsprobe writeprobe breakprobe keyprobe)
+            wakeprobe clockprobe faultprobe conprobe nsprobe writeprobe breakprobe keyprobe)
         probe(${name} SOURCES "${dir}/${name}.c")
     endforeach()
     # fpprobe checks FP/SIMD registers it filled by hand, so its own C code

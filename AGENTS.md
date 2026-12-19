@@ -117,7 +117,14 @@ the roadmap; each component has its own handbook.
   `tests/host/frame_test.c`, the `frameprobe` probe): the vertical blank
   on a Pi (`vblank.c`, the pixel valve's interrupt), else a 60 Hz timer; `display_flip`,
   `display_frames` and `display_state` (syscalls 77 to 79).
-  The kernel keeps the monitor's EDID (`display_edid`, syscall 72);
+- The CPU's speed (`src/proc/cpu_speed.c`, `tests/host/cpu_speed_test.c`): the
+  firmware's maximum while there is work, its minimum after a quiet second
+  (`cpu_policy.c`, `tests/host/cpu_policy_test.c`), the maximum while a program
+  holds `turbo` (syscall 80), and left alone with `force_turbo=1`. Core 0's
+  tick decides; the boot thread makes the firmware call (`task_wait_serving`,
+  `task_wake_kernel`), as it can any work an interrupt may not do. The debug
+  console's `clock` and the `clockprobe` probe show it.
+- The kernel keeps the monitor's EDID (`display_edid`, syscall 72);
   `user/libscreen/edid.c` decodes it (`user/tests/edid_test.c`) and
   userland's `display` tool shows it.
 - `user/libscreen/palette.c` is VGA's palette, indexes to pixels and flood

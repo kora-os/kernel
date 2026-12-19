@@ -162,6 +162,24 @@ bool mailbox_edid_block(uint32_t block, uint8_t out[128]) {
     return true;
 }
 
+uint32_t mailbox_set_arm_clock(uint32_t hz) {
+    volatile uint32_t *msg = coherent_page(COHERENT_SLOT_KORA_PROPERTY);
+    unsigned i = 0;
+    msg[i++] = 0;  // total size, below
+    msg[i++] = MAILBOX_REQUEST;
+    msg[i++] = 0x00038002;  // set clock rate
+    msg[i++] = 12;          // value buffer: clock id, rate, skip turbo
+    msg[i++] = 12;
+    msg[i++] = MAILBOX_CLOCK_ARM;
+    msg[i++] = hz;
+    msg[i++] = 1;
+    msg[i++] = 0;  // end tag
+    msg[0] = i * 4;
+    bool ok = mailbox_call(MAILBOX_CHANNEL_PROPERTY, msg) && msg[1] == MAILBOX_RESPONSE_OK &&
+              (msg[4] & 0x80000000u) && msg[5] == MAILBOX_CLOCK_ARM;
+    return ok ? msg[6] : 0;
+}
+
 bool mailbox_throttled(uint32_t *flags) {
     // The request's word would clear the since-boot flags set in it: none.
     return property_get(0x00030046, 1, flags);
