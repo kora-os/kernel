@@ -38,7 +38,7 @@ static screen_t handle;
 static struct {
     struct con_packet *packet;
     int sender;
-} queue[96];
+} queue[128];
 static int queued, taken;
 // What it answered, in order.
 static struct con_packet *answered[64];
@@ -46,6 +46,10 @@ static int answer_count;
 // Damage reported to the manager.
 static int damage_y, damage_height, damages;
 static struct screen_request *manager_request;
+// The manager's reply: on its way, or held back (the display shows the last
+// picture only from the next frame on).
+#define REPLY_PORT 4
+static int reply_out, hold_replies, reply_signal = -1;
 // Resizes asked of the manager (SCREEN_RESIZE), and whether it refuses them.
 static int resizes, refuse_resize;
 static struct screen_request last_resize;
@@ -67,8 +71,12 @@ static long kernel(long number, long a0, long a1, long a2, long a3) {
     switch (number) {
     case SYS_PORT_CREATE:
         return CONSOLE_PORT;
-    case SYS_PORT_DELETE:
     case SYS_PORT_SIGNAL:
+        if (a0 == REPLY_PORT) {
+            reply_signal = (int)a1;
+        }
+        return 0;
+    case SYS_PORT_DELETE:
     case SYS_SIG_FREE:
         return 0;
     case SYS_SIG_ALLOC:
@@ -80,6 +88,14 @@ static long kernel(long number, long a0, long a1, long a2, long a3) {
             }
             typed_out = 1;
             *(struct port_message *)a1 = (struct port_message){&typed, PORT_MESSAGE, MANAGER_PID};
+            return 1;
+        }
+        if (a0 == REPLY_PORT) {
+            if (!reply_out || hold_replies) {
+                return 0;
+            }
+            reply_out = 0;
+            *(struct port_message *)a1 = (struct port_message){manager_request, PORT_REPLY, 1};
             return 1;
         }
         if (a0 != CONSOLE_PORT || taken == queued) {
@@ -102,6 +118,8 @@ static long kernel(long number, long a0, long a1, long a2, long a3) {
         return 0;
     case SYS_PORT_PUT: {  // screen_damage and screen_resize to the manager
         CHECK(a0 == MANAGER_PORT, "requests go to the manager");
+        CHECK(!reply_out, "one request at a time");
+        reply_out = 1;
         manager_request = (struct screen_request *)a1;
         CHECK(manager_request->screen == &shared, "the console's requests are on its screen");
         if (manager_request->op == SCREEN_RESIZE) {
@@ -128,6 +146,8 @@ static long kernel(long number, long a0, long a1, long a2, long a3) {
         return 0;
     case SYS_PORT_WAIT: {
         struct port_message *out = (struct port_message *)a1;
+        CHECK(a0 == REPLY_PORT && reply_out, "it waits only for a reply to come");
+        reply_out = 0;
         *out = (struct port_message){manager_request, PORT_REPLY, 1};
         return 1;
     }
@@ -239,7 +259,7 @@ static void setup(void) {
     fake_set_handler(kernel);
     handle = (screen_t){.width = WIDTH, .height = HEIGHT, .pitch = WIDTH * 4, .pixels = pixels,
                         .id = 1, .screen = &shared, .manager = MANAGER_PORT,
-                        .manager_pid = MANAGER_PID, .reply_port = 4, .event_port = EVENT_PORT,
+                        .manager_pid = MANAGER_PID, .reply_port = REPLY_PORT, .event_port = EVENT_PORT,
                         .bit = KEY_BIT};
     c = console_open(&handle);
     CHECK(c != NULL && c->term.cols == 40 && c->term.rows == 12, "a console of 40x12 cells");
@@ -267,6 +287,39 @@ static void test_writes(void) {
     CHECK(damages == 0, "nothing changed, nothing copied");
     console_write(c, "\n$ ", 3);
     CHECK(strcmp(row_text(2), "$") == 0 && c->term.col == 2, "the client's own text");
+}
+
+// Writes while the manager still copies the last rows: taken and answered at
+// once, and drawn together when its reply comes, with the screen's signal.
+static void test_writes_while_shown(void) {
+    static char line[] = "line\n";
+    static struct con_packet writes[20];
+    size_t logged_before = logged_length;
+    console_write(c, "\x1b[2J\x1b[H", 7);
+    damages = answer_count = 0;
+    hold_replies = 1;
+    for (int i = 0; i < 20; i++) {
+        writes[i] = (struct con_packet){CON_WRITE, -9, line, 5};
+        put(&writes[i], 50);
+        service(SIG_MASK(PORT_BIT));
+    }
+    CHECK(answer_count == 20 && damages <= 1, "20 writes answered, %d shown yet", damages);
+    CHECK(reply_signal == KEY_BIT, "the reply sets the screen's signal");
+    unsigned before = pixels[0];
+    service(SIG_MASK(KEY_BIT));
+    CHECK(damages <= 1 && pixels[0] == before, "its keys' signal alone draws nothing");
+    hold_replies = damages = 0;
+    service(SIG_MASK(KEY_BIT));
+    CHECK(damages == 1 && damage_y == 0 && damage_height == HEIGHT &&
+              strcmp(row_text(10), "line") == 0 && row_text(11)[0] == '\0',
+          "then all of it is, at once (%d: %d, %d)", damages, damage_y, damage_height);
+    hold_replies = 1;
+    console_write(c, "x", 1);
+    CHECK(row_text(11)[0] == 'x' && damages == 2, "the client's own text waits its turn");
+    hold_replies = 0;
+    console_write(c, "\x1b[2J\x1b[Hhello\nworld\n$ ", 21);
+    service(SIG_MASK(KEY_BIT));
+    logged[logged_length = logged_before] = '\0';  // the escapes are this test's own
 }
 
 static void test_reads(void) {
@@ -890,7 +943,7 @@ static void test_close(void) {
     fake_set_handler(NULL);
 }
 
-TEST_MAIN(setup, test_writes, test_reads, test_modes_and_keys, test_events_and_bars, test_fonts,
+TEST_MAIN(setup, test_writes, test_writes_while_shown, test_reads, test_modes_and_keys, test_events_and_bars, test_fonts,
           test_sizes, test_rows, test_run,
           test_manager_ends,
           test_close)

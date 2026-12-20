@@ -44,8 +44,15 @@ static void show(console_t *c, const char *text, size_t length) {
     }
 }
 
-/* Draw what changed and have the manager copy those rows to the display. */
+/* Draw what changed and have the manager copy those rows to the display. Not
+ * while it still copies the last ones, which it does once a frame: the text
+ * goes on changing the grid meanwhile, and the screen's signal then has
+ * console_service() draw all of it at once. So a program's output is not held
+ * to a write a frame. */
 static void flush(console_t *c) {
+    if (!screen_damage_done(c->screen)) {
+        return;
+    }
     term_t *t = &c->term;
     int low = -1, high = -1;
     for (uint32_t row = 0; row < t->rows; row++) {
@@ -68,19 +75,20 @@ static void flush(console_t *c) {
         }
     }
     int cell_height = (int)c->render.font->height;
+    if (low >= 0) {
+        term_render_flush(&c->render);
+        c->cursor_col = t->col;
+        screen_damage_start(c->screen, 0, c->render.y + low * cell_height,
+                            (int)c->screen->width, (high - low + 1) * cell_height);
+    }
+    /* A bar that changed too comes after the grid, with its signal. */
     for (int i = 0; i < 2; i++) {
-        if (c->bars[i].shown && c->bars[i].term.dirty[0]) {
+        if (c->bars[i].shown && c->bars[i].term.dirty[0] && screen_damage_done(c->screen)) {
             term_render_flush(&c->bars[i].render);
-            screen_damage(c->screen, 0, c->bars[i].render.y, (int)c->screen->width, cell_height);
+            screen_damage_start(c->screen, 0, c->bars[i].render.y, (int)c->screen->width,
+                                cell_height);
         }
     }
-    if (low < 0) {
-        return;
-    }
-    term_render_flush(&c->render);
-    c->cursor_col = t->col;
-    screen_damage(c->screen, 0, c->render.y + low * cell_height, (int)c->screen->width,
-                  (high - low + 1) * cell_height);
 }
 
 /* A bar's text, from the start of its one row, in reverse video and cut at
@@ -187,6 +195,7 @@ static int layout(console_t *c, const term_font_t *font) {
  * bars and the grid. */
 static void repaint(console_t *c) {
     screen_t *s = c->screen;
+    screen_damage_wait(s);
     for (unsigned y = 0; y < s->height; y++) {
         unsigned *row = (unsigned *)((char *)s->pixels + (size_t)y * s->pitch);
         for (unsigned x = 0; x < s->width; x++) {
@@ -204,7 +213,7 @@ static void repaint(console_t *c) {
     if (c->panel.shown) {
         term_render_all(&c->panel.render);
     }
-    screen_damage(s, 0, 0, (int)s->width, (int)s->height);
+    screen_damage_start(s, 0, 0, (int)s->width, (int)s->height);
 }
 
 static void *term_alloc(void *ctx, size_t bytes);
@@ -776,6 +785,7 @@ void console_service(console_t *c, unsigned got) {
 
 void console_write(console_t *c, const char *text, size_t length) {
     show(c, text, length);
+    screen_damage_wait(c->screen);
     flush(c);
 }
 

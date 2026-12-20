@@ -161,7 +161,9 @@ the roadmap; each component has its own handbook.
   `screen_gone`, `screen_open_size`, `screen_resize`). Neither side writes
   into the other's memory (no MMU to catch it): a screen's pixels are its
   program's, which the manager only reads; keys are the manager's messages
-  on the screen's port. A program that claims the display or the keyboard
+  on the screen's port. `screen_damage` waits for the display's frame when
+  the last picture is not shown yet; a program that must go on meanwhile (a
+  console) uses `screen_damage_start`. A program that claims the display or the keyboard
   itself borrows them first (`screens_borrow`), as `inputprobe` does.
 - A console on a screen (`user/libscreen/console.c`: userland's `newcon` and
   KoraCLI's) serves its programs' packets; line editing is

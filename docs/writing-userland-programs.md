@@ -112,7 +112,17 @@ A program runs in EL0 with a deliberately small runtime:
   pixels to draw again): the manager scales the screen to the display, its
   aspect kept and centred between black bands, by a whole factor when it
   fits twice or more, so pixel art stays sharp. Draw into it, then `screen_damage(s, x, y, w, h)`: the
-  manager copies that rectangle to the display while the screen is in front.
+  manager copies that rectangle while the screen is in front, and the
+  display shows it from the next frame on, whole: it never shows a picture
+  half copied. Report a picture's changes in one call, as each may wait for a
+  frame: `screen_damage` returns once the rectangle is copied, which is at
+  the next frame when the display does not show the last one yet. For an
+  animation, `screen_frames(s, 1)` sets a signal at every frame
+  (`screen_frame_signal(s)`): wait for it with the screen's own, and draw one
+  picture each time. A program with more to do than draw uses
+  `screen_damage_start` and goes on, leaving the pixels alone until
+  `screen_damage_done(s)` (the screen's signal says when to look); consoles
+  do, so their programs' text is not held to a write a frame.
   Meta+M brings the next screen to front; the keys go to the front screen's
   program as events, read with `screen_event` after
   `sig_wait(screen_signal(s))`. So do the mouse's (`INPUT_EVENT_MOUSE`): the
@@ -124,7 +134,8 @@ A program runs in EL0 with a deliberately small runtime:
   key brings that screen to front: KoraCLI's canvas sends them to KoraCLI's
   console, whose screen's id `console_size()` answers. If the manager ends, `screen_gone(s)` says so
   (the same signal wakes you): close the screen and stop. `screen_close`, or
-  the program's end, closes it. Userland's [`gfxdemo.c`](https://github.com/kora-os/userland/blob/main/src/gfxdemo.c) is the smallest example.
+  the program's end, closes it. Userland's [`gfxdemo.c`](https://github.com/kora-os/userland/blob/main/src/gfxdemo.c) is the smallest example,
+  and `gfxdemo bars` its animation, a picture a frame.
   Programs that keep track of held keys can call `screen_watch_focus(s)`.
   On `SCREEN_EVENT_FOCUS_LOST` from `screen_event()`, release every held key
   because the matching key-up events may be sent to a different screen.
