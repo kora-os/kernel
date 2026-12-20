@@ -27,3 +27,7 @@ enable_gic=1
 kernel=kernel8-rpi4.img
 
 [all]
+# The CPU's speed is adaptive: KoraOS raises it while there is work, lowers it
+# after a quiet second, and keeps it up while a program asks for turbo. Remove
+# the # for full speed always. This is not overclocking; the Pi runs warmer.
+#force_turbo=1

@@ -31,6 +31,9 @@ struct cpu {
     uint64_t ticks;           // this core's timer interrupts
     uint64_t tick_deadline;   // its next timer compare value
     uintptr_t gic_redist;     // GICv3 (virt): this core's redistributor frame
+    uint32_t idle_seq;        // odd while the next two change (proc/cpu_speed.h)
+    uint64_t idle_total;      // timer ticks spent waiting for interrupts
+    uint64_t idle_since;      // when the wait it is in began, 0 outside one
 } __attribute__((aligned(64)));
 
 extern struct cpu cpus[MAX_CPUS];

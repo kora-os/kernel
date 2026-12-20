@@ -87,6 +87,7 @@ kernel dispatches them in [`src/sys/syscall.c`](../src/sys/syscall.c).
 | 77 | `display_frames` | `int display_frames(int bit)` | `0`, or `-1` bit not allocated or too many watchers |
 | 78 | `display_state` | `int display_state(struct display_state *out)` | `0`, or `-1` bad pointer |
 | 79 | `display_flip` | `long display_flip(void)` | the frame the flip shows from, or `-1` not the display's holder, one buffer, or a flip waits |
+| 80 | `turbo` | `int turbo(int on)` | `0` |
 
 ## Notes per call
 
@@ -551,9 +552,11 @@ paces them again.
   is clear): before that, the display may still be reading it. A flip
   while one waits returns `-1`, as does one by any other program or with
   one buffer. On a Pi the firmware takes the new buffer at the next blank;
-  when a blank passes during its call, the flip is sure only from the one
-  after, and the number says so. So it does on a Pi whose frames the timer
-  paces: the flip is then three frames away, which holds a blank.
+  when a blank passes during its call, or is too near for the display to
+  change when it answers (1 ms on a Pi 3, 2 ms on a Pi 4), the flip is sure
+  only from the one after, and the number says so. So it does on a Pi whose
+  frames the timer paces: the flip is then three frames away, which holds a
+  blank.
 
 The kernel's console draws into `buffers[0]`, `fb_info`'s address, and
 shows it again when the display comes back to it (`fb_claim(0)` or the
@@ -562,6 +565,28 @@ a program that claims the display right after waits while `pending` is set
 before it draws into the other buffer or flips. The debug console's
 `frames` shows the source, the rate, the blanks seen, the buffers and the
 longest flip call.
+
+### The CPU's speed (80)
+
+The four cores share one clock, which on a Pi the kernel sets through the
+firmware (`src/proc/cpu_speed.c`). By default it is **adaptive**: the maximum
+while the cores have work, the minimum after a second with little
+(`src/proc/cpu_policy.c`).
+
+- **`turbo(1)`** asks for full speed whatever the program does, busy or
+  waiting, and has it when it returns: the adaptive policy is suspended, so
+  nothing lowers the clock. It is for a game, or anything else that must not
+  start slowly or miss a frame after a quiet moment.
+- **`turbo(0)`** gives it back, as does the program's end, however it comes
+  (a kill or a fault too). It is one wish per program, whichever of its
+  threads asks and however often. Full speed lasts until every program that
+  asked has given it back; then the adaptive policy starts again, fast until
+  a second proves quiet.
+
+It returns `0`, also where the speed is fixed and there is nothing to do:
+with `force_turbo=1` in `config.txt`, and under QEMU. A hot or underpowered Pi
+is still slowed down by its firmware. The debug console's `clock` shows the
+rates, what decides them and which programs hold turbo.
 
 ### Sound (73 to 76)
 

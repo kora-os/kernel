@@ -82,6 +82,7 @@
 #define SYS_display_frames 77
 #define SYS_display_state 78
 #define SYS_display_flip 79
+#define SYS_turbo 80
 
 // Dispatch a syscall described by a trap frame from EL0. The return value is
 // written back into the frame's x0.

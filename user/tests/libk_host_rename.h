@@ -71,6 +71,7 @@
 #define display_frames libk_display_frames
 #define display_state libk_display_state
 #define display_flip libk_display_flip
+#define turbo libk_turbo
 #define wait libk_wait
 
 #endif // LIBK_HOST_RENAME_H

@@ -276,3 +276,7 @@ int display_state(struct display_state *out) {
 long display_flip(void) {
     return CALL(SYS_DISPLAY_FLIP, 0, 0, 0, 0);
 }
+
+int turbo(int on) {
+    return (int)CALL(SYS_TURBO, on, 0, 0, 0);
+}

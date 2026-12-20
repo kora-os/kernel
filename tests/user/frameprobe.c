@@ -14,7 +14,13 @@
 //                     red as soon as the display should have left it, so a
 //                     flash of red is a flip that was not done when the
 //                     kernel said so, and a bar broken across its height is
-//                     tearing.
+//                     tearing. On a Pi it also counts the pictures painted
+//                     while the display still read the buffer they went into.
+//   frameprobe late   on a Pi, for a person to read: flips asked for from 4 ms
+//                     to a quarter of one before the blank, and how often the
+//                     display still showed the old buffer in the frame the
+//                     flip named, read from the display's own registers. Each
+//                     such frame also shows a red band.
 #include "libk/koraos.h"
 #include "libscreen/screen.h"
 
@@ -160,6 +166,38 @@ static void flips(void) {
     printf("frameprobe: flips at frames %ld\n", at);
 }
 
+// The buffer the display is reading, from its hardware video scaler (HVS):
+// each running channel's active display list names its planes' memory. The
+// registers are those of Linux's vc4 driver (vc4_regs.h). -1: not found.
+static int buffer_read(const struct display_state *st, unsigned long periph_base) {
+    unsigned long hvs = periph_base + 0x400000;
+    volatile const unsigned *lists =
+        (volatile const unsigned *)(hvs + (periph_base == 0xFE000000 ? 0x4000 : 0x2000));
+    unsigned long size = (unsigned long)st->pitch * st->height;
+    for (unsigned channel = 0; channel < 3; channel++) {
+        if ((*(volatile const unsigned *)(hvs + 0x40 + channel * 0x10) & (1u << 31)) == 0) {
+            continue;  // DISPCTRL: not enabled
+        }
+        unsigned at = *(volatile const unsigned *)(hvs + 0x30 + channel * 4) & 0xFFF;  // DISPLACT
+        for (unsigned planes = 0; planes < 16; planes++) {
+            unsigned control = lists[at & 0xFFF], words = control >> 24 & 0x3F;
+            if ((control & (1u << 31)) != 0 || words == 0) {
+                break;  // the list's end
+            }
+            for (unsigned i = 1; i < words; i++) {
+                unsigned long address = lists[(at + i) & 0xFFF] & 0x3FFFFFFF;
+                for (int b = 0; b < 2; b++) {
+                    if (address >= st->buffers[b] && address < st->buffers[b] + size) {
+                        return b;
+                    }
+                }
+            }
+            at += words;
+        }
+    }
+    return -1;
+}
+
 static int bars(unsigned seconds) {
     struct display_state st;
     if (fb_claim(1) != 0 || display_state(&st) != 0 || st.buffers[1] == 0) {
@@ -182,18 +220,30 @@ static int bars(unsigned seconds) {
     for (unsigned x = 0; x < st.width + period; x++) {
         bars_row[x] = x % period < period / 4 ? 0x00FFFFFF : 0;
     }
-    unsigned long painting = 0;
+    unsigned long painting = 0, longest = 0;
+    // Only a Pi's blank tells when the display's registers have moved on.
+    struct machine_info machine;
+    int reads = st.source == DISPLAY_FRAMES_VSYNC && machine_info(&machine) == 0 &&
+                machine.periph_base != 0;
+    unsigned shown = 0, unread = 0;
     unsigned long first = st.frame, start = counter();
     while (counter() - start < seconds * counter_hz()) {
         display_state(&st);
         unsigned back = st.shown ^ 1, shift = pictures * 8 % period;
         unsigned long began = counter();
         fill(&st, back, 0x00FF0000);
+        if (reads) {  // well into the frame, not yet flipped again
+            int read = buffer_read(&st, machine.periph_base);
+            shown += read == (int)back;
+            unread += read < 0;
+        }
         for (unsigned y = 0; y < st.height; y++) {
             memcpy((void *)(st.buffers[back] + (unsigned long)y * st.pitch),
                    bars_row + (period - shift) % period, st.width * sizeof(unsigned));
         }
-        painting += counter() - began;
+        unsigned long took = counter() - began;
+        painting += took;
+        longest = took > longest ? took : longest;
         long at = display_flip();
         if (at < 0) {
             printf("frameprobe: FAIL flip\n");
@@ -209,8 +259,115 @@ static int bars(unsigned seconds) {
     fb_claim(0);
     free(bars_row);
     unsigned long us = pictures != 0 ? painting * 1000000 / counter_hz() / pictures : 0;
-    printf("frameprobe: bars: %u pictures in %lu frames, each painted twice over in %lu.%lu ms\n",
-           pictures, frames, us / 1000, us / 100 % 10);
+    longest = longest * 1000000 / counter_hz();
+    printf("frameprobe: bars: %u pictures in %lu frames, each painted twice over in %lu.%lu ms "
+           "(the longest %lu.%lu)\n",
+           pictures, frames, us / 1000, us / 100 % 10, longest / 1000, longest / 100 % 10);
+    if (reads) {
+        printf("frameprobe: bars: %u painted while still shown, %u not read\n", shown, unread);
+    }
+    return failures != 0;
+}
+
+static void band(const struct display_state *st, unsigned index, unsigned colour) {
+    for (unsigned y = st->height / 4; y < st->height / 2; y++) {
+        unsigned *row = (unsigned *)(st->buffers[index] + (unsigned long)y * st->pitch);
+        for (unsigned x = 0; x < st->width; x++) {
+            row[x] = colour;
+        }
+    }
+}
+
+static void wait_until(unsigned long at) {
+    while ((long)(counter() - at) < 0) {
+    }
+}
+
+#define LATE_FLIPS 120
+
+static int late(void) {
+    static const unsigned before_us[] = {4000, 3000, 2500, 2250, 2000, 1750, 1500, 1000, 500, 250};
+    enum { STEPS = sizeof(before_us) / sizeof(before_us[0]) };
+    static struct {
+        unsigned old, unknown, later;
+        unsigned long call;
+        long answered;  // the furthest before the blank of those that failed
+    } result[STEPS];
+    struct display_state st;
+    struct machine_info machine;
+    if (machine_info(&machine) != 0 || display_state(&st) != 0 || machine.periph_base == 0 ||
+        st.source != DISPLAY_FRAMES_VSYNC) {
+        printf("frameprobe: late needs a Pi's vertical blank\n");
+        return 1;
+    }
+    if (fb_claim(1) != 0 || display_state(&st) != 0 || st.buffers[1] == 0) {
+        fb_claim(0);
+        printf("frameprobe: FAIL two buffers to flip\n");
+        return 1;
+    }
+    int bit = sig_alloc(-1);
+    display_frames(bit);
+    wait_flip(bit);
+    fill(&st, 0, 0x00102040);
+    fill(&st, 1, 0x00102040);
+    unsigned long us = counter_hz() / 100000;  // ten of them
+    // The period, from blanks far apart.
+    sig_wait(SIG_MASK(bit));
+    sig_wait(SIG_MASK(bit));
+    unsigned long first = frame_now(), start = counter();
+    for (int i = 0; i < 32; i++) {
+        sig_wait(SIG_MASK(bit));
+    }
+    unsigned long period = (counter() - start) / (frame_now() - first);
+    for (unsigned s = 0; s < STEPS; s++) {
+        sig_wait(SIG_MASK(bit));
+        unsigned long blank = counter();
+        for (unsigned i = 0; i < LATE_FLIPS; i++) {
+            wait_until(blank + period - before_us[s] * us / 10);
+            display_state(&st);
+            unsigned next = st.shown ^ 1;
+            unsigned long asked = counter();
+            long at = display_flip();
+            unsigned long answer = counter(), took = answer - asked;
+            long before = (long)(blank + period - answer);
+            if (at < 0) {
+                failures++;
+                break;
+            }
+            result[s].call = took > result[s].call ? took : result[s].call;
+            result[s].later += at > (long)st.frame + 1;
+            wait_for(bit, at);
+            blank = counter();
+            // The old buffer is ours, says the kernel: a red band in it, and
+            // gone again before the next flip.
+            band(&st, next ^ 1, 0x00FF0000);
+            wait_until(blank + period / 3);
+            int read = buffer_read(&st, machine.periph_base);
+            if (read == (int)(next ^ 1)) {
+                if (result[s].old++ == 0 || before > result[s].answered) {
+                    result[s].answered = before;
+                }
+            }
+            result[s].unknown += read < 0;
+            wait_until(blank + period * 11 / 20);
+            band(&st, next ^ 1, 0x00102040);
+        }
+    }
+    display_frames(-1);
+    sig_free(bit);
+    fb_claim(0);
+    printf("frameprobe: late: %u flips each, a blank every %lu us\n", LATE_FLIPS,
+           period * 10 / us);
+    for (unsigned s = 0; s < STEPS; s++) {
+        printf("frameprobe: late: asked %u us before the blank: the old buffer shown %u times, "
+               "a frame later named %u times, %u not read, the longest call %lu us\n",
+               before_us[s], result[s].old, result[s].later, result[s].unknown,
+               result[s].call * 10 / us);
+        if (result[s].old != 0) {
+            printf("frameprobe: late:   of those, the earliest answer came %ld us before it\n",
+                   result[s].answered * 10 / (long)us);
+        }
+    }
     return failures != 0;
 }
 
@@ -224,7 +381,8 @@ int main(int argc, char **argv) {
     printf("frameprobe: %ux%u, %u buffer%s, frames by %s\n", st.width, st.height,
            st.buffers[1] != 0 ? 2 : 1, st.buffers[1] != 0 ? "s" : "", source_name(st.source));
     int watch_bars = argc > 1 && !strcmp(argv[1], "bars");
-    if (!watch_bars) {
+    int watch_late = argc > 1 && !strcmp(argv[1], "late");
+    if (!watch_bars && !watch_late) {
         frame_signal(&st);
     }
     if (argc > 1 && !strcmp(argv[1], "rate")) {
@@ -238,6 +396,10 @@ int main(int argc, char **argv) {
     if (watch_bars) {
         int seconds = argc > 2 ? atoi(argv[2]) : 10;
         int result = bars(seconds > 0 ? (unsigned)seconds : 10);
+        return (borrowed && screens_return() != 0) || result;
+    }
+    if (watch_late) {
+        int result = late();
         return (borrowed && screens_return() != 0) || result;
     }
     flips();

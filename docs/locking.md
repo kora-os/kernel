@@ -89,6 +89,10 @@ Take locks only in this order (a lock may be skipped, never taken backwards):
    - `keylog` (`src/input/keylog.c`): the debug console's notes of the events
      taken. A leaf, taken under `tty input`; the notes are printed later,
      with no spinlock held
+   - `cpu speed` (`src/proc/cpu_speed.c`): the load and the speed wanted,
+     shared by core 0's tick and the BKL's holder. A leaf, released before the
+     tick wakes the boot thread (`sched`) and during the firmware call, which
+     the BKL serializes with the mailbox's other users
 6. `ports` (`src/ipc/port.c`): only hands a task waiting on a message port
    over to the scheduler; the ports and messages themselves are BKL-protected
 7. `sched` (`src/proc/task.c`): task states, wait queues, sleep deadlines

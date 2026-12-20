@@ -129,6 +129,7 @@ struct process {
     struct std_handle std[3];         // stdin, stdout, stderr
     unsigned msgs_out;                // its messages receivers hold (ipc/port.h)
     bool draining;                    // reaped, but kept until msgs_out is 0
+    bool turbo;                       // wants the CPU at full speed (task_turbo)
     int notify_tid;                   // the thread to signal when it ends (0: none)
     int notify_bit;                   // the signal it gets (SPAWN_SIGNAL)
 };
@@ -204,6 +205,16 @@ int task_wait_ex(int pid, int *code, int flags);
 
 // Reap child `pid`, blocking until it exits; returns its exit code, or -1.
 int task_wait(int pid);
+
+// The boot thread's wait for init: task_wait, but `serve` is called, with the
+// BKL held, first and then after every task_wake_kernel(). It does the work an
+// interrupt finds but may not do itself, such as a firmware call
+// (proc/cpu_speed.h).
+int task_wait_serving(int pid, void (*serve)(void));
+
+// Have the boot thread call its `serve`. Safe from interrupt handlers, but
+// not with the scheduler's lock held.
+void task_wake_kernel(void);
 
 // Block the current task for at least `ms` milliseconds (it wakes on the first
 // tick of its core after that); 0 just yields.
@@ -400,6 +411,13 @@ struct ktask_info {
 };
 _Static_assert(sizeof(struct ktask_info) == 56, "struct task_info's layout in user/libk/koraos.h");
 int task_info_get(unsigned index, struct ktask_info *out);
+
+// turbo (syscall 80): the calling program wants the CPU at full speed, or no
+// longer does. Its end, however it comes, takes the wish back. BKL held.
+void task_turbo(bool on);
+
+// Every program that wants full speed (for diagnostics). BKL held.
+void task_for_each_turbo(void (*fn)(int pid, const char *name));
 
 // Live tasks (threads) and processes, zombies included (for sysinfo).
 void task_counts(unsigned *tasks, unsigned *procs);

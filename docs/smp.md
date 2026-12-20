@@ -35,7 +35,7 @@ calls `secondary_main(id)`:
    vectors, an idle task (`idleN`), its side of the interrupt controller (the
    GIC CPU interface, or its routing register in the BCM2836 local
    controller), and its own generic-timer tick. It marks itself online and
-   waits in `WFI` with interrupts enabled.
+   waits in `WFI` (with interrupts masked, taken right after it).
 
 The order in step 3 is not a detail. Until its MMU is on, a core's memory
 accesses bypass the caches while core 0's are cached:

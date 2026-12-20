@@ -108,13 +108,18 @@ unsigned frame_clock_ticks_to_show(void) {
         // two whole periods, so a blank of any display from 30 Hz up.
         return 3;
     }
+    // The firmware has just answered. Too near the next blank, the display
+    // reads the old buffer for one frame more. Looked at before the handler's
+    // counts: should a blank move the pace meanwhile, they tell.
+    bool too_late = blank_pace_too_late(&pace, timer_us());
+    __asm__ volatile("dmb sy" ::: "memory");
     // A blank from before the request may still wait for core 0 (which has
     // interrupts masked in a system call) or be in its handler: its tick is
     // not the one that shows the buffer. The valve first, then the handler:
     // an acknowledged blank has been counted as begun.
     bool waits = vblank_waits();
     __asm__ volatile("dmb sy" ::: "memory");
-    return waits || blanks_begun != blanks_done ? 2 : 1;
+    return too_late || waits || blanks_begun != blanks_done ? 2 : 1;
 #endif
 }
 
