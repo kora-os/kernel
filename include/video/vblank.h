@@ -44,6 +44,8 @@ struct blank_pace {
     uint64_t last_entry_us;  // the last interrupt, a blank or not
     uint32_t periods[BLANK_PERIODS];  // the latest between blanks, in microseconds
     unsigned period_count;   // ever measured
+    uint64_t period_us;      // the display's, from those; 0: not known yet
+    uint64_t on_time_us;     // when the last blank began, as near as is known
     unsigned good;           // blanks in a row at a display's rate
     unsigned close;          // interrupts in a row far too close
     bool pacing;             // they pace frames
@@ -64,3 +66,12 @@ enum blank_verdict blank_pace_interrupt(struct blank_pace *pace, uint64_t now_us
 // masked) gives a long one and a short one, and a blank missed a double one,
 // which a mean would take in.
 uint32_t blank_pace_hz(const struct blank_pace *pace);
+
+// Whether at `now_us` the next blank is too near (or overdue) for a buffer the
+// firmware has just taken to be shown from it. On a real Pi 3 a flip asked for
+// 1 ms before the blank made it, unless the firmware was slow to answer, and
+// one asked for half a millisecond before it did not: the display read the old
+// buffer for a frame more (`frameprobe late`). True while the display's period
+// is not known.
+#define FLIP_MARGIN_US 1000
+bool blank_pace_too_late(const struct blank_pace *pace, uint64_t now_us);

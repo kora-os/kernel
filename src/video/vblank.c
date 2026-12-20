@@ -139,7 +139,44 @@ bool vblank_info(struct vblank_info *out) {
 #define MIN_PERIOD_US 4000  // 250 Hz
 #define MAX_PERIOD_US 50000 // 20 Hz
 #define CLOSE_US 1000       // no display blanks this often
+#define STEADY_PERIODS 5    // to know the period well
 #define STORM 64            // interrupts in a row that close
+
+// The median of the latest periods, 0 without any; `*steady`: the middle half
+// of them agree, so that it is the display's to a few microseconds.
+static uint32_t median_period(const struct blank_pace *pace, bool *steady) {
+    unsigned count = pace->period_count < BLANK_PERIODS ? pace->period_count : BLANK_PERIODS;
+    *steady = false;
+    if (count == 0) {
+        return 0;
+    }
+    uint32_t sorted[BLANK_PERIODS];
+    for (unsigned i = 0; i < count; i++) {
+        unsigned at = i;
+        for (; at > 0 && sorted[at - 1] > pace->periods[i]; at--) {
+            sorted[at] = sorted[at - 1];
+        }
+        sorted[at] = pace->periods[i];
+    }
+    uint32_t median = sorted[count / 2];
+    *steady = count >= STEADY_PERIODS &&
+              sorted[count * 3 / 4] - sorted[count / 4] <= median / 1024;
+    return median;
+}
+
+// When the blank handled at `now` began: an interrupt is handled late at
+// times (a core with interrupts masked), never early, so a blank is due a
+// period after the one before, not after its handling. A little later each
+// time, as the period is only known to a few microseconds.
+static uint64_t began(const struct blank_pace *pace, uint64_t now) {
+    uint64_t period = pace->period_us, since = now - pace->on_time_us;
+    if (period == 0 || pace->on_time_us == 0 || since > MAX_PERIOD_US * 4) {
+        return now;
+    }
+    uint64_t periods = (since + period / 2) / period;  // more than one: missed
+    uint64_t due = pace->on_time_us + (periods > 0 ? periods : 1) * period + period / 4096;
+    return due < now ? due : now;
+}
 
 enum blank_verdict blank_pace_interrupt(struct blank_pace *pace, uint64_t now_us, bool blank) {
     bool close = now_us - pace->last_entry_us < CLOSE_US;
@@ -160,6 +197,14 @@ enum blank_verdict blank_pace_interrupt(struct blank_pace *pace, uint64_t now_us
         pace->periods[pace->period_count++ % BLANK_PERIODS] = (uint32_t)period;
     }
     pace->good = display_rate ? pace->good + 1 : 0;
+    if (period >= CLOSE_US) {
+        bool steady;
+        uint32_t median = median_period(pace, &steady);
+        if (steady) {
+            pace->period_us = median;
+        }
+        pace->on_time_us = began(pace, now_us);
+    }
     if (pace->pacing) {
         return period >= CLOSE_US ? BLANK_FRAME : BLANK_IGNORED;
     }
@@ -171,18 +216,12 @@ enum blank_verdict blank_pace_interrupt(struct blank_pace *pace, uint64_t now_us
 }
 
 uint32_t blank_pace_hz(const struct blank_pace *pace) {
-    unsigned count = pace->period_count < BLANK_PERIODS ? pace->period_count : BLANK_PERIODS;
-    if (count == 0) {
-        return 0;
-    }
-    uint32_t sorted[BLANK_PERIODS];
-    for (unsigned i = 0; i < count; i++) {
-        unsigned at = i;
-        for (; at > 0 && sorted[at - 1] > pace->periods[i]; at--) {
-            sorted[at] = sorted[at - 1];
-        }
-        sorted[at] = pace->periods[i];
-    }
-    uint32_t median = sorted[count / 2];
-    return (1000000u + median / 2) / median;
+    bool steady;
+    uint32_t median = median_period(pace, &steady);
+    return median == 0 ? 0 : (1000000u + median / 2) / median;
+}
+
+bool blank_pace_too_late(const struct blank_pace *pace, uint64_t now_us) {
+    return pace->period_us == 0 ||
+           now_us + FLIP_MARGIN_US > pace->on_time_us + pace->period_us;
 }

@@ -14,7 +14,8 @@
 //                     red as soon as the display should have left it, so a
 //                     flash of red is a flip that was not done when the
 //                     kernel said so, and a bar broken across its height is
-//                     tearing.
+//                     tearing. On a Pi it also counts the pictures painted
+//                     while the display still read the buffer they went into.
 //   frameprobe late   on a Pi, for a person to read: flips asked for from 4 ms
 //                     to a quarter of one before the blank, and how often the
 //                     display still showed the old buffer in the frame the
@@ -165,64 +166,6 @@ static void flips(void) {
     printf("frameprobe: flips at frames %ld\n", at);
 }
 
-static int bars(unsigned seconds) {
-    struct display_state st;
-    if (fb_claim(1) != 0 || display_state(&st) != 0 || st.buffers[1] == 0) {
-        fb_claim(0);
-        printf("frameprobe: FAIL two buffers to flip\n");
-        return 1;
-    }
-    int bit = sig_alloc(-1);
-    display_frames(bit);
-    wait_flip(bit);
-    // Two rows' worth of bars, prepared: a picture is its rows copied from a
-    // moving start, so that the time is the display memory's, not ours.
-    unsigned period = st.width / 16 * 4, pictures = 0;
-    unsigned *bars_row = period != 0 ? malloc((st.width + period) * sizeof(unsigned)) : NULL;
-    if (bars_row == NULL) {
-        printf("frameprobe: FAIL memory for a row\n");
-        fb_claim(0);
-        return 1;
-    }
-    for (unsigned x = 0; x < st.width + period; x++) {
-        bars_row[x] = x % period < period / 4 ? 0x00FFFFFF : 0;
-    }
-    unsigned long painting = 0, longest = 0;
-    unsigned long first = st.frame, start = counter();
-    while (counter() - start < seconds * counter_hz()) {
-        display_state(&st);
-        unsigned back = st.shown ^ 1, shift = pictures * 8 % period;
-        unsigned long began = counter();
-        fill(&st, back, 0x00FF0000);
-        for (unsigned y = 0; y < st.height; y++) {
-            memcpy((void *)(st.buffers[back] + (unsigned long)y * st.pitch),
-                   bars_row + (period - shift) % period, st.width * sizeof(unsigned));
-        }
-        unsigned long took = counter() - began;
-        painting += took;
-        longest = took > longest ? took : longest;
-        long at = display_flip();
-        if (at < 0) {
-            printf("frameprobe: FAIL flip\n");
-            failures++;
-            break;
-        }
-        pictures++;
-        wait_for(bit, at);
-    }
-    unsigned long frames = frame_now() - first;
-    display_frames(-1);
-    sig_free(bit);
-    fb_claim(0);
-    free(bars_row);
-    unsigned long us = pictures != 0 ? painting * 1000000 / counter_hz() / pictures : 0;
-    longest = longest * 1000000 / counter_hz();
-    printf("frameprobe: bars: %u pictures in %lu frames, each painted twice over in %lu.%lu ms "
-           "(the longest %lu.%lu)\n",
-           pictures, frames, us / 1000, us / 100 % 10, longest / 1000, longest / 100 % 10);
-    return failures != 0;
-}
-
 // The buffer the display is reading, from its hardware video scaler (HVS):
 // each running channel's active display list names its planes' memory. The
 // registers are those of Linux's vc4 driver (vc4_regs.h). -1: not found.
@@ -253,6 +196,77 @@ static int buffer_read(const struct display_state *st, unsigned long periph_base
         }
     }
     return -1;
+}
+
+static int bars(unsigned seconds) {
+    struct display_state st;
+    if (fb_claim(1) != 0 || display_state(&st) != 0 || st.buffers[1] == 0) {
+        fb_claim(0);
+        printf("frameprobe: FAIL two buffers to flip\n");
+        return 1;
+    }
+    int bit = sig_alloc(-1);
+    display_frames(bit);
+    wait_flip(bit);
+    // Two rows' worth of bars, prepared: a picture is its rows copied from a
+    // moving start, so that the time is the display memory's, not ours.
+    unsigned period = st.width / 16 * 4, pictures = 0;
+    unsigned *bars_row = period != 0 ? malloc((st.width + period) * sizeof(unsigned)) : NULL;
+    if (bars_row == NULL) {
+        printf("frameprobe: FAIL memory for a row\n");
+        fb_claim(0);
+        return 1;
+    }
+    for (unsigned x = 0; x < st.width + period; x++) {
+        bars_row[x] = x % period < period / 4 ? 0x00FFFFFF : 0;
+    }
+    unsigned long painting = 0, longest = 0;
+    // Only a Pi's blank tells when the display's registers have moved on.
+    struct machine_info machine;
+    int reads = st.source == DISPLAY_FRAMES_VSYNC && machine_info(&machine) == 0 &&
+                machine.periph_base != 0;
+    unsigned shown = 0, unread = 0;
+    unsigned long first = st.frame, start = counter();
+    while (counter() - start < seconds * counter_hz()) {
+        display_state(&st);
+        unsigned back = st.shown ^ 1, shift = pictures * 8 % period;
+        unsigned long began = counter();
+        fill(&st, back, 0x00FF0000);
+        if (reads) {  // well into the frame, not yet flipped again
+            int read = buffer_read(&st, machine.periph_base);
+            shown += read == (int)back;
+            unread += read < 0;
+        }
+        for (unsigned y = 0; y < st.height; y++) {
+            memcpy((void *)(st.buffers[back] + (unsigned long)y * st.pitch),
+                   bars_row + (period - shift) % period, st.width * sizeof(unsigned));
+        }
+        unsigned long took = counter() - began;
+        painting += took;
+        longest = took > longest ? took : longest;
+        long at = display_flip();
+        if (at < 0) {
+            printf("frameprobe: FAIL flip\n");
+            failures++;
+            break;
+        }
+        pictures++;
+        wait_for(bit, at);
+    }
+    unsigned long frames = frame_now() - first;
+    display_frames(-1);
+    sig_free(bit);
+    fb_claim(0);
+    free(bars_row);
+    unsigned long us = pictures != 0 ? painting * 1000000 / counter_hz() / pictures : 0;
+    longest = longest * 1000000 / counter_hz();
+    printf("frameprobe: bars: %u pictures in %lu frames, each painted twice over in %lu.%lu ms "
+           "(the longest %lu.%lu)\n",
+           pictures, frames, us / 1000, us / 100 % 10, longest / 1000, longest / 100 % 10);
+    if (reads) {
+        printf("frameprobe: bars: %u painted while still shown, %u not read\n", shown, unread);
+    }
+    return failures != 0;
 }
 
 static void band(const struct display_state *st, unsigned index, unsigned colour) {

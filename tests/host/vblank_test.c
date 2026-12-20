@@ -167,6 +167,52 @@ static void test_pace(void) {
     }
 }
 
+// Whether a flip answered `before` us ahead of the blank due at `due` is late.
+static bool late_by(const struct blank_pace *p, uint64_t due, unsigned before) {
+    return blank_pace_too_late(p, due - before);
+}
+
+static void test_too_late(void) {
+    struct blank_pace p = {0};
+    uint64_t due = 1000000;
+    CHECK(blank_pace_too_late(&p, due), "nothing known: late, to be safe");
+    for (int n = 0; n < 20; n++) {
+        blank_pace_interrupt(&p, due += 16667, true);
+    }
+    uint64_t next = due + 16667;
+    CHECK(!late_by(&p, next, 16600) && !late_by(&p, next, 8000), "early in the frame");
+    CHECK(!late_by(&p, next, 2000) && !late_by(&p, next, 1100), "in time");
+    CHECK(late_by(&p, next, 900) && late_by(&p, next, 350) && late_by(&p, next, 0), "too near");
+    CHECK(blank_pace_too_late(&p, next + 500), "overdue: its interrupt is late");
+    // Interrupts handled late, as many as four in five, and some missed: the
+    // blank is still expected when it is due, so no flip too near passes.
+    uint32_t random = 1;
+    for (int n = 0; n < 5000; n++) {
+        random = random * 1103515245 + 12345;
+        due += (random >> 16) % 50 == 0 ? 2 * 16667 : 16667;
+        unsigned delay = (random >> 20) % 5 != 0 ? (random >> 8) % 3000 : 0;
+        blank_pace_interrupt(&p, due + delay, true);
+        next = due + 16667;
+        CHECK(late_by(&p, next, 700), "near, at %d (handled %u late)", n, delay);
+        CHECK(!late_by(&p, next, 1300), "in time, at %d (handled %u late)", n, delay);
+    }
+    // A long stop, then blanks at another phase: right again at once.
+    due += 1234567;
+    blank_pace_interrupt(&p, due, true);
+    CHECK(late_by(&p, due + 16667, 700) && !late_by(&p, due + 16667, 1300), "after a stop");
+    // Other rates, a period that is no whole number of microseconds.
+    static const unsigned rates[] = {24, 50, 60, 75, 144, 240};
+    for (unsigned i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
+        struct blank_pace q = {0};
+        for (uint64_t n = 1; n <= 2000; n++) {
+            blank_pace_interrupt(&q, 1000000 + n * 1000000 / rates[i], true);
+            uint64_t then = 1000000 + (n + 1) * 1000000 / rates[i];
+            CHECK(n < 8 || (late_by(&q, then, 900) && !late_by(&q, then, 1100)), "%u Hz at %lu",
+                  rates[i], (unsigned long)n);
+        }
+    }
+}
+
 static void test_storm(void) {
     for (int blank = 0; blank < 2; blank++) {
         struct blank_pace p = {0};
@@ -192,4 +238,4 @@ static void test_storm(void) {
     }
 }
 
-TEST_MAIN(test_find, test_interrupts, test_pace, test_storm)
+TEST_MAIN(test_find, test_interrupts, test_pace, test_too_late, test_storm)

@@ -120,7 +120,8 @@ int64_t frame_flip(int pid) {
     }
     // The firmware's call may take a while: not under the lock. The new
     // buffer is shown from the next vertical blank on, so the frames counted
-    // by the end of the call, and a blank not counted yet, do not show it.
+    // by the end of the call, a blank not counted yet and one too near for the
+    // firmware do not show it (frame_clock_ticks_to_show).
     uint64_t start = timer_us();
     bool shows = framebuffer_show(display, next);
     uint32_t took = (uint32_t)(timer_us() - start);
