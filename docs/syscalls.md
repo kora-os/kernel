@@ -552,8 +552,8 @@ paces them again.
   is clear): before that, the display may still be reading it. A flip
   while one waits returns `-1`, as does one by any other program or with
   one buffer. On a Pi the firmware takes the new buffer at the next blank;
-  when a blank passes during its call, or is less than a millisecond away
-  when it answers (too near for the display to change), the flip is sure
+  when a blank passes during its call, or is too near for the display to
+  change when it answers (1 ms on a Pi 3, 2 ms on a Pi 4), the flip is sure
   only from the one after, and the number says so. So it does on a Pi whose
   frames the timer paces: the flip is then three frames away, which holds a
   blank.

@@ -181,8 +181,9 @@ static void test_too_late(void) {
     }
     uint64_t next = due + 16667;
     CHECK(!late_by(&p, next, 16600) && !late_by(&p, next, 8000), "early in the frame");
-    CHECK(!late_by(&p, next, 2000) && !late_by(&p, next, 1100), "in time");
-    CHECK(late_by(&p, next, 900) && late_by(&p, next, 350) && late_by(&p, next, 0), "too near");
+    CHECK(FLIP_MARGIN_US == (RPI_VERSION == 4 ? 2000 : 1000), "the board's margin");
+    CHECK(!late_by(&p, next, FLIP_MARGIN_US + 100), "in time");
+    CHECK(late_by(&p, next, FLIP_MARGIN_US - 100) && late_by(&p, next, 350) && late_by(&p, next, 0), "too near");
     CHECK(blank_pace_too_late(&p, next + 500), "overdue: its interrupt is late");
     // Interrupts handled late, as many as four in five, and some missed: the
     // blank is still expected when it is due, so no flip too near passes.
@@ -193,13 +194,14 @@ static void test_too_late(void) {
         unsigned delay = (random >> 20) % 5 != 0 ? (random >> 8) % 3000 : 0;
         blank_pace_interrupt(&p, due + delay, true);
         next = due + 16667;
-        CHECK(late_by(&p, next, 700), "near, at %d (handled %u late)", n, delay);
-        CHECK(!late_by(&p, next, 1300), "in time, at %d (handled %u late)", n, delay);
+        CHECK(late_by(&p, next, FLIP_MARGIN_US - 300), "near, at %d (handled %u late)", n, delay);
+        CHECK(!late_by(&p, next, FLIP_MARGIN_US + 300), "in time, at %d (handled %u late)", n, delay);
     }
     // A long stop, then blanks at another phase: right again at once.
     due += 1234567;
     blank_pace_interrupt(&p, due, true);
-    CHECK(late_by(&p, due + 16667, 700) && !late_by(&p, due + 16667, 1300), "after a stop");
+    CHECK(late_by(&p, due + 16667, FLIP_MARGIN_US - 300) &&
+          !late_by(&p, due + 16667, FLIP_MARGIN_US + 300), "after a stop");
     // Other rates, a period that is no whole number of microseconds.
     static const unsigned rates[] = {24, 50, 60, 75, 144, 240};
     for (unsigned i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
@@ -207,7 +209,8 @@ static void test_too_late(void) {
         for (uint64_t n = 1; n <= 2000; n++) {
             blank_pace_interrupt(&q, 1000000 + n * 1000000 / rates[i], true);
             uint64_t then = 1000000 + (n + 1) * 1000000 / rates[i];
-            CHECK(n < 8 || (late_by(&q, then, 900) && !late_by(&q, then, 1100)), "%u Hz at %lu",
+            CHECK(n < 8 || (late_by(&q, then, FLIP_MARGIN_US - 100) &&
+                            !late_by(&q, then, FLIP_MARGIN_US + 100)), "%u Hz at %lu",
                   rates[i], (unsigned long)n);
         }
     }

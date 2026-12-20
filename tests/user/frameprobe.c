@@ -286,11 +286,12 @@ static void wait_until(unsigned long at) {
 #define LATE_FLIPS 120
 
 static int late(void) {
-    static const unsigned before_us[] = {4000, 3000, 2500, 2000, 1500, 1000, 500, 250};
+    static const unsigned before_us[] = {4000, 3000, 2500, 2250, 2000, 1750, 1500, 1000, 500, 250};
     enum { STEPS = sizeof(before_us) / sizeof(before_us[0]) };
     static struct {
         unsigned old, unknown, later;
         unsigned long call;
+        long answered;  // the furthest before the blank of those that failed
     } result[STEPS];
     struct display_state st;
     struct machine_info machine;
@@ -327,7 +328,8 @@ static int late(void) {
             unsigned next = st.shown ^ 1;
             unsigned long asked = counter();
             long at = display_flip();
-            unsigned long took = counter() - asked;
+            unsigned long answer = counter(), took = answer - asked;
+            long before = (long)(blank + period - answer);
             if (at < 0) {
                 failures++;
                 break;
@@ -341,7 +343,11 @@ static int late(void) {
             band(&st, next ^ 1, 0x00FF0000);
             wait_until(blank + period / 3);
             int read = buffer_read(&st, machine.periph_base);
-            result[s].old += read == (int)(next ^ 1);
+            if (read == (int)(next ^ 1)) {
+                if (result[s].old++ == 0 || before > result[s].answered) {
+                    result[s].answered = before;
+                }
+            }
             result[s].unknown += read < 0;
             wait_until(blank + period * 11 / 20);
             band(&st, next ^ 1, 0x00102040);
@@ -357,6 +363,10 @@ static int late(void) {
                "a frame later named %u times, %u not read, the longest call %lu us\n",
                before_us[s], result[s].old, result[s].later, result[s].unknown,
                result[s].call * 10 / us);
+        if (result[s].old != 0) {
+            printf("frameprobe: late:   of those, the earliest answer came %ld us before it\n",
+                   result[s].answered * 10 / (long)us);
+        }
     }
     return failures != 0;
 }
