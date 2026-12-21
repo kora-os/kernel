@@ -21,7 +21,7 @@ Environment: KORA_QEMU_TARGET, KORA_QEMU_SMP, KORA_QEMU_RAM, KORA_QEMU_RAMFB,
  KORA_QEMU_SD=IMAGE puts an SD card in a raspi machine's slot, and on raspi3b
  KORA_QEMU_USB=IMAGE plugs in a USB drive (QEMU snapshots: an image is never
  changed unless KORA_QEMU_SD_WRITABLE=1 or KORA_QEMU_USB_WRITABLE=1; the
- kernel only writes to them when built --storage-writable).
+ kernel never writes to them when built --storage-read-only).
 Unrecognized arguments are passed to QEMU unchanged.
 USAGE
 }

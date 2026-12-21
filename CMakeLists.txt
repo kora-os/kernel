@@ -13,7 +13,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(KORAOS_TARGET "" CACHE STRING "Canonical kernel target")
 set_property(CACHE KORAOS_TARGET PROPERTY STRINGS hw_raspi3b hw_raspi4b qemu_raspi3b qemu_raspi4b qemu_virt)
 set(KORAOS_USERFS_DIR "" CACHE PATH "Prepared shared AArch64 userfs directory")
-option(KORAOS_STORAGE_WRITABLE "Let the kernel write to SD cards and USB drives (default: read-only)" OFF)
+option(KORAOS_STORAGE_READ_ONLY "Never write to SD cards and USB drives (default: writable)" OFF)
 set(RPI_VERSION "4" CACHE STRING "Physical Raspberry Pi version (3 or 4)")
 set_property(CACHE RPI_VERSION PROPERTY STRINGS 3 4)
 option(BUILD_QEMU_VARIANT "Build kernel image configured for QEMU" ON)
@@ -273,11 +273,11 @@ function(add_kernel_variant VARIANT)
     if(KORAOS_RAMDISK_SIZE)
         target_compile_definitions(${target} PRIVATE KORAOS_RAMDISK)
     endif()
-    # The SD card slot and USB drives: read-only unless built --storage-writable.
+    # The SD card slot and USB drives: writable unless built --storage-read-only.
     if(NOT KVAR_VIRT)
         target_compile_definitions(${target} PRIVATE KORAOS_SD KORAOS_USB_STORAGE)
-        if(KORAOS_STORAGE_WRITABLE)
-            target_compile_definitions(${target} PRIVATE KORAOS_STORAGE_WRITABLE)
+        if(KORAOS_STORAGE_READ_ONLY)
+            target_compile_definitions(${target} PRIVATE KORAOS_STORAGE_READ_ONLY)
         endif()
     endif()
 
@@ -429,8 +429,8 @@ function(add_circle_library NAME BOARD)
     target_compile_definitions(${NAME} PRIVATE
         RASPPI=${BOARD} RPI_VERSION=${BOARD} DEFAULT_KEYMAP="${KORAOS_KEYMAP}")
     # USB drives (src/circle/usb_storage.cpp) follow the kernel's write setting.
-    if(KORAOS_STORAGE_WRITABLE)
-        target_compile_definitions(${NAME} PRIVATE KORAOS_STORAGE_WRITABLE)
+    if(KORAOS_STORAGE_READ_ONLY)
+        target_compile_definitions(${NAME} PRIVATE KORAOS_STORAGE_READ_ONLY)
     endif()
     target_compile_options(${NAME} PRIVATE
         --target=aarch64-none-elf

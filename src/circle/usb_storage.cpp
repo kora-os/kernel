@@ -106,7 +106,7 @@ int drive_read(blkdev_t *dev, uint32_t lba, uint32_t count, void *buf) {
     return 0;
 }
 
-#ifdef KORAOS_STORAGE_WRITABLE
+#ifndef KORAOS_STORAGE_READ_ONLY
 int drive_write(blkdev_t *dev, uint32_t lba, uint32_t count, const void *buf) {
     Drive *d = static_cast<Drive *>(dev->ctx);
     if (readahead_overlaps(&d->ra, lba, count)) {
@@ -139,7 +139,7 @@ void usb_storage_collect(void) {
         d.dev.read = drive_read;
         d.dev.sector_count = umsd->GetCapacity();
         d.dev.ctx = &d;
-#ifdef KORAOS_STORAGE_WRITABLE
+#ifndef KORAOS_STORAGE_READ_ONLY
         d.dev.write = drive_write;
         d.dev.flush = drive_flush;
         d.dev.read_only = false;

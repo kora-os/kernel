@@ -11,6 +11,6 @@
 //
 // Returns the card as a block device, or NULL with *present false if no card
 // answers, or NULL with *present true if a card answered but could not be
-// brought up. The device is read-only unless the kernel is built with
-// KORAOS_STORAGE_WRITABLE (./build.sh --storage-writable).
+// brought up. The device is writable unless the kernel is built with
+// KORAOS_STORAGE_READ_ONLY (./build.sh --storage-read-only).
 blkdev_t *sdhci_init(bool *present);
