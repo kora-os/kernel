@@ -374,6 +374,62 @@ static void qualified_namespace(void) {
     free(second.ctx);
     CHECK(allocations == 0, "namespace wrapper cleanup retains no pins");
 }
+// What a change or a closed written file did is on the medium, marked clean,
+// without a sync of its own; a volume mounted unclean keeps its mark.
+static bool marked_clean(blkdev_t *d) {
+    return (fat_value(d, 0, 1) & 0x08000000u) && (fat_value(d, 1, 1) & 0x08000000u);
+}
+static void durable_changes(void) {
+    blkdev_t disk = clone();
+    blkdev_registry_reset();
+    CHECK(marked_clean(&disk), "fixture starts clean");
+    CHECK(blkdev_register(&disk, BLKDEV_VIRTIO) == 0 &&
+          fs_mount_registered(blkdev_partition_io(0)) == 0, "mount one writable volume");
+    CHECK(!fat32_mounted_unclean(fs_volume_get(0)->volume), "clean volume mounts clean");
+    fs_cwd_t cwd = {0};
+    CHECK(fs_boot_cwd(&cwd) == 0, "boot cwd");
+    fat32_file_t file = {0};
+    CHECK(fs_open_flags(&cwd, "durable.txt", FAT32_O_CREAT | FAT32_O_RDWR, &file) == 0 &&
+          fat32_write(&file, "kept", 4) == 4, "write a new file");
+    CHECK(!marked_clean(&disk), "an open written file leaves the volume dirty");
+    unsigned before = writes;
+    CHECK(fs_close(&file) == 0 && marked_clean(&disk), "closing it marks the volume clean");
+    CHECK(writes > before, "closing a written file writes to the medium");
+    CHECK(fs_open(&cwd, "durable.txt", &file) == 0, "open it to read");
+    before = writes;
+    CHECK(fs_close(&file) == 0 && writes == before, "closing a file only read writes nothing");
+    CHECK(fs_mkdir(&cwd, "made") == 0 && marked_clean(&disk), "mkdir leaves the volume clean");
+    CHECK(fs_rename(&cwd, "durable.txt", "made/moved.txt") == 0 && marked_clean(&disk),
+          "rename leaves the volume clean");
+    CHECK(fs_unlink(&cwd, "made/moved.txt") == 0 && marked_clean(&disk),
+          "unlink leaves the volume clean");
+    CHECK(fs_rmdir(&cwd, "made") == 0 && marked_clean(&disk), "rmdir leaves the volume clean");
+    before = writes;
+    CHECK(fs_unlink(&cwd, "missing.txt") == FS_ERR_NOTFOUND && writes == before,
+          "a change that fails before writing leaves the medium alone");
+    fs_cwd_release(&cwd);
+    CHECK(fs_namespace_reset() == 0, "release the clean volume");
+    blkdev_registry_reset();
+
+    // Pulled out mid-write: the clean bit is clear in both FATs.
+    set_fat(&disk, 0, 1, fat_value(&disk, 0, 1) & ~0x08000000u);
+    set_fat(&disk, 1, 1, fat_value(&disk, 1, 1) & ~0x08000000u);
+    CHECK(blkdev_register(&disk, BLKDEV_VIRTIO) == 0 &&
+          fs_mount_registered(blkdev_partition_io(0)) == 0, "mount the unclean volume");
+    CHECK(fat32_mounted_unclean(fs_volume_get(0)->volume), "an unclean volume is reported");
+    CHECK(fs_boot_cwd(&cwd) == 0, "boot cwd on the unclean volume");
+    CHECK(fs_open_flags(&cwd, "after.txt", FAT32_O_CREAT | FAT32_O_RDWR, &file) == 0 &&
+          fat32_write(&file, "x", 1) == 1 && fs_close(&file) == 0,
+          "an unclean volume stays writable");
+    CHECK(!(fat_value(&disk, 0, 1) & 0x08000000u) && !(fat_value(&disk, 1, 1) & 0x08000000u),
+          "syncs keep an unclean volume's mark for a check");
+    CHECK(fs_stat(&cwd, "after.txt", &(fat32_stat_t){0}) == 0, "its file is there");
+    fs_cwd_release(&cwd);
+    CHECK(fs_namespace_reset() == 0 && fs_sync_all() == 0, "release the unclean volume");
+    blkdev_registry_reset();
+    free(disk.ctx);
+    CHECK(allocations == 0, "durable changes retain nothing");
+}
 static const char *operations[] = {"create", "mkdir", "unlink", "rmdir", "rename", "dirrename"};
 static int mutation(fat32_volume_t *volume, unsigned operation) {
     switch (operation) {
@@ -601,6 +657,7 @@ int main(int argc, char **argv) {
     invalid_names();
     guard_operations();
     qualified_namespace();
+    durable_changes();
     interrupted_operations();
     allocation_failures();
     exhausted_directory_growth();

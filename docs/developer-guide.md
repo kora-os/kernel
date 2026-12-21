@@ -262,8 +262,9 @@ This creates a fresh 64 MiB scratch root, runs EL0 writes and quoted file tools,
 then verifies it with fsck and exact mtools readback after the VM closes. The
 immutable shared image hash is checked before and after the run. `cp` creates
 new destinations only; `mv` does not overwrite or move across volumes. All
-mutating tools sync before reporting success. Use the shell's `sync` command
-to flush changes made by other programs. Names use UTF-8, while interactive
+mutating tools sync before reporting success. Other programs' changes reach
+the disk when they close their files (or end) and with each directory change;
+the shell's `sync` command flushes a file a program still holds open. Names use UTF-8, while interactive
 console input currently accepts ASCII; quotes handle spaces in ASCII paths.
 
 ### SD card (Pi 3, Pi 4, QEMU raspi3b and raspi4b)

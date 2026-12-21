@@ -5,6 +5,7 @@
 #include "common.h"
 #include "console.h"
 #include "fs/fat32.h"
+#include "fs/namespace.h"
 #include "input/input.h"
 #include "input/keylog.h"
 #include "ipc/port.h"
@@ -214,9 +215,10 @@ static long sys_close(int fd) {
     if (of == NULL) {
         return -1;
     }
-    fat32_close(&of->file);
+    // A file written to reaches its medium now, so a card can be taken out.
+    int rc = fs_close(&of->file);
     of->used = false;
-    return 0;
+    return rc == 0 ? 0 : -1;
 }
 
 // lseek(fd, offset, whence): reposition a file's cursor within [0, size].

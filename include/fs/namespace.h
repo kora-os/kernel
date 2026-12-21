@@ -69,12 +69,18 @@ int fs_stat(const fs_cwd_t *cwd, const char *path, fat32_stat_t *out);
 int fs_program_open(const fs_cwd_t *cwd, const char *name, fat32_file_t *out);
 
 // Mutations resolve the caller's cwd explicitly. New leaves are resolved via
-// their existing parent; rename rejects cross-volume destinations.
+// their existing parent; rename rejects cross-volume destinations. Each one
+// that changes a volume syncs it before returning (and so does fs_close for a
+// file opened for writing): when the call returns, what it did is on the
+// medium, which is marked clean, so a card can be taken out.
 int fs_open_flags(const fs_cwd_t *cwd, const char *path, uint32_t flags, fat32_file_t *out);
 int fs_unlink(const fs_cwd_t *cwd, const char *path);
 int fs_mkdir(const fs_cwd_t *cwd, const char *path);
 int fs_rmdir(const fs_cwd_t *cwd, const char *path);
 int fs_rename(const fs_cwd_t *cwd, const char *source, const char *destination);
+// Close a handle; one opened for writing syncs its volume. Returns 0 or the
+// sync's FS_ERR_* (the handle is closed either way).
+int fs_close(fat32_file_t *file);
 
 // Sync every mounted volume, continuing after errors. Clean read-only or
 // unsupported media need no flush; pending recovery errors are returned.

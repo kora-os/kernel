@@ -141,6 +141,10 @@ void kernel_main(uintptr_t dtb) {
       if (v->boot) {
         printf("fat32: booting from %s: (%s)\n", v->device, v->label);
       }
+      if (fat32_mounted_unclean(v->volume)) {
+        printf("fat32: %s: (%s) was not closed cleanly: check it on a computer\n", v->device,
+               v->label);
+      }
     }
   }
 

@@ -672,6 +672,21 @@ int fs_open_flags(const fs_cwd_t *cwd, const char *path, uint32_t flags, fat32_f
     return rc;
 }
 
+// After a change: the volume to its medium (nothing to do if the change
+// wrote nothing), the change's own error first.
+static int synced(fat32_volume_t *volume, int rc) {
+    int sync_rc = fat32_sync_volume(volume);
+    return rc != 0 ? rc : sync_rc;
+}
+
+int fs_close(fat32_file_t *file) {
+    if (file == NULL) return FS_ERR_INVAL;
+    fat32_volume_t *volume = file->volume;
+    bool written = volume != NULL && (file->flags & 3u);
+    fat32_close(file);
+    return written ? synced(volume, 0) : 0;
+}
+
 static int mutate_resolved(const fs_cwd_t *cwd, const char *path, unsigned operation) {
     fs_cwd_t *resolved = kmalloc(sizeof(*resolved));
     if (resolved == NULL) return FS_ERR_IO;
@@ -681,6 +696,7 @@ static int mutate_resolved(const fs_cwd_t *cwd, const char *path, unsigned opera
         if (operation == 0) rc = fat32_unlink(resolved->volume, resolved->path);
         else if (operation == 1) rc = fat32_mkdir(resolved->volume, resolved->path);
         else rc = fat32_rmdir(resolved->volume, resolved->path);
+        rc = synced(resolved->volume, rc);
     }
     kfree(resolved);
     return rc;
@@ -699,7 +715,10 @@ int fs_rename(const fs_cwd_t *cwd, const char *source, const char *destination) 
     int rc = fs_resolve(cwd, source, &s->source, NULL);
     if (rc == 0) rc = resolve_new_leaf(cwd, destination, &s->destination);
     if (rc == 0 && s->source.volume != s->destination.volume) rc = FS_ERR_XDEV;
-    if (rc == 0) rc = fat32_rename(s->source.volume, s->source.path, s->destination.path);
+    if (rc == 0) {
+        rc = fat32_rename(s->source.volume, s->source.path, s->destination.path);
+        rc = synced(s->source.volume, rc);
+    }
     kfree(s);
     return rc;
 }

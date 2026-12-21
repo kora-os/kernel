@@ -266,7 +266,7 @@ static void proc_free(struct process *p) {
     fs_cwd_release(&p->cwd);
     for (int f = 0; f < MAX_OPEN_FILES; f++) {
         if (p->files[f].used) {
-            fat32_close(&p->files[f].file);
+            fat32_close(&p->files[f].file);  // synced when the process ended
             p->files[f].used = false;
         }
     }
@@ -1294,6 +1294,16 @@ static void thread_die(long value) {
     fpsimd_release(me);
     me->exit_value = value;
     bool last = --p->threads == 0;
+    if (last) {
+        // What it wrote and never closed reaches the medium now, as a close
+        // would have done, though the handles stay until it is reaped.
+        for (int f = 0; f < MAX_OPEN_FILES; f++) {
+            fat32_file_t *file = &p->files[f].file;
+            if (p->files[f].used && file->volume != NULL && (file->flags & 3u)) {
+                (void)fat32_sync_volume(file->volume);
+            }
+        }
+    }
     // A screen manager's claims go back to the kernel: the input queue with
     // the thread that claimed it, the screen with the process.
     input_release(me->pid);

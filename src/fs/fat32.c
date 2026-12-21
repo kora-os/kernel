@@ -57,6 +57,7 @@ struct fat32_volume {
     bool free_count_known;
     bool dirty;
     bool dirty_persisted;
+    bool unclean; // mounted without the clean bit: syncs leave it for a check
     bool fat_pending;
     uint32_t pending_cluster;
     uint32_t pending_value;
@@ -540,6 +541,15 @@ int fat32_mount(blkdev_t *dev, fat32_volume_t **out) {
         kfree(vol);
         return rc;
     }
+    // Written last by a system that did not finish (or a card pulled out
+    // mid-write): say so, and keep the mark for the computer that checks it.
+    uint32_t status;
+    rc = fat_next(vol, 1, &status);
+    if (rc != 0) {
+        kfree(vol);
+        return rc;
+    }
+    vol->unclean = !(status & FAT32_CLEAN);
     *out = vol;
     return 0;
 }
@@ -561,6 +571,10 @@ const char *fat32_label(const fat32_volume_t *volume) {
 
 bool fat32_is_read_only(const fat32_volume_t *volume) {
     return volume->dev->read_only;
+}
+
+bool fat32_mounted_unclean(const fat32_volume_t *volume) {
+    return volume->unclean;
 }
 
 int fat32_readdir(fat32_file_t *dir, fat32_dirent_t *out) {
@@ -1032,6 +1046,12 @@ int fat32_sync_volume(fat32_volume_t *vol) {
     if (rc != 0) return rc;
     rc = cache_flush(vol);
     if (rc != 0) return rc;
+    if (vol->unclean) {
+        // Everything is on the medium; the clean bit stays clear.
+        vol->dirty = false;
+        vol->dirty_persisted = false;
+        return 0;
+    }
     uint32_t status;
     rc = fat_next(vol, 1, &status);
     if (rc != 0) return rc;

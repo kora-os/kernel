@@ -224,7 +224,11 @@ kernel dispatches them in [`src/sys/syscall.c`](../src/sys/syscall.c).
 - **`sync`**: flushes every writable mounted volume, including cached data,
   allocation tables, directory metadata and FSInfo. Read-only volumes are
   skipped. It attempts later volumes even if an earlier one failed and returns
-  `-1` if any flush failed. Closing a descriptor does not imply sync.
+  `-1` if any flush failed. Most programs never need it: closing a descriptor
+  opened for writing syncs its volume (`close` returns `-1` if that failed,
+  the descriptor is closed either way), and so do `unlink`, `mkdir`, `rmdir`
+  and `rename`, and a process's end for files it left open. `sync` is for a
+  file still open.
 - **`unlink`**: removes a file and its clusters. Directories, read-only files
   and live handles are rejected.
 - **`mkdir`**: creates one directory with `.` and `..` entries. Its parent must
