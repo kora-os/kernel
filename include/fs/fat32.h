@@ -86,6 +86,10 @@ int fat32_mount(blkdev_t *dev, fat32_volume_t **out);
 int fat32_unmount(fat32_volume_t *volume); // busy or unsynced volumes remain alive
 const char *fat32_label(const fat32_volume_t *volume);
 bool fat32_is_read_only(const fat32_volume_t *volume);
+// The volume had its clean bit clear when mounted (a system stopped or the
+// card was pulled out while writing). Syncs then leave the bit clear, so a
+// computer's check still sees it.
+bool fat32_mounted_unclean(const fat32_volume_t *volume);
 int fat32_lookup(fat32_volume_t *volume, const char *path, fat32_dirent_t *out);
 
 // Open a file by absolute path. Returns 0, or FS_ERR_ISDIR if the path names a

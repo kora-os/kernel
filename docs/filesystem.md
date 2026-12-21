@@ -151,7 +151,11 @@ returns `FS_ERR_NOSPC`.
 
 `fat32_sync_volume` flushes cached data, FAT copies, directory metadata and
 FSInfo through the block transport. Mutation clears the FAT clean bit before
-writing; only a successful sync sets it again. Read, write and flush failures
+writing; only a successful sync sets it again. A volume mounted with the bit
+already clear (its last writer stopped, or the card was taken out, while it
+wrote) is reported at boot (`fat32: df0: (LABEL) was not closed cleanly`) and
+stays writable, but its syncs leave the bit clear, so a computer's check
+still sees it (`fat32_mounted_unclean`). Read, write and flush failures
 reach the caller. Interrupted mirrored updates, unpublished allocations and
 detached shrink tails remain recoverable for a later retry. This is a serialized
 write path under the kernel lock, with no filesystem blocking waits. It is not a
@@ -172,12 +176,16 @@ tests/run-fat-write-tests.sh
 `O_EXCL`, `O_TRUNC` and `O_APPEND`. `O_EXCL` requires `O_CREAT`; truncate and
 append require writable access. `O_CREAT` alone preserves existing content.
 Directories can only be opened with plain `O_RDONLY`. File `read` and `write`
-check descriptor access even for zero bytes. Closing a file releases its handle;
-call `sync` to report durable completion.
+check descriptor access even for zero bytes. Closing a file opened for writing
+syncs its volume (`fs_close`), and each namespace change (`unlink`, `mkdir`,
+`rmdir`, `rename`) syncs its volume before returning, so when a call or a
+command returns its changes are on the medium, marked clean, and a card can be
+taken out. A process that ends with files open for writing has them synced as
+its last thread exits.
 
 The `sync` syscall attempts every writable mounted volume, skips read-only
-media and reports failure if any volume failed. File tools call it before
-reporting success:
+media and reports failure if any volume failed; it is for files still open.
+File tools call it before reporting success:
 
 - `cp source new-destination` streams one file to an exclusive new destination.
   Existing destinations and self-copies through aliases are rejected. A failed
