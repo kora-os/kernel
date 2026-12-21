@@ -273,26 +273,28 @@ The Pi kernels read the SD card through the SoC's SDHCI controller (the
 Arasan controller on the Pi 3, EMMC2 on the Pi 4): the
 card's FAT32 partitions show up in `volumes` next to the ramdisk, if there is
 one. On hardware that is the boot card, so its `KORAOS` partition becomes
-browsable, and without a ramdisk it is the boot volume. The card is **read-only** unless the kernel is built with
-`--storage-writable` (alias `--sd-writable`); keep it that way for a card with
-Pi firmware on it.
+browsable, and without a ramdisk it is the boot volume. The card is writable:
+what is written reaches it when a file is closed and when a change returns
+(see [filesystem.md](filesystem.md)). Build with `--storage-read-only` for a
+kernel that never writes to a card or a USB drive.
 
 In QEMU, `tests/create-sd-card-image.py` makes a disposable card (64 MiB is
 presented as a standard-capacity card, 4096 MiB as SDHC) and kora's smoke
-test attaches it with `--sd`, read-only through a QEMU snapshot (on raspi4b
-to EMMC2, where the Pi 4's slot is). From kora:
+test attaches it with `--sd` through a QEMU snapshot, so the image never
+changes (on raspi4b to EMMC2, where the Pi 4's slot is); add
+`--storage-read-only` to the test for a kernel built that way. From kora:
 
 ```bash
 kernel/tests/create-sd-card-image.py build/userfs/koraos.img --output build/sd-card.img --size-mib 4096
 tests/run-qemu-smoke.py --target qemu_raspi3b --sd build/sd-card.img
 ```
 
-For writes, build a separate `--storage-writable` kernel and let the wrapper
-check the card with `fsck.fat` and mtools after QEMU exits (add `--target
-qemu_raspi4b` to both for the Pi 4):
+To keep what was written and check it, let the wrapper attach a scratch card
+writable and check it with `fsck.fat` and mtools after QEMU exits (add
+`--target qemu_raspi4b` to both for the Pi 4):
 
 ```bash
-kernel/build.sh --target qemu_raspi3b --storage-writable --build-dir build/storage-writable
+kernel/build.sh --target qemu_raspi3b --build-dir build/kernel
 tests/run-qemu-storage-write.py
 ```
 
@@ -303,8 +305,8 @@ USB sticks and drives plugged in at boot work through Circle's mass storage
 partitions show up in `volumes` next to the ramdisk and the SD card, and
 without a ramdisk or a card with `/bin/init` a drive can be the boot volume.
 Drives
-are **read-only** unless the kernel is built with `--storage-writable`, the
-same flag as the SD card. Drives must use 512-byte sectors and be at most
+are writable unless the kernel is built with `--storage-read-only`, the same
+flag as the SD card's. Drives must use 512-byte sectors and be at most
 2 TB; GPT and exFAT are not supported (as for any volume). The FAT32 layer
 transfers one sector at a time and each USB command takes a few USB frames,
 so the driver reads ahead 16 KB per command. Writes stay one sector per
@@ -317,7 +319,7 @@ From kora:
 ```bash
 kernel/tests/create-sd-card-image.py build/userfs/koraos.img --output build/usb-stick.img --label USBSTICK
 tests/run-qemu-smoke.py --target qemu_raspi3b --usb-stick build/usb-stick.img
-tests/run-qemu-storage-write.py --media usb    # or both, with a --storage-writable kernel as above
+tests/run-qemu-storage-write.py --media usb    # or both
 ```
 
 CI runs the host tests, then kora's system workflow with the change in the
@@ -326,9 +328,9 @@ all four targets, both hardware release targets, a complete SD payload, and
 retains host sanitizer/CLI tests and raspi3b smoke. Independent virt profiles
 cover embedded graphics, external disk/keyboard at 128 MiB, no display (no shell) at 64 MiB,
 EL2 entry, writable scratch-root integrity, and repeated EL0 page/malloc allocation and nested-process lifetime. A raspi3b
-storage job reads standard and high-capacity scratch cards and a USB drive, and
-writes a card alone and a card and a USB drive together with a
-`--storage-writable` kernel. A raspi4b job (in a Debian container, for QEMU 10) runs
+storage job reads standard and high-capacity scratch cards and a USB drive
+with a `--storage-read-only` kernel, and writes a card alone and a card and a
+USB drive together with the default one. A raspi4b job (in a Debian container, for QEMU 10) runs
 the smoke test with stress and the EMMC2 card reads and writes. Logs and
 screenshots are retained on failure. QEMU does not validate real Pi USB, HDMI,
 cache behavior or firmware. The current virt profile has no SMP, GICv3, PCI,

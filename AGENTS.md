@@ -67,9 +67,9 @@ the roadmap; each component has its own handbook.
   kernel first.
 - FAT32 writes are developed on disposable QEMU images only: virt disks
   (kora's `tests/run-qemu-write.py`) and raspi3b/raspi4b SD and raspi3b USB
-  scratch drives from a `--storage-writable` build (kora's
-  `tests/run-qemu-storage-write.py`), both with fsck/mtools verification. SD
-  cards and USB drives are read-only in normal builds. Circle runs
+  scratch drives (kora's `tests/run-qemu-storage-write.py`), both with
+  fsck/mtools verification. SD cards and USB drives are writable unless the
+  kernel is built with `--storage-read-only`. Circle runs
   multi-core (USB storage is called from any core); see `docs/locking.md`.
   The shared `koraos.img` is immutable; never attach it writable or test
   writes on a Pi firmware card. Mutating user tools must surface sync

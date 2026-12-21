@@ -21,15 +21,15 @@ the firmware's SDHOST controller; on the Pi 4 it drives EMMC2, which the slot
 is wired to. Standard and high-capacity cards work, on a 4-bit bus at
 25 MHz, with multi-block transfers. The card's FAT32 partitions become volumes
 next to the ramdisk, if any; without one, a card with `/bin/init` is the boot
-volume. The card is read-only unless
-the kernel is built with `--storage-writable`. Transfers run in the calling
+volume. The card is writable unless
+the kernel is built with `--storage-read-only`. Transfers run in the calling
 task under the BKL with interrupts masked.
 
 **USB drives** plugged in at boot register too, through Circle's bulk-only
 mass storage driver behind [`src/circle/usb_storage.cpp`](../src/circle/usb_storage.cpp):
 on the Pi 3's DWC2 and the Pi 4's xHCI ports, and in QEMU raspi3b. Their FAT32
-partitions become volumes like the card's, read-only unless the kernel is
-built with `--storage-writable`. Transfers run in the calling task under the
+partitions become volumes like the card's, writable unless the kernel is
+built with `--storage-read-only`. Transfers run in the calling task under the
 BKL, on any core; the task opens interrupts on its core while it waits, since
 USB completions arrive as interrupts on core 0. Single-sector reads are served
 from a 16 KB read-ahead window per drive.

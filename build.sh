@@ -17,8 +17,9 @@ Usage: ./build.sh [options] [clean]
   --ramdisk SIZE      Embed a read-write ramdisk of SIZE (e.g. 16M, 1G) holding the
                       user programs; without it the kernel boots from the first
                       SD card, USB drive or VirtIO disk volume with /bin/init
-  --storage-writable  Let the kernel write to SD cards and USB drives (default:
-                      read-only); --sd-writable is an alias
+  --storage-read-only Never write to SD cards and USB drives (default: they
+                      are writable); --storage-writable, the old opt-in, is
+                      accepted and changes nothing
   --clean             Clean selected configuration/targets first
   clean               Clean those outputs and exit
   --help              Show this help
@@ -33,7 +34,7 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$script_dir/scripts/userfs-dir.sh"
 build_root="${BUILD_DIR:-$script_dir/build}"
 build_type="${BUILD_TYPE:-Debug}"
-storage_writable=OFF
+storage_read_only=OFF
 ramdisk_size=""
 userfs_override=""
 install_dir=""
@@ -80,7 +81,8 @@ while [[ $# -gt 0 ]]; do
         --build-dir) require_value "$@"; build_root="$2"; shift 2 ;;
         --userfs-dir) require_value "$@"; userfs_override="$2"; shift 2 ;;
         --install-to) require_value "$@"; install_dir="$2"; shift 2 ;;
-        --storage-writable|--sd-writable) storage_writable=ON; shift ;;
+        --storage-read-only) storage_read_only=ON; shift ;;
+        --storage-writable|--sd-writable) shift ;;
         --ramdisk) require_value "$@"; ramdisk_size="$2"; shift 2 ;;
         --userfs-only) fail "--userfs-only is kora's now: $userfs_hint" ;;
         --clean) clean_first=1; shift ;;
@@ -143,7 +145,7 @@ for target in "${targets[@]}"; do
     target_dir="$build_root/$configuration/$target"
     configure_args=(-S "$script_dir" -B "$target_dir" -G "Unix Makefiles"
         "-DCMAKE_BUILD_TYPE=$build_type" "-DKORAOS_TARGET=$target" "-DKORAOS_USERFS_DIR=$userfs_dir"
-        "-DKORAOS_STORAGE_WRITABLE=$storage_writable" "-DKORAOS_RAMDISK_SIZE=$ramdisk_size")
+        "-DKORAOS_STORAGE_READ_ONLY=$storage_read_only" "-DKORAOS_RAMDISK_SIZE=$ramdisk_size")
     if [[ -n "$install_dir" && "$target" == hw_* ]]; then configure_args+=("-DBOOTMNT=$install_dir"); fi
     cmake "${configure_args[@]}"
     cmake --build "$target_dir" --parallel "$jobs"

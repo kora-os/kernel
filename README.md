@@ -6,8 +6,8 @@ KoraOS is a bare-metal AArch64 kernel for Raspberry Pi 3/4 and QEMU
 (`raspi3b` and `virt`). It runs an EL0 shell and utilities from a FAT32 user
 filesystem with volume paths, assigns and file management tools. Writable
 VirtIO media supports create, copy, append, truncate, rename and removal; on the
-Pis the SD card and USB drives are volumes too (writable with
-`--storage-writable`), and an optional read-write ramdisk (`--ramdisk 16M`, up
+Pis the SD card and USB drives are volumes too (writable, unless built
+`--storage-read-only`), and an optional read-write ramdisk (`--ramdisk 16M`, up
 to `1G` and more on a Pi 4) can hold the system instead of the card. Read the
 [Manifesto](https://github.com/kora-os/kora/blob/main/MANIFESTO.md) for the
 project's direction.
