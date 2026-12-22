@@ -128,7 +128,8 @@ the roadmap; each component has its own handbook.
   `user/libscreen/edid.c` decodes it (`user/tests/edid_test.c`) and
   userland's `display` tool shows it.
 - `user/libscreen/palette.c` is VGA's palette, indexes to pixels and flood
-  fill (`user/tests/palette_test.c`), under KoraCLI's canvas.
+  fill (`user/tests/palette_test.c`), under KoraCLI's canvas; an indexed
+  screen starts with VGA's palette, so `screen.c` needs it too.
 - Sound is the Pi's audio jack, Circle's PWM sound
   (`third_party/circle/lib/sound`, two local changes for integer-only
   builds), and HDMI when the display takes sound, Circle's HDMI sound
@@ -158,7 +159,9 @@ the roadmap; each component has its own handbook.
   held, so keep its notes and its printing apart.
 - The screen manager is userland's `screens`; its clients use
   `user/libscreen` (`screen_open`, `screen_damage`, `screen_event`,
-  `screen_gone`, `screen_open_size`, `screen_resize`). Neither side writes
+  `screen_gone`, `screen_open_size`, `screen_resize`, and for indexed
+  screens, a byte a pixel through a palette, `screen_open_indexed` and
+  `screen_palette`). Neither side writes
   into the other's memory (no MMU to catch it): a screen's pixels are its
   program's, which the manager only reads; keys are the manager's messages
   on the screen's port. `screen_damage` waits for the display's frame when
