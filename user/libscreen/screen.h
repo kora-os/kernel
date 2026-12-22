@@ -13,6 +13,13 @@
  * copied. A program that shows a picture after another is so held to the
  * display's rate; screen_frames() gives it a signal at every frame, to draw
  * one picture each.
+ *
+ * An indexed screen (screen_open_indexed) has a byte a pixel instead, a
+ * colour's number from 0 to 255, and a palette of 256 colours that says what
+ * each number shows, as a VGA's mode 13h or an Amiga's screens did: the
+ * manager looks every pixel up as it copies it. A new palette
+ * (screen_palette) changes what is on the screen at once, without the
+ * program drawing it again: colour cycling and fades cost it nothing.
  * Only one screen is in front: Meta+M (Command or the Windows key, with M)
  * brings the next one there, and the keys go to the program whose screen is
  * in front, as events (<libk/koraos.h>'s struct input_event), or to another
@@ -48,6 +55,7 @@
 #define LIBSCREEN_SCREEN_H
 
 #include "libk/koraos.h"
+#include "libscreen/palette.h"
 
 /* The manager's public message port. */
 #define SCREENS_PORT "screens"
@@ -71,15 +79,17 @@ struct screen_events {
 
 /* A program's request to the manager, a message on its port (in the
  * program's memory) that the manager replies to once it is done. */
-#define SCREEN_OPEN 1    /* title, pixels, width, height, pitch, port in; screen, id, pid out */
+#define SCREEN_OPEN 1    /* title, pixels or indexes and palette, width, height, pitch, port in;
+                            screen, id, pid out */
 #define SCREEN_DAMAGE 2  /* screen, x, y, width, height in */
 #define SCREEN_FRONT 3   /* screen in */
 #define SCREEN_CLOSE 4   /* screen in */
 #define SCREEN_LEND 5    /* nothing in: the sender borrows the display and keys */
 #define SCREEN_RETURN 6  /* nothing in: the sender returns them */
-#define SCREEN_RESIZE 7  /* screen, pixels, width, height, pitch in: its new pixels */
+#define SCREEN_RESIZE 7  /* screen, pixels or indexes, width, height, pitch in: its new pixels */
 #define SCREEN_KEYS 8    /* screen, id, flags in: where its keys go (screen_keys) */
 #define SCREEN_WATCH_FOCUS 9  /* screen in */
+#define SCREEN_PALETTE 10     /* screen in: its palette has changed */
 
 /* A screen event only. Release all held keys when this arrives. */
 #define SCREEN_EVENT_FOCUS_LOST 4
@@ -96,7 +106,9 @@ struct screen_request {
     int x, y, width, height;
     int flags;           /* SCREEN_KEYS */
     unsigned pitch;      /* bytes a row */
-    unsigned *pixels;    /* the program's */
+    unsigned *pixels;    /* the program's: a 32-bit screen's */
+    unsigned char *indexes;    /* or an indexed screen's */
+    const unsigned *palette;   /* and its PALETTE_SIZE colours (SCREEN_OPEN) */
     int port;            /* where the screen's events go */
     const char *title;
 };
@@ -105,7 +117,9 @@ struct screen_request {
 typedef struct screen_handle {
     unsigned width, height;
     unsigned pitch;                /* bytes a row */
-    unsigned *pixels;              /* this program's memory */
+    unsigned *pixels;              /* this program's memory: 0x00RRGGBB a pixel */
+    unsigned char *indexes;        /* or, on an indexed screen (pixels NULL), a byte a pixel */
+    unsigned *palette;             /* and the colours they show: read only, screen_palette */
     int id;
     void *screen;                  /* the manager's name for it */
     int manager;                   /* its port, and its pid */
@@ -132,10 +146,24 @@ screen_t *screen_open(const char *title);
  * SCREEN_MAX_HEIGHT. */
 screen_t *screen_open_size(const char *title, unsigned width, unsigned height);
 
+/* An indexed screen: `indexes` instead of `pixels`, a byte a pixel (`pitch`
+ * bytes a row), all 0, with VGA's palette (palette_vga). The same sizes as
+ * screen_open_size(). */
+screen_t *screen_open_indexed(const char *title, unsigned width, unsigned height);
+
+/* Colours `first` to `first + count - 1` of an indexed screen's palette are
+ * now `colours` (0x00RRGGBB, as many), and the screen shows them: returns
+ * once they are copied, as screen_damage() does. The program changes its
+ * palette this way only, never by writing into s->palette, which the manager
+ * reads. 0, or -1: not an indexed screen, colours past the palette's 256, or
+ * the manager ended. */
+int screen_palette(screen_t *s, unsigned first, unsigned count, const unsigned *colours);
+
 /* Give the screen a new size (both 0: the display's): new pixels, black,
  * which the program draws again; the old ones are freed. 0, or -1 with the
  * screen as it was: a size out of range, no memory, or the manager ended. */
 int screen_resize(screen_t *s, unsigned width, unsigned height);
+/* (An indexed screen's new indexes are all 0, its palette kept.) */
 
 /* The signal mask that the screen's events, and the manager's end, set. */
 unsigned screen_signal(const screen_t *s);
@@ -201,8 +229,8 @@ int screen_keys(screen_t *s, int id, int flags);
  * Returns -1 if the manager cannot enable it. */
 int screen_watch_focus(screen_t *s);
 
-/* Close the screen (if the manager still runs) and free it: its pixels and
- * the handle. */
+/* Close the screen (if the manager still runs) and free it: its pixels (or
+ * indexes and palette) and the handle. */
 void screen_close(screen_t *s);
 
 /* Borrow the display and the keyboard from the screen manager, as a program
