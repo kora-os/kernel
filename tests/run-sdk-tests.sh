@@ -79,8 +79,9 @@ run_test() {
 
 run_test libk_console
 run_test libk_threads user/libk/mutex.c user/libk/job.c user/libk/heap.c
-run_test console user/libscreen/console.c user/libscreen/screen.c user/libconsole/term.c \
-    user/libconsole/term_render.c user/libconsole/font.c user/libconsole/edit.c user/libconsole/keys.c
+run_test console user/libscreen/console.c user/libscreen/screen.c user/libscreen/palette.c \
+    user/libconsole/term.c user/libconsole/term_render.c user/libconsole/font.c \
+    user/libconsole/edit.c user/libconsole/keys.c
 run_test edid user/libscreen/edid.c
 run_test palette user/libscreen/palette.c
 

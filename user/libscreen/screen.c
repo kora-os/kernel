@@ -93,6 +93,10 @@ static void release(screen_t *s) {
     if (s->pixels != NULL) {
         free_pages(s->pixels);
     }
+    if (s->indexes != NULL) {
+        free_pages(s->indexes);
+    }
+    free(s->palette);
     free(s);
 }
 
@@ -112,9 +116,10 @@ static int choose_size(unsigned *width, unsigned *height) {
                : -1;
 }
 
-/* Pixels for a screen of that size: zeroed, so black. */
-static unsigned *new_pixels(unsigned width, unsigned height) {
-    size_t bytes = (size_t)width * 4 * height;
+/* Pixels for a screen of that size, `depth` bytes each: zeroed, so black
+ * (or colour 0). */
+static void *new_pixels(unsigned width, unsigned height, unsigned depth) {
+    size_t bytes = (size_t)width * depth * height;
     return alloc_pages((bytes + KORAOS_PAGE_SIZE - 1) / KORAOS_PAGE_SIZE);
 }
 
@@ -122,7 +127,8 @@ screen_t *screen_open(const char *title) {
     return screen_open_size(title, 0, 0);
 }
 
-screen_t *screen_open_size(const char *title, unsigned width, unsigned height) {
+/* A screen of either kind: 32 bits a pixel, or indexed. */
+static screen_t *open_screen(const char *title, unsigned width, unsigned height, int indexed) {
     int manager = port_find(SCREENS_PORT);
     if (manager < 0 || choose_size(&width, &height) != 0) {
         return NULL;
@@ -134,19 +140,29 @@ screen_t *screen_open_size(const char *title, unsigned width, unsigned height) {
     s->manager = manager;
     s->width = width;
     s->height = height;
-    s->pitch = width * 4;
-    s->pixels = new_pixels(width, height);
+    s->pitch = width * (indexed ? 1 : 4);
+    if (indexed) {
+        s->indexes = new_pixels(width, height, 1);
+        s->palette = malloc(PALETTE_SIZE * sizeof(*s->palette));
+        if (s->palette != NULL) {
+            palette_vga(s->palette);
+        }
+    } else {
+        s->pixels = new_pixels(width, height, 4);
+    }
     s->reply_port = port_create(NULL);
     s->event_port = port_create(NULL);
     s->bit = sig_alloc(-1);
-    if (s->pixels == NULL || s->reply_port < 0 || s->event_port < 0 || s->bit < 0 ||
+    if ((indexed ? s->indexes == NULL || s->palette == NULL : s->pixels == NULL) ||
+        s->reply_port < 0 || s->event_port < 0 || s->bit < 0 ||
         port_signal(s->event_port, s->bit) != 0) {
         release(s);
         return NULL;
     }
     s->request = (struct screen_request){
-        .op = SCREEN_OPEN, .title = title, .pixels = s->pixels, .width = (int)s->width,
-        .height = (int)s->height, .pitch = s->pitch, .port = s->event_port};
+        .op = SCREEN_OPEN, .title = title, .pixels = s->pixels, .indexes = s->indexes,
+        .palette = s->palette, .width = (int)s->width, .height = (int)s->height,
+        .pitch = s->pitch, .port = s->event_port};
     if (transact(manager, s->reply_port, &s->request) != 0 || s->request.screen == NULL ||
         s->request.pid <= 0) {
         release(s);
@@ -161,6 +177,24 @@ screen_t *screen_open_size(const char *title, unsigned width, unsigned height) {
         s->gone = 1;
     }
     return s;
+}
+
+screen_t *screen_open_size(const char *title, unsigned width, unsigned height) {
+    return open_screen(title, width, height, 0);
+}
+
+screen_t *screen_open_indexed(const char *title, unsigned width, unsigned height) {
+    return open_screen(title, width, height, 1);
+}
+
+int screen_palette(screen_t *s, unsigned first, unsigned count, const unsigned *colours) {
+    if (s->palette == NULL || first > PALETTE_SIZE || count > PALETTE_SIZE - first) {
+        return -1;
+    }
+    /* The manager reads the palette while it copies: not before that is done. */
+    screen_damage_wait(s);
+    memmove(s->palette + first, colours, count * sizeof(*colours));
+    return request(s, (struct screen_request){.op = SCREEN_PALETTE});
 }
 
 unsigned screen_signal(const screen_t *s) {
@@ -250,22 +284,30 @@ int screen_resize(screen_t *s, unsigned width, unsigned height) {
     if (choose_size(&width, &height) != 0) {
         return -1;
     }
-    unsigned *pixels = new_pixels(width, height);
+    int indexed = s->indexes != NULL;
+    unsigned depth = indexed ? 1 : 4;
+    void *pixels = new_pixels(width, height, depth);
     if (pixels == NULL) {
         return -1;
     }
     if (request(s, (struct screen_request){
-            .op = SCREEN_RESIZE, .pixels = pixels, .width = (int)width, .height = (int)height,
-            .pitch = width * 4}) != 0) {
+            .op = SCREEN_RESIZE, .pixels = indexed ? NULL : pixels,
+            .indexes = indexed ? pixels : NULL, .width = (int)width, .height = (int)height,
+            .pitch = width * depth}) != 0) {
         free_pages(pixels);
         return -1;
     }
     /* The manager has replied: it reads the new pixels, not the old. */
-    free_pages(s->pixels);
-    s->pixels = pixels;
+    if (indexed) {
+        free_pages(s->indexes);
+        s->indexes = pixels;
+    } else {
+        free_pages(s->pixels);
+        s->pixels = pixels;
+    }
     s->width = width;
     s->height = height;
-    s->pitch = width * 4;
+    s->pitch = width * depth;
     return 0;
 }
 

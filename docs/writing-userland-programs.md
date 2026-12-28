@@ -136,6 +136,17 @@ A program runs in EL0 with a deliberately small runtime:
   (the same signal wakes you): close the screen and stop. `screen_close`, or
   the program's end, closes it. Userland's [`gfxdemo.c`](https://github.com/kora-os/userland/blob/main/src/gfxdemo.c) is the smallest example,
   and `gfxdemo bars` its animation, a picture a frame.
+  An **indexed screen**, `screen_open_indexed("title", 320, 200)`, has a
+  byte a pixel instead (`s->indexes`, `s->pitch` bytes a row, `s->pixels`
+  NULL), a colour's number from 0 to 255, and a palette of 256 colours
+  (`s->palette`, VGA's to begin with) that the manager looks each one up in
+  as it copies it, as a VGA's mode 13h or an Amiga's screens did.
+  `screen_palette(s, first, count, colours)` changes colours and shows them
+  at once, all over the screen, without your program drawing again: colour
+  cycling and fades cost it nothing (`gfxdemo palette` turns its palette a
+  frame at a time). Change the palette with it only, never by writing into
+  `s->palette`, which the manager reads; an indexed screen also uses a
+  quarter of the memory.
   Programs that keep track of held keys can call `screen_watch_focus(s)`.
   On `SCREEN_EVENT_FOCUS_LOST` from `screen_event()`, release every held key
   because the matching key-up events may be sent to a different screen.
