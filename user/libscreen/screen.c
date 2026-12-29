@@ -311,6 +311,14 @@ int screen_resize(screen_t *s, unsigned width, unsigned height) {
     return 0;
 }
 
+int screen_pixel_shape(screen_t *s, unsigned width, unsigned height) {
+    if (width < 1 || width > SCREEN_MAX_SHAPE || height < 1 || height > SCREEN_MAX_SHAPE) {
+        return -1;
+    }
+    return request(s, (struct screen_request){
+        .op = SCREEN_SHAPE, .width = (int)width, .height = (int)height});
+}
+
 void screen_to_front(screen_t *s) {
     request(s, (struct screen_request){.op = SCREEN_FRONT});
 }

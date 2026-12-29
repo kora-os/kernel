@@ -84,6 +84,7 @@ run_test console user/libscreen/console.c user/libscreen/screen.c user/libscreen
     user/libconsole/edit.c user/libconsole/keys.c
 run_test edid user/libscreen/edid.c
 run_test palette user/libscreen/palette.c
+run_test modes user/libscreen/modes.c user/libscreen/screen.c user/libscreen/palette.c
 
 if [ "$failed" -ne 0 ]; then
     echo "sdk tests: FAILED"
