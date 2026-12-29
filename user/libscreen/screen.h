@@ -70,6 +70,9 @@
 #define SCREEN_MAX_WIDTH 4096
 #define SCREEN_MAX_HEIGHT 2160
 
+/* The largest side of a pixel's shape (screen_pixel_shape). */
+#define SCREEN_MAX_SHAPE 64
+
 /* Key and mouse events for a screen's program: a message from the manager,
  * in its memory, on the screen's port. The program reads them and replies. */
 struct screen_events {
@@ -90,6 +93,7 @@ struct screen_events {
 #define SCREEN_KEYS 8    /* screen, id, flags in: where its keys go (screen_keys) */
 #define SCREEN_WATCH_FOCUS 9  /* screen in */
 #define SCREEN_PALETTE 10     /* screen in: its palette has changed */
+#define SCREEN_SHAPE 11       /* screen, width, height in: its pixels' shape */
 
 /* A screen event only. Release all held keys when this arrives. */
 #define SCREEN_EVENT_FOCUS_LOST 4
@@ -158,6 +162,17 @@ screen_t *screen_open_indexed(const char *title, unsigned width, unsigned height
  * reads. 0, or -1: not an indexed screen, colours past the palette's 256, or
  * the manager ended. */
 int screen_palette(screen_t *s, unsigned first, unsigned count, const unsigned *colours);
+
+/* The shape of the screen's pixels, `width` to `height` (1 to
+ * SCREEN_MAX_SHAPE each): 1, 1 is square, as every screen's are at first; 5, 6
+ * is a VGA's 320x200, whose pixels were taller than wide on a 4:3 monitor.
+ * The manager scales the screen to the display by it: with whole blocks of
+ * the display's pixels when some have that shape (to a sixteenth) and fill
+ * most of it, else as large as fits, so that pixels differ a little in size.
+ * It shows at once, and stays when the screen is resized. The home computers'
+ * and PCs' screens are in libscreen/modes.h. 0, or -1: out of range, or the
+ * manager ended. */
+int screen_pixel_shape(screen_t *s, unsigned width, unsigned height);
 
 /* Give the screen a new size (both 0: the display's): new pixels, black,
  * which the program draws again; the old ones are freed. 0, or -1 with the

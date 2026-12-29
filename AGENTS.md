@@ -161,7 +161,9 @@ the roadmap; each component has its own handbook.
   `user/libscreen` (`screen_open`, `screen_damage`, `screen_event`,
   `screen_gone`, `screen_open_size`, `screen_resize`, and for indexed
   screens, a byte a pixel through a palette, `screen_open_indexed` and
-  `screen_palette`). Neither side writes
+  `screen_palette`; `screen_pixel_shape` gives pixels that are not square,
+  and `modes.c` is the table of the home computers' and PCs' modes,
+  `screen_open_mode`, `user/tests/modes_test.c`). Neither side writes
   into the other's memory (no MMU to catch it): a screen's pixels are its
   program's, which the manager only reads; keys are the manager's messages
   on the screen's port. `screen_damage` waits for the display's frame when

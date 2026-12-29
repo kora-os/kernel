@@ -22,7 +22,8 @@ file(GLOB _console_sources CONFIGURE_DEPENDS "${KORAOS_USER_DIR}/libconsole/*.c"
 add_library(koraos_console STATIC EXCLUDE_FROM_ALL ${_console_sources})
 add_library(koraos_screen STATIC EXCLUDE_FROM_ALL
     "${KORAOS_USER_DIR}/libscreen/screen.c" "${KORAOS_USER_DIR}/libscreen/console.c"
-    "${KORAOS_USER_DIR}/libscreen/edid.c" "${KORAOS_USER_DIR}/libscreen/palette.c")
+    "${KORAOS_USER_DIR}/libscreen/edid.c" "${KORAOS_USER_DIR}/libscreen/palette.c"
+    "${KORAOS_USER_DIR}/libscreen/modes.c")
 
 foreach(lib koraos_k koraos_console koraos_screen)
     target_compile_options(${lib} PRIVATE ${KORAOS_USER_COMPILE_FLAGS} -Wextra -Werror)

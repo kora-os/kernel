@@ -147,6 +147,18 @@ A program runs in EL0 with a deliberately small runtime:
   frame at a time). Change the palette with it only, never by writing into
   `s->palette`, which the manager reads; an indexed screen also uses a
   quarter of the memory.
+  The home computers' and PCs' **modes** are in
+  [`user/libscreen/modes.h`](../user/libscreen/modes.h):
+  `screen_open_mode("title", screen_mode_named("vga"), 0)` opens an indexed
+  screen with a mode's size, colours and pixels' shape. The names are `cga`,
+  `cga-hi`, `ega`, `ega-hi`, `vga`, `vga-x`, `vga-hi`, `amiga`, `amiga-hi`,
+  `c64`, `c64-multi`, `spectrum`, `bbc0`, `bbc1` and `bbc2`; `screen_mode(i)`
+  goes through them, and `gfxdemo modes` shows them. A VGA's 320x200 filled
+  a 4:3 monitor, so its pixels are 5 wide to 6 tall, and the manager shows
+  them so; where the display has no whole blocks of nearly that shape they
+  differ a little in size. `SCREEN_SQUARE` instead of 0 asks for square
+  pixels, and `screen_pixel_shape(s, width, height)` sets the shape of any
+  screen's pixels, whenever you like.
   Programs that keep track of held keys can call `screen_watch_focus(s)`.
   On `SCREEN_EVENT_FOCUS_LOST` from `screen_event()`, release every held key
   because the matching key-up events may be sent to a different screen.
